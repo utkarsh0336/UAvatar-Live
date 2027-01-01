@@ -66,11 +66,12 @@ def _common() -> frozenset[str]:
     return frozenset(lines)
 
 
-def password_problem(password: str, *about: str) -> str:
+def password_problem(password: str, *about: str, shortest: int = SHORTEST) -> str:
     """The code of what is wrong with a new password, or "" if it is good. No rules about special signs: length and not being common is what counts.
-    about: the name, e-mail and U Avatar ID of the person and the name of the school, which a password may not be made of."""
+    about: the name, e-mail and U Avatar ID of the person and the name of the school, which a password may not be made of.
+    shortest: what the office of the school asks for (um.sign_rule); it can only be more than ours."""
     plain = password.strip().lower()
-    if len(password) < SHORTEST:
+    if len(password) < max(SHORTEST, shortest):
         return "password_short"
     if len(password) > 200:
         return "password_long"

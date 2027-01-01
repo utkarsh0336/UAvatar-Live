@@ -16,6 +16,8 @@ export interface Counted {
   hands: number;
   /** For the little frames over the picture on this page. They never leave the browser. */
   bodies: (Frame & { up: boolean })[];
+  front?: number;
+  aside?: number;
 }
 
 /** NanoDet looks at 416 x 416 pixels; its three grids have cells of 8, 16 and 32 pixels; class 0 of its 80 is "person". */
@@ -98,8 +100,16 @@ export function hand(points: Float32Array, sure: number): "up" | "down" | "unsur
   return sure >= 0.9 && ARMS.every(([wrist]) => y(wrist) - y(NOSE) > 0.4 * long) ? "down" : "unsure";
 }
 
+export interface Numbers {
+  people: number;
+  hands: number;
+  /** Heads turned to the front, and clearly aside; only where that may be counted (heads.ts). */
+  front?: number;
+  aside?: number;
+}
 /** One wrong picture among three changes nothing: the middle one of the last three counts. */
-export function settled(last: { people: number; hands: number }[]): { people: number; hands: number } {
+export function settled(last: Numbers[]): Numbers {
   const middle = (n: number[]) => n.sort((a, b) => a - b)[Math.floor((n.length - 1) / 2)] ?? 0, three = last.slice(-3), count = middle(three.map((c) => c.people));
-  return { people: count, hands: Math.min(count, middle(three.map((c) => c.hands))) };
+  const seen = three.filter((c) => c.front !== undefined && c.aside !== undefined), aside = Math.min(count, middle(seen.map((c) => c.aside!)));
+  return { people: count, hands: Math.min(count, middle(three.map((c) => c.hands))), ...(seen.length && { front: Math.min(count - aside, middle(seen.map((c) => c.front!))), aside }) };
 }

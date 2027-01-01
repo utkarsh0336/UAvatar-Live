@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useCall } from "../../kit/api";
-import { Btn, Cards, Go, Link, Need, None, Page, Part, Quiet, Stage, Tile, type IcName, type Kind } from "../../kit/simple";
+import { Offered } from "../../kit/offers";
+import type { Me } from "../../kit/pages";
+import { Badge, Btn, Cards, Go, Line, Lines, Link, Need, None, Note, Page, Part, Quiet, Sheet, Stage, Tile, type IcName, type Kind } from "../../kit/simple";
 import { useStart } from "../../kit/start";
 import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, Wrong } from "../../kit/ui";
@@ -10,12 +12,14 @@ import { runs, SlotSheet, useDay, type Ahead, type Slot, type Today } from "./pa
 /** What waits for the teacher: the steps of /home/start that carry a number, in the order of the service. */
 const NEEDS: Record<string, [IcName, Kind]> = { hands: ["hand", "warn"], mark: ["quiz", "warn"], ideas: ["bulb", "acc"], approve: ["book", "acc"] };
 const HOUR = 36e5;
+/** An own lesson of the next two weeks that is not as every week (GET /masters/changes). */
+interface Different { day: string; at: string; slot_id: string; class_name: string; subject: string; mine: boolean; teacher: string; instead_of: string; state: "moved" | "cover" | "gone" | "cancelled" | "away"; other_day: string | null; other_at: string }
 
 /** Canvas "Te": the lesson that runs or comes next, what needs the teacher, and the three lessons after it. */
-export function Classes() {
+export function Classes({ me }: { me: Me }) {
   const { t, date } = useTexts(), day = useDay();
   const start = useStart(), now = useCall<Today>("/classroom/today"), ahead = useCall<Ahead>("/classroom/ahead");
-  const [open, setOpen] = useState<Slot>();
+  const [open, setOpen] = useState<Slot>(), [other, setOther] = useState(false), different = useCall<Different[]>("/masters/changes").data ?? [];
   // the lesson that runs; else one whose hour has come and that nobody has begun yet
   const live = now.data?.sessions.find(runs) ?? now.data?.sessions.find((s) => s.state === "planned" && Math.abs(Date.now() - Date.parse(s.planned_at ?? "")) < HOUR);
   const script = useCall<Script>(live && runs(live) ? `/classroom/sessions/${live.id}/script` : "").data;
@@ -29,6 +33,7 @@ export function Classes() {
   const lines = live ? (written.length ? written.map((w, i) => (i === written.length - 1 ? { gold: w } : w)) : [live.lesson_title]) : next ? [next.lesson_title || subjectName(t, next.subject), { gold: next.at }] : [];
   return (
     <Page title={t("te.classes")} sub={date(`${page.today}T12:00:00`, { weekday: "long", day: "numeric", month: "long" })}>
+      {different.length > 0 && <Note icon="calendar" title={t("te.different", { n: different.length })} act={<Btn small onClick={() => setOther(true)}>{t("te.different.look")}</Btn>} />}
       <div className="te-two">
         {live || next ? (
           <Tile none label={t(live ? "te.now" : "te.next")} className="te-now">
@@ -58,6 +63,15 @@ export function Classes() {
           </Cards>
         </Part>
       )}
+      <Offered name="box.State" me={me} />
+      <Sheet open={other} title={t("te.different.title")} onClose={() => setOther(false)} foot={<Btn kind="primary" onClick={() => setOther(false)}>{t("kit.close")}</Btn>}>
+        <Lines>
+          {different.map((l) => (
+            <Line key={l.slot_id + l.day + l.at} lead={<Badge icon={l.state === "cover" ? "teacher" : "calendar"} kind={l.state === "cover" || l.state === "moved" ? "acc" : "off"} />} name={`${l.class_name}, ${subjectName(t, l.subject)}`}
+              sub={`${day(l.day, page.today)}, ${l.at}. ${l.state === "cover" ? (l.mine ? t("te.different.you", { name: l.instead_of }) : t("te.different.cover", { name: l.teacher })) : l.state === "gone" || l.state === "moved" ? t(`te.different.${l.state}`, { when: `${day(l.other_day!, page.today)}, ${l.other_at}` }) : t("te.different.off")}`} />
+          ))}
+        </Lines>
+      </Sheet>
       <SlotSheet slot={open} today={page.today} students={now.data.classes.find((k) => k.id === open?.class_id)?.students} onClose={() => setOpen(undefined)} changed={() => (now.again(), ahead.again())} />
     </Page>
   );

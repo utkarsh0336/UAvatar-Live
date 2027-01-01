@@ -3,9 +3,10 @@ import { call, Refused, upload, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { setLanguage, useTexts } from "../../kit/texts";
-import type { Language } from "../../kit/texts-core";
+import { LANGUAGES, type Language } from "../../kit/texts-core";
 import { BarChart, Busy, bytes, Button, Card, Check, Dialog, Empty, FileDrop, Formula, Icon, keepMath, Notice, PageHead, Pager, Pill, Progress, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
 import { Parts } from "./parts";
+import { Lessons, Reading } from "./Read";
 import { Simple } from "./Simple";
 import "./languages.css";
 
@@ -152,7 +153,7 @@ function Texts() {
   if (!data) return error ? <Wrong error={error} again={again} /> : <Busy />;
   /** The title of the module, or that of its start page (home has only pages). */
   const name = (module: string) => (module === "kit" ? t("languages.texts.kit") : t([`${module}.title`, `${module}.start.title`].find((key) => t(key) !== key) ?? module));
-  const sum = (code: "en" | "he" | "ar") => data.reduce((all, m) => all + m[code], 0);
+  const sum = (code: Language) => data.reduce((all, m) => all + m[code], 0);
   return (
     <>
       <Card title={t("languages.texts.done")}>
@@ -220,7 +221,7 @@ function Words({ me }: { me: Me }) {
         {open && (
           <div className="lg-word">
             <dl>
-              {(["en", "he", "ar"] as const).map((code) => (
+              {LANGUAGES.map((l) => l.code).map((code) => (
                 <div key={code}>
                   <dt>{named(code, language)}</dt>
                   <dd lang={code}>
@@ -306,5 +307,7 @@ const everyone: Page["roles"] = ["student", "teacher", "school_admin", "guardian
 const STAFF: Page["roles"] = ["teacher", "school_admin", "platform_admin"]; // the same people as staff() above
 export const pages: Page[] = [
   { path: "/languages", title: "languages.title", roles: everyone, menu: { order: 70, icon: "chat", rare: true }, view: Languages },
+  { path: "/languages/lessons", title: "languages.lesson.title", roles: ["teacher", "school_admin"], view: Lessons },
+  { path: "/languages/lessons/:id", title: "languages.lesson.title", roles: ["teacher", "school_admin"], view: Reading },
   ...(import.meta.env.DEV ? [{ path: "/languages/parts", title: "languages.parts.title", roles: STAFF, view: Parts }, { path: "/languages/simple", title: "languages.simple.title", roles: STAFF, view: Simple }] : []),
 ];

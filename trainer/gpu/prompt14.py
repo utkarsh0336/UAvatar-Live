@@ -1,4 +1,5 @@
 """Prompt 14 on Modal: the steps a to f of part 4 of the owner's orders. The lead session starts every GPU step by hand; nothing here starts one by itself.
+They were made for the first test with one teacher. Every kind of work for every teacher goes through the button (modal_place.py); here `--avatar <id>` says for whom.
 
     a  one very short run of each kind: the clip back_2 (9 pictures: the picture model, the whole Wan 2.2, the finishing), then ONE live container:
        the face for half a minute, two answers, a one-sentence film, one call through the live bridge
@@ -11,7 +12,7 @@
 
 The dollar walls of the steps and of the month are the owner's budget: only in <private>/rented/modal/walls.json (cloud.walls), never in git.
 The twelve new clips do not go into the avatar by themselves: they wait in <private>/rented/modal/runs/<run>/, beside the old ones, until the owner chooses
-(python -m trainer gpu choose up_2=b-twelve,down_2=old,...).
+(python -m trainer gpu choose up_2=<run>,down_2=old,...). The name of a run holds its day, for example b-twelve-20270104 (cloud.run_name).
 """
 from __future__ import annotations
 
@@ -28,8 +29,8 @@ from pathlib import Path
 from ..contract import Avatar, Job
 from ..jobs import plan
 from ..lists import load
-from ..settings import REPO, data
-from . import cloud
+from ..settings import REPO, data, no_window
+from . import card, cloud
 
 FILL = ["clips-full", "pictures", "cutout", "between", "tip", "live-face", "live-face-ear", "voice", "small", "speech", "answers"]
 SHORT = "back_2"  # step a: a clip that needs a picture of its middle, so that the picture model runs once too
@@ -38,12 +39,23 @@ FACES = ("head_front.png", "board_closeup.png")  # the photos that the service a
 SAMPLE = ("practice", "classroom")  # into /work/data, and from there into the data folder of the container  # the shortest of the twelve: 17 pictures
 
 
-def avatar(name: str = "eitan") -> tuple[Avatar, Path]:
+FIRST = "eitan"  # for whom the steps were made. `--avatar <id>` of `python -m trainer gpu` (TRAINER_WHO, cloud.who) says another one
+
+
+def avatar(name: str = "") -> tuple[Avatar, Path]:
+    name = name or cloud.who()
     folder = data() / "avatars" / name
+    if not (folder / "avatar.json").is_file():
+        raise cloud.Refused(f"There is no avatar “{name}” on this PC. Here are: {', '.join(sorted(f.parent.name for f in folder.parent.glob('*/avatar.json'))) or 'none'}.")
     a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
     if a.person == "real" and not (a.consent and a.consent.rented):
-        raise cloud.Refused(f"{a.name} is a real person, and the consent form does not allow rented machines: nothing of him leaves this PC.")
+        raise cloud.Refused(f"{a.name} is a real person, and the consent form does not allow rented machines: nothing of them leaves this PC.")
     return a, folder
+
+
+def named(base: str, step: str, word: str = "jobs", clips: list[str] | None = None) -> str:
+    """The name of a run: what it is, for whom (if not for the first), and its day."""
+    return cloud.run_name(base if cloud.who() == FIRST else f"{base}-{cloud.who()}", step, word, clips)
 
 
 def twelve() -> list[str]:
@@ -184,6 +196,9 @@ def clip_jobs(a: Avatar, folder: Path, ids: list[str], run: str, changes: dict |
 
 
 def upload_jobs(run: str, shown: Callable[[str], None] = print) -> None:
+    """With the print of each order beside it: so what was made from another order under the same name is made again and not taken (card.same_as_done)."""
+    for job in (cloud.folder() / "runs" / run / "jobs").glob("*/job.json"):
+        (job.parent / card.ORDER).write_text(card.print_of(job.parent), "utf-8", newline="")
     said = cloud.run_app("upload", {"from": str(cloud.folder() / "runs" / run / "jobs"), "to": f"runs/{run}/jobs"}, 1800, shown)
     if "problem" in said:
         raise cloud.Refused(said["problem"])
@@ -216,7 +231,7 @@ def upload_avatar(folder: Path, shown: Callable[[str], None] = print) -> None:
 def fetch(run: str, shown: Callable[[str], None] = print) -> dict:
     """Everything of the run into <private>/rented/modal/runs/<run>/, and whether every file opens. Never while a step runs: nobody looks at results then."""
     with cloud.one_at_a_time():
-        if not cloud.proof(tries=1, volumes=False)["nothing_runs"]:
+        if cloud.ours_run(cloud.proof(tries=1, volumes=False)):
             raise cloud.Refused("A step still runs at Modal: its results are fetched when it has ended.")
         to = cloud.folder() / "runs" / run / "came"
         said = cloud.run_app("download", {"from": f"runs/{run}", "to": str(to)}, 3600, shown)
@@ -231,7 +246,7 @@ def opens(file: Path) -> bool:
             import imageio_ffmpeg
 
             done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-i", str(file), "-f", "null", "-"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  encoding="utf-8", errors="replace", timeout=600)
+                                  encoding="utf-8", errors="replace", timeout=600, creationflags=no_window())
             return done.returncode == 0 and not done.stderr.strip()
         if file.suffix in (".png", ".jpg", ".webp"):
             from PIL import Image
@@ -323,7 +338,8 @@ LOOK_WAITS = ("The look add-on waits: no tool runs the job look.train (trainer/t
 
 
 def voice_jobs(a: Avatar, folder: Path, run: str) -> Path:
-    """Step f: the training text in his chosen voice, then 100 steps of the voice add-on on it, in one run (the second job takes the reading of the first)."""
+    """Step f: the training text in his chosen voice, then 100 steps of the voice add-on on it, in one run (the second job takes the reading of the first).
+    They go to the function `voices` of modal_app.py: only its image has the Python of the voice."""
     rows = {kind: (step, kind, r, needs, inputs, settings) for step, kind, r, needs, inputs, settings in plan._training(a, "modal") if kind in ("voice.read", "voice.train")}
     root = cloud.folder() / "runs" / run / "jobs"
     shutil.rmtree(root, ignore_errors=True)
@@ -346,13 +362,78 @@ def voice_jobs(a: Avatar, folder: Path, run: str) -> Path:
     return root
 
 
+LOOKED_AT = ("movements", "expressions")  # a person looks at these first, and then `choose` takes them
+
+
+def enter(raw: dict, folder: Path, name: str, item: str, where: str, done: Path, word: str = "", notes: str = "") -> str:
+    """What one job of a run made becomes the next try of this part of the avatar, and is used from now on. The tries before it stay. `raw`: avatar.json; it is not written here."""
+    result = json.loads((done / "result.json").read_text("utf-8")) if (done / "result.json").is_file() else {}
+    row = next(r for r in raw[name] if r["id"] == item)
+    number = 1 + max([int(row.get("tries") or 0), *(int(t.name.removeprefix("try-")) for t in (folder / where).glob("try-*") if t.name.removeprefix("try-").isdigit())])
+    to = folder / where / f"try-{number:02d}"
+    part = to.with_name(to.name + ".part")
+    shutil.rmtree(part, ignore_errors=True)
+    shutil.copytree(done / "out", part, ignore=shutil.ignore_patterns("raw.mkv", "*.part"))
+    for paper in ("job.json", "result.json"):
+        if (done / paper).is_file():
+            shutil.copyfile(done / paper, part / paper)
+    part.replace(to)
+    files = dict(result.get("files") or {"clip": "clip.mp4", "preview": "clip.webp"})
+    preview = files.pop("preview", "")
+    row.update(file=f"{where}/{to.name}/{next(iter(files.values()))}", state="done", practice=bool(result.get("practice")), tries=number, refused=0, word=word, again=notes, problem="",
+               checks=result.get("checks", []), at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"))
+    if preview and (to / preview).is_file():
+        row["preview"] = f"{where}/{to.name}/{preview}"
+    return to.name
+
+
+def home(run: str, shown: Callable[[str], None] = print) -> dict:
+    """The run onto this PC, and everything of it that nobody has to look at first into the avatar: the voice add-on and its reading, voices, pictures, poses. A job that broke
+    off, whose checks say no, whose files do not open, or that is in the avatar already is named and not taken."""
+    from ..checks import problem
+    from ..contract import JobResult
+
+    a, folder = avatar()
+    came = fetch(run, shown)
+    raw, said = json.loads((folder / "avatar.json").read_text("utf-8")), {}
+    for done in sorted((Path(came["folder"]) / "done").glob("*")):
+        if not (done / "job.json").is_file() or ".before-" in done.name:
+            continue
+        job = Job.model_validate_json((done / "job.json").read_bytes())
+        name, where = plan.home(job)
+        item = f"{name}/{job.item}"
+        result = JobResult.model_validate_json((done / "result.json").read_bytes()) if (done / "result.json").is_file() else None
+        before = next((r for r in raw.get(name, []) if r["id"] == job.item), None)
+        if job.avatar != a.id:
+            said[item] = f"not taken: it is of {job.avatar}"
+        elif name in LOOKED_AT:
+            said[item] = f"to be looked at, then: python -m trainer gpu choose {job.item}={run}"
+        elif not result or result.error or not result.files:
+            said[item] = f"not taken: {result.error if result and result.error else 'it was not finished'}"
+        elif wrong := problem(result.checks):
+            said[item] = f"not taken: {wrong}"
+        elif bad := [f for f in came["do_not_open"] if f.replace("\\", "/").startswith(f"done/{done.name}/")]:
+            said[item] = f"not taken: {bad[0]} does not open. Fetch it again"
+        elif before is None:
+            said[item] = "not taken: the avatar has no such part"
+        elif before.get("file") and (folder / before["file"]).parent.joinpath("job.json").is_file() \
+                and json.loads((folder / before["file"]).parent.joinpath("job.json").read_text("utf-8")).get("id") == job.id:
+            said[item] = f"there already, as {Path(before['file']).parent.name}"
+        else:
+            said[item] = "taken as " + enter(raw, folder, name, job.item, where, done)
+    from ..files import write
+    write(folder / "avatar.json", raw)
+    return {"folder": came["folder"], "files": came["files"], "do_not_open": came["do_not_open"], "avatar": said}
+
+
 def choose(words: list[str]) -> dict:
     """After b (or d) is fetched and judged: clip=run takes the new try of that run into the avatar as its next try and uses it; clip=old keeps what it has.
     The old tries stay. Then c and e use what is chosen (it goes up with the avatar)."""
     a, folder = avatar()
-    book, said = cloud.ledger(), {}
-    if not cloud.ran(book, "b", "jobs") or not (cloud.folder() / "runs/b-twelve/came").is_dir() or "b" not in book.get("judged", {}):
-        raise cloud.Refused("First b, its fetch and the judges: python -m trainer gpu fetch b-twelve, then python -m trainer gpu judge b good|bad. "
+    book, said = cloud.own(cloud.ledger()), {}
+    runs = [str(s.get("run") or "b-twelve") for s in book["steps"] if s.get("step") == "b"] or ["b-twelve"]
+    if not cloud.ran(book, "b", "jobs") or not any((cloud.folder() / "runs" / run / "came").is_dir() for run in runs) or "b" not in book.get("judged", {}):
+        raise cloud.Refused(f"First b, its fetch and the judges: python -m trainer gpu fetch {runs[-1]}, then python -m trainer gpu judge b good|bad. "
                             "None of the clips of prompt 10 is final, so the old ones never stand in for b.")
     raw = json.loads((folder / "avatar.json").read_text("utf-8"))
     for word in ",".join(words).split(","):
@@ -365,32 +446,29 @@ def choose(words: list[str]) -> dict:
         done = next((d for d in (cloud.folder() / "runs" / run / "came" / "done").glob(f"*-{clip}") if (d / "out").is_dir()), None)
         if done is None or not (done / "out" / "clip.mp4").is_file():
             raise cloud.Refused(f"{run} has no finished {clip} on this PC: python -m trainer gpu fetch {run}")
-        tries = sorted((folder / "clips" / clip).glob("try-*"))
-        to = folder / "clips" / clip / f"try-{len(tries) + 1:02d}"
-        to.mkdir(parents=True)
-        for f in (done / "out").iterdir():
-            if f.is_file() and f.suffix != ".mkv":
-                shutil.copyfile(f, to / f.name)
         notes = (done / "out" / "notes.txt").read_text("utf-8").strip()[:300] if (done / "out" / "notes.txt").is_file() else ""  # a retouched clip says so
-        for m in raw["movements"]:
-            if m["id"] == clip:
-                m.update(file=f"clips/{clip}/{to.name}/clip.mp4", state="done", practice=False, tries=len(tries) + 1, word="good", again=notes, problem="",
-                         at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"))
-                if (to / "clip.webp").is_file():
-                    m["preview"] = f"clips/{clip}/{to.name}/clip.webp"
-        said[clip] = f"{run} as {to.name}"
+        name = part_of(raw, clip)
+        said[clip] = f"{run} as {enter(raw, folder, name, clip, f'{FOLDERS[name]}/{clip}', done, 'good', notes)}"
     (folder / "avatar.json").write_text(json.dumps(raw, indent=1, ensure_ascii=False), "utf-8")
     if taken := [clip for clip, how in said.items() if how != "old"]:  # the word "good" through the service too: the part takes the clip out of its marked items,
         from ..contract import Look  # so a later "gpu again" of other clips does not put "again" back on it (talk_open, 27 December)
 
         service = _service()
         for clip in taken:
-            service.look(a.id, Look(item=f"movements/{clip}", word="good"))
-    book = cloud.ledger()
-    book.setdefault("chosen", {}).update(said)
-    book["chosen_from_b"] = True  # c may begin: the choice was made from b's tries
-    cloud._save(book)
+            service.look(a.id, Look(item=f"{part_of(raw, clip)}/{clip}", word="good"))
+    cloud.keep_own(cloud.ledger(), chosen=said, chosen_from_b=True)  # c may begin: the choice was made from b's tries
     return said
+
+
+FOLDERS = {"movements": "clips", "expressions": "expressions"}
+
+
+def part_of(raw: dict, clip: str) -> str:
+    """"movements" or "expressions": their names never meet."""
+    for name in FOLDERS:
+        if any(r["id"] == clip for r in raw.get(name, [])):
+            return name
+    raise cloud.Refused(f"The avatar has no clip {clip}.")
 
 
 def _service():
@@ -410,11 +488,12 @@ def send_back(reasons: dict[str, str]) -> dict:
     the film and the lesson leave it out. Its file stays on the disk. Only the store of the service is used: no run starts, nothing unfinished is thrown away."""
     from ..contract import Look
 
-    a, _ = avatar()
+    a, folder = avatar()
+    raw = json.loads((folder / "avatar.json").read_text("utf-8"))
     service, said = _service(), {}
     for clip, why in reasons.items():
         try:
-            service.look(a.id, Look(item=f"movements/{clip}", word="again", wrong=why.strip()[:300]))
+            service.look(a.id, Look(item=f"{part_of(raw, clip)}/{clip}", word="again", wrong=why.strip()[:300]))
             said[clip] = "again"
         except Exception as e:  # noqa: BLE001 - one that is refused is said, the others go on
             said[clip] = f"refused: {getattr(getattr(e, 'problem', None), 'say', '') or e}"
@@ -427,67 +506,67 @@ def step(name: str, shown: Callable[[str], None] = print, clips: list[str] | Non
     """One step of the lead session. Each piece runs in its wall and ends with everything stopped and the proof."""
     a, folder = avatar()
     if name == "a":  # each kind once and very short: the picture model (a middle), the whole video model, the finishing; then in ONE live container the face, two answers, a short film and the bridge
-        clip_jobs(a, folder, [SHORT], "a-clip", frames=9)
-        upload_jobs("a-clip", shown)
+        run = named("a-clip", "a")
+        clip_jobs(a, folder, [SHORT], run, frames=9)
+        upload_jobs(run, shown)
         if clip_only:  # a again for its clip only, before b: what is left of a's wall (the order allows it only while b has not begun)
-            return [cloud.gpu_step("a", "jobs", {"run": "a-clip"}, shown)]
+            return [cloud.gpu_step("a", "jobs", {"run": run}, shown)]
         upload_avatar(folder, shown)
-        return [cloud.gpu_step("a", "jobs", {"run": "a-clip"}, shown, dollars=A_CLIP * cloud.STEPS["a"]),
+        return [cloud.gpu_step("a", "jobs", {"run": run}, shown, dollars=A_CLIP * cloud.STEPS["a"]),
                 live("a", None, shown, minutes=0, measure={"minutes": 0.5, "compiled": compiled})]
     if name == "b":
-        clip_jobs(a, folder, twelve(), "b-twelve")
-        upload_jobs("b-twelve", shown)
-        return [cloud.gpu_step("b", "jobs", {"run": "b-twelve"}, shown)]
+        run = named("b-twelve", "b")
+        clip_jobs(a, folder, twelve(), run)
+        upload_jobs(run, shown)
+        return [cloud.gpu_step("b", "jobs", {"run": run}, shown)]
     if name == "c":  # ONE run: ten minutes of the face, the answers, the same face, the film, and the recording of HIS TALK
         if not (REPO / "trainer/live/students.py").is_file():
             raise cloud.Refused("Step c waits for the recorder of HIS TALK (trainer/live/students.py of M20): merge main into this copy first.")
         if why := cloud.in_order(cloud.ledger(), "c"):  # the face over the best clips: only after b, its fetch, the judges and the choice
             raise cloud.Refused(why)
         upload_avatar(folder, shown)
-        return [cloud.gpu_step("c", "measure", {"run": "c-live", "minutes": minutes, "record": True, "compiled": True}, shown)]
+        return [cloud.gpu_step("c", "measure", {"run": named("c-live", "c", "measure"), "minutes": minutes, "record": True, "compiled": True}, shown)]
     if name == "d":
         book = cloud.ledger()
-        rounds = sum(s["step"] == "d" for s in book["steps"] if s["word"] == "jobs")
         if pictures:  # one short run of the picture model with its own wall inside d; not one of the two rounds
             if why := cloud.in_order(book, "d", "pictures"):
                 raise cloud.Refused(why)
             most = cloud.walls()["STEPS"].get("d_pictures")
             if not most:
                 raise cloud.Refused("The wall of d's pictures (steps.d_pictures) is not in the private walls file: nothing starts without it.")
-            n = sum(s["step"] == "d" and s["word"] == "pictures" for s in book["steps"])
-            run = "d-pictures" if not n else f"d-pictures{n + 1}"  # a new folder each time: the candidates chosen before stay where --changes names them
+            run = named("d-pictures", "d", "pictures", pictures)  # a new folder each time: the candidates chosen before stay where --changes names them
             middle_jobs(a, folder, pictures, run)
             upload_jobs(run, shown)
-            return [cloud.gpu_step("d", "pictures", {"run": run}, shown, dollars=most)]
+            return [cloud.gpu_step("d", "pictures", {"run": run, "clips": pictures}, shown, dollars=most)]
         if talk:  # HIS TALK alone, for the judges of the talk and the owner's page: four talks in one start, with its own wall inside d; not one of the two rounds
             if why := cloud.in_order(book, "d", "talk"):
                 raise cloud.Refused(why)
             most = cloud.walls()["STEPS"].get("d_talk")
             if not most:
                 raise cloud.Refused("The wall of d's talk (steps.d_talk) is not in the private walls file: nothing starts without it.")
-            n = sum(s["step"] == "d" and s["word"] == "talk" for s in book["steps"])
             upload_avatar(folder, shown)  # a new folder each time: the recordings that were judged before stay where they are
-            return [cloud.gpu_step("d", "talk", {"run": f"d-talk{n + 1}" if n else "d-talk", "minutes": 0, "only": "talk"}, shown, dollars=most)]
+            return [cloud.gpu_step("d", "talk", {"run": named("d-talk", "d", "talk"), "minutes": 0, "only": "talk"}, shown, dollars=most)]
         if not clips:
             raise cloud.Refused("Step d needs the clips that the judges sent back: --clips wait_1,ask_1")
         if clips == ["film"]:  # after the new tries are fetched, judged and chosen: the film again, if one of its clips was made again
-            seen = set(json.loads((cloud.folder() / "runs/c-live/came/measured.json").read_text("utf-8")).get("film", {}).get("clips", {})) \
-                if (cloud.folder() / "runs/c-live/came/measured.json").is_file() else set(FILM_CLIPS)
-            again = {c for s in cloud.ledger()["steps"] if s["step"] == "d" and s["word"] == "jobs" for c in s.get("clips", [])}
+            measured = cloud.folder() / "runs" / (cloud.last_run("c", "measure") or "c-live") / "came/measured.json"
+            seen = set(json.loads(measured.read_text("utf-8")).get("film", {}).get("clips", {})) if measured.is_file() else set(FILM_CLIPS)
+            again = {c for s in cloud.own(cloud.ledger())["steps"] if s["step"] == "d" and s["word"] == "jobs" for c in s.get("clips", [])}
             if not seen & again:
                 raise cloud.Refused(f"No clip of the film ({', '.join(sorted(seen))}) was made again: the film stays.")
             upload_avatar(folder, shown)
-            return [cloud.gpu_step("d", "measure", {"run": "d-film", "minutes": 0, "only": "film"}, shown)]
-        run = f"d{rounds + 1}-again"
+            return [cloud.gpu_step("d", "measure", {"run": named("d-film", "d", "measure"), "minutes": 0, "only": "film"}, shown)]
+        run = named("d-again", "d", "jobs", clips)
         clip_jobs(a, folder, clips, run, changes)
         upload_jobs(run, shown)
         return [cloud.gpu_step("d", "jobs", {"run": run, "clips": clips}, shown)]
     if name == "e":
         return [live("e", command, shown, minutes=cloud.LIVE_MINUTES)]
     if name == "f":  # 100 steps of each add-on that has a trainer in this repository: the voice (voice.read, then voice.train). The look has none: said, not faked
-        voice_jobs(a, folder, "f-voice")
-        upload_jobs("f-voice", shown)
-        done = [cloud.gpu_step("f", "jobs", {"run": "f-voice"}, shown)]
+        run = named("f-voice", "f", "voices")
+        voice_jobs(a, folder, run)
+        upload_jobs(run, shown)
+        done = [cloud.gpu_step("f", "voices", {"run": run}, shown)]
         done.append({"look": LOOK_WAITS})
         return done
     raise cloud.Refused(f"There is no step {name}: a to f.")
@@ -514,7 +593,7 @@ def live(name: str, command: list[str] | None, shown: Callable[[str], None] = pr
         shown(f"Open: the service on the card answers at http://127.0.0.1:{ports['service']}, the face at 127.0.0.1:{ports['face']}.")
         try:
             if command:
-                done["command"] = subprocess.run(command, env=env).returncode
+                done["command"] = subprocess.run(command, env=env, creationflags=no_window()).returncode
             elif wait:
                 wait()
             elif measure is not None:  # step a: the service on the card answers through the tunnel once, then it ends
@@ -537,5 +616,5 @@ def live(name: str, command: list[str] | None, shown: Callable[[str], None] = pr
     most = cloud.wall(name, so_far, book, cloud.stored_dollars(book, r, parts))
     hourly = cloud.per_hour(cloud.rates(), gpu=True)
     dollars = most if measure else min(most, (seconds + 240) / 3600 * hourly / cloud.SHARE)  # the minutes, and four for starting; a: what is left of its wall
-    entry = cloud.gpu_step(name, "live", {"run": f"{name}-live", "ports": ports} | ({"measure": measure} if measure else {}), looked, dollars=dollars)
+    entry = cloud.gpu_step(name, "live", {"run": named(f"{name}-live", name, "live"), "ports": ports} | ({"measure": measure} if measure else {}), looked, dollars=dollars)
     return entry | {k: done[k] for k in ("command", "through_the_tunnel") if k in done}

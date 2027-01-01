@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { call, useCall, type Refused } from "../../kit/api";
+import { useCall, type Refused } from "../../kit/api";
 import type { IcName } from "../../kit/icons";
 import { Offered } from "../../kit/offers";
 import type { Me } from "../../kit/pages";
@@ -7,6 +7,7 @@ import { Badge, Btn, Face, Ic, Line, Lines, None, Note, OnOff, scene } from "../
 import { moreTime } from "../../kit/parts";
 import { useTexts } from "../../kit/texts";
 import { Wrong } from "../../kit/ui";
+import { forget, keep, mine, onKept, useLine } from "../box/offers";
 import { clockNow, Practice, stepAt, type Lesson, type Script, type Session } from "../classroom/offers";
 import { Answer, Asked } from "./Answer";
 import { CaptionLook, useHelp } from "./Help";
@@ -139,22 +140,38 @@ interface Sent extends Pick<Item, "id" | "n" | "kind" | "text" | "body" | "marks
   of: number;
   language: string;
 }
-/** The same large answers as in a quiz at home. "Sent" stays for a moment, longer for a student with more time (module 8). */
-export function QuizPanel({ question, onDone, onClose }: { question: unknown; onDone: () => void; onClose: () => void }) {
+/** The same large answers as in a quiz at home. The answer is kept on this device first and then sent, as at home: a line that breaks, a closed window or a page that is loaded again
+ * loses nothing. "Sent" stays for a moment, longer for a student with more time (module 8); "kept" stays until it has arrived or the student goes on. */
+export function QuizPanel({ me, question, onDone, onClose }: { me: Me; question: unknown; onDone: () => void; onClose: () => void }) {
   const { t, language } = useTexts();
-  const q = question as Sent, [draft, setDraft] = useState<Draft>({ given: {}, way: "text" }), [sent, setSent] = useState(false), [wrong, setWrong] = useState<Refused>();
-  const voice = useVoice(q.language), [id] = useState(() => crypto.randomUUID()), item: Item = { ...q, body: q.body ?? {}, topic: {}, source: "" };
+  const q = question as Sent, [draft, setDraft] = useState<Draft>({ given: {}, way: "text" }), [sent, setSent] = useState<"" | "way" | "kept" | "there">(""), [wrong, setWrong] = useState<Refused>();
+  const voice = useVoice(q.language), item: Item = { ...q, body: q.body ?? {}, topic: {}, source: "" }, path = `/learning/quizzes/${q.quiz}/answers`, line = useLine();
+  const gave = useRef(false);
+  const look = async () => {
+    const here = (await mine(me.uid, "learning")).find((k) => k.question === q.id && k.call === path);
+    if (here?.refused && here.refused !== "answered") (setSent(""), setWrong({ status: 409, problem: { code: here.refused, say: here.say ?? "", do: "" } } as Refused), await forget(here.id)); // it can be given again
+    else if (here?.refused) (await forget(here.id), setSent("there")); // from the other page of this student
+    else if (here) (gave.current = true), setSent(here.waited ? "kept" : "way");
+    else if (gave.current) setSent("there");
+  };
+  useEffect(() => (void look(), onKept(() => void look())), [q.id]); // loaded again in a cut: the answer that waits here is not asked for a second time
   useEffect(() => {
     const factor = moreTime();
-    if (!sent || factor === null) return;
+    if (sent !== "there" || factor === null) return;
     const i = setTimeout(onDone, 1500 * factor);
     return () => clearTimeout(i);
   }, [sent]);
-  const send = () => void call("POST", `/learning/quizzes/${q.quiz}/answers`, { id, question_id: q.id, ...draft, language }).then(() => setSent(true), (e: Refused) => (e.problem.code === "answered" ? setSent(true) : setWrong(e)));
+  const send = async () => {
+    gave.current = true;
+    setWrong(undefined);
+    await keep(me, { to: "learning", call: path, question: q.id, answer: { question_id: q.id, ...draft, language } });
+    await look();
+  };
+  const waits = sent === "kept" || (sent === "way" && line.mode === "offline");
   return (
-    <Side title={t("st.quiz.now")} onClose={onClose} foot={sent ? undefined : <Btn kind="primary" round wide large disabled={!ready(item, draft.given)} onClick={send}>{t("st.send")}</Btn>}>
+    <Side title={t("st.quiz.now")} onClose={onClose} foot={sent ? undefined : <Btn kind="primary" round wide large disabled={!ready(item, draft.given)} onClick={() => void send()}>{t("st.send")}</Btn>}>
       <Asked text={q.text} />
-      {sent ? <None icon="ok" title={t("st.quiz.sent")}>{t("st.quiz.sent_more")}</None> : <Answer item={item} draft={draft} put={setDraft} voice={voice} />}
+      {waits ? <None icon="download" title={t("st.quiz.kept")}>{t("st.quiz.kept_more")}</None> : sent ? <None icon="ok" title={t("st.quiz.sent")}>{t("st.quiz.sent_more")}</None> : <Answer item={item} draft={draft} put={setDraft} voice={voice} />}
       <Wrong error={wrong} />
     </Side>
   );

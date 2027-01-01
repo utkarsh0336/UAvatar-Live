@@ -1,18 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call, type Refused } from "../../kit/api";
 import type { IcName } from "../../kit/icons";
+import { Offered } from "../../kit/offers";
 import type { Me } from "../../kit/pages";
 import { go } from "../../kit/router";
 import { Badge, Btn, Count, Face, Ic, Tag } from "../../kit/simple";
 import { useTexts } from "../../kit/texts";
 import { moreTime } from "../../kit/parts";
 import { Busy, Wrong } from "../../kit/ui";
+import { useLine } from "../box/line";
+import { inClass } from "../box/offers";
 import { Recorder, sendVoice, Stage, useLesson, type Asked, type Message, type Session } from "../classroom/offers";
-import { CameraPanel, CaptionsPanel, CardsPanel, PeoplePanel, QuizPanel, StepsPanel, TextPanel, TypePanel } from "./Panels";
+import { HisQuestion, MyQuestions, StepsAgain } from "./InCall";
+import { CameraPanel, CaptionsPanel, CardsPanel, PeoplePanel, QuizPanel, TextPanel, TypePanel } from "./Panels";
 
-type Open = "" | "more" | "type" | "steps" | "text" | "cards" | "captions" | "people" | "camera" | "quiz";
+type Open = "" | "more" | "type" | "steps" | "text" | "cards" | "captions" | "people" | "camera" | "quiz" | "mine";
 const SOUND = "uav-st-sound"; // whether this device plays his voice: in a classroom the big screen does, at home this one
-const MORE: [Open | "again" | "full", IcName][] = [["again", "repeat"], ["steps", "steps"], ["text", "text"], ["type", "type"], ["cards", "grid"], ["captions", "caption"], ["people", "users"], ["full", "full"]];
+const MORE: [Open | "again" | "full", IcName][] = [["again", "repeat"], ["steps", "steps"], ["text", "text"], ["type", "type"], ["cards", "grid"], ["captions", "caption"], ["mine", "chat"], ["full", "full"]]; // who is here has a button of its own at the top
 /** What became of a question, in one of four sentences (the notes of module 2). */
 const fate = (state: string, note: string) => (state === "answered" ? "answers" : state === "not_sure" ? "passed" : note === "not_heard" ? "not_heard" : state === "done" || state === "skipped" ? "" : note === "approval" ? "waits" : "teacher");
 
@@ -26,8 +30,9 @@ export function Call({ params, me }: { params: Record<string, string>; me: Me })
   const { t } = useTexts();
   const [open, setOpen] = useState<Open>(""), [hand, setHand] = useState(false), [quiz, setQuiz] = useState<unknown>(null), [camera, setCamera] = useState(0);
   const [sound, setSound] = useState(() => localStorage.getItem(SOUND) ?? ""), [said, setSaid] = useState(""), [wrong, setWrong] = useState<Refused>();
-  const [mic, setMic] = useState<"" | "opening" | "open" | "sending">(""), recorder = useRef<Recorder | null>(null), bar = useRef<HTMLDivElement>(null);
-  const [full, setFull] = useState(false);
+  const { mode } = useLine(), [speaks, setSpeaks] = useState(false), [mic, setMic] = useState<"" | "opening" | "open" | "sending">(""), recorder = useRef<Recorder | null>(null), finish = useRef(async () => {}), bar = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false), [came, setCame] = useState(false); // came: into the class while the line was gone
+  const [alone, setAlone] = useState(false), [asks, setAsks] = useState(false), [fates, setFates] = useState(0), [hint, setHint] = useState(""); // alone: a step is heard again. asks: he has asked the class
   const show = (question: unknown) => {
     setQuiz(question ?? null);
     setOpen((o) => (question ? "quiz" : o === "quiz" ? "" : o));
@@ -36,7 +41,8 @@ export function Call({ params, me }: { params: Record<string, string>; me: Me })
     if (m.kind === "hand") setHand(!!m.data.up);
     if (m.kind === "camera") setCamera((n) => n + 1);
     if (m.kind === "quiz") show(m.data.question);
-    if (m.kind === "asked") tellFate(String(m.data.state), String(m.data.note ?? ""));
+    if (m.kind === "asked") (tellFate(String(m.data.state), String(m.data.note ?? "")), setFates((n) => n + 1));
+    if (m.kind === "hint") setHint(String(m.data.text)); // from the own teacher, for this student only
   });
   const s = lesson.session;
   const tellFate = (state: string, note: string) => {
@@ -62,19 +68,21 @@ export function Call({ params, me }: { params: Record<string, string>; me: Me })
     };
   }, []);
 
+  const net = mode === "offline" ? "lost" : mode === "weak" && lesson.line === "open" ? "weak" : lesson.line; // the sign says the same as the word about what is kept
   if (lesson.error && !s) return <Before title={t("st.call.not_there")}><Wrong error={lesson.error} again={lesson.again} /><Btn round href="/st">{t("st.call.back")}</Btn></Before>;
   if (!s) return <Before><Busy /></Before>;
   if (s.state === "ended") return <Before title={t("st.left.over")} sub={s.lesson_title}><Btn kind="primary" round large href={`/st/left/${s.id}`}>{t("st.call.on")}</Btn></Before>;
-  if (!s.joined) {
-    const enter = () => void call<Session>("POST", `/classroom/sessions/${params.id}/enter`).then(() => lesson.again(), setWrong);
+  if (!s.joined && !came) {
+    const enter = () => void inClass<Session>(me, params.id, "here", { way: "login" }, `/classroom/sessions/${params.id}/enter`).then((r) => (r ? lesson.again() : (setCame(true), setSaid(t("box.class.kept.here")))), setWrong);
     return <Before title={s.lesson_title} sub={t("st.home.class", { name: s.class_name })}><Wrong error={wrong} /><Btn kind="primary" icon="live" round large onClick={enter}>{t("st.home.join")}</Btn><Btn kind="ghost" round href="/st">{t("st.call.back")}</Btn></Before>;
   }
 
   const shut = () => (setOpen(""), bar.current?.querySelector<HTMLElement>("[data-more] button")?.focus());
   const took = (q: Asked) => (setWrong(undefined), tellFate(q.state, q.note), setOpen(""), true);
   const no = (e: Refused) => (setWrong(e), false);
-  const ask = (body: { way: "text"; text: string } | { way: "picture"; picture: string }) => call<Asked>("POST", `/classroom/sessions/${params.id}/ask`, body).then(took, no);
-  const raise = () => void call<Session>("POST", `/classroom/sessions/${params.id}/hand`, { up: !hand }).then(() => setHand(!hand), setWrong);
+  // no line: what the student does is kept on this device and comes to the class when it is back (module 9)
+  const ask = (body: { way: "text"; text: string } | { way: "picture"; picture: string }) => inClass<Asked>(me, params.id, "question", body, `/classroom/sessions/${params.id}/ask`).then((q) => (q ? took(q) : (setWrong(undefined), setSaid(t("box.class.kept.question")), setOpen(""), true)), no);
+  const raise = () => void inClass<Session>(me, params.id, "hand", { up: !hand }, `/classroom/sessions/${params.id}/hand`).then((r) => (setHand(!hand), r || setSaid(t("box.class.kept.hand"))), setWrong);
   const listening = (on: boolean) => void call("POST", `/classroom/sessions/${params.id}/listening`, { on }).catch(() => undefined);
   /** He listens as long as the student wants: the first press opens the microphone, the second one sends. It is closed at every other moment. */
   const speak = async () => {
@@ -89,10 +97,11 @@ export function Call({ params, me }: { params: Record<string, string>; me: Me })
       return setMic("");
     }
     setMic("opening");
+    setSpeaks(false);
     setOpen("");
     listening(true);
     try {
-      recorder.current = new Recorder();
+      recorder.current = new Recorder((what) => (what === "speaks" ? setSpeaks(true) : void finish.current()));
       await recorder.current.start();
       setMic("open");
     } catch {
@@ -103,6 +112,7 @@ export function Call({ params, me }: { params: Record<string, string>; me: Me })
       setOpen("type");
     }
   };
+  finish.current = speak; // he notices himself when the student has finished
   const hear = (on: boolean) => {
     setSound(on ? "on" : "off");
     localStorage.setItem(SOUND, on ? "on" : "off");
@@ -113,37 +123,45 @@ export function Call({ params, me }: { params: Record<string, string>; me: Me })
     setOpen("");
     void (full ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => undefined);
   };
-  const panel = open !== "" && open !== "more", on = sound === "on";
+  const panel = open !== "" && open !== "more", on = sound === "on", hears = !!lesson.script?.teacher.hears;
   return (
     <div className="st-call" data-panel={panel || undefined}>
+      <Offered name="box.Class" me={me} lesson={lesson} />
       <header className="st-call__head">
         <h1 dir="auto">{s.lesson_title}</h1>
         {me.practice && <Tag kind="dark">{t("kit.practice_data")}</Tag>}
-        <span className="st-call__line" data-line={lesson.line} role="status"><Ic name={lesson.line === "lost" ? "wifioff" : "wifi"} size={19} weight={2.1} />{t(`st.line.${lesson.line}`)}</span>
-        <button type="button" className="st-call__people" aria-label={t("st.people.title")} aria-pressed={open === "people"} onClick={() => setOpen(open === "people" ? "" : "people")}><Ic name="users" size={20} weight={1.9} /><Count n={s.present} /></button>
+        <span className="st-call__line" data-line={net} role="status"><Ic name={net === "lost" ? "wifioff" : "wifi"} size={19} weight={2.1} />{net === "weak" ? t("box.mode.weak") : t(`st.line.${net}`)}</span>
+        <button type="button" className="st-call__people" aria-label={`${t("st.people.title")}: ${s.present}`} aria-pressed={open === "people"} onClick={() => setOpen(open === "people" ? "" : "people")}><Ic name="users" size={20} weight={1.9} /><Count n={s.present} /></button>
       </header>
       <div className="st-call__mid">
         <div className="st-call__left">
           <div className="st-view">
-            <Stage lesson={lesson} sound={on} />
+            <Stage lesson={lesson} sound={on && !alone} helper />
             {!sound && lesson.state === "running" && <button type="button" className="st-hear" onClick={() => hear(true)}><Ic name="sound" size={22} weight={2} />{t("st.call.hear")}</button>}
-            {mic === "open" && <p className="st-said" role="status"><Ic name="mic" size={20} weight={2.2} />{t("st.said.listens")}</p>}
-            {mic !== "open" && said && <p className="st-said" role="status">{said}</p>}
+            {/* the place is always there: a screen reader says only what comes into a place that it knows */}
+            <div role="status">
+              {mic === "open" && <p className="st-said" data-speaks={speaks || undefined}><Ic name="mic" size={20} weight={2.2} />{t("st.said.listens")}</p>}
+              {mic !== "open" && !asks && said && <p className="st-said">{said}</p>}
+            </div>
+            <HisQuestion id={params.id} lesson={lesson} mic={mic !== ""} onOpen={setAsks} />
+            <div className="ks-hidden" role="status">{hint && `${t("st.hint")}: ${hint}`}</div>
+            {hint && <div className="st-hint"><Ic name="bulb" size={24} weight={2} /><span><small>{t("st.hint")}</small><b dir="auto">{hint}</b></span><Btn kind="ghost" icon="close" label={t("kit.close")} onClick={() => setHint("")} /></div>}
           </div>
           <div className="st-tiles">
             <div className="st-tile"><Badge icon="teacher" /><span>{t("st.teacher")}</span></div>
-            <div className="st-tile" data-hand={hand || undefined}><Face name={me.name} /><span>{t("st.you")}</span>{hand && <i><Ic name="hand" size={16} weight={2.2} /></i>}</div>
+            <div className="st-tile" data-hand={hand || undefined}><Face name={me.name} /><Offered name="camera.OwnPicture" /><span>{t("st.you")}</span>{hand && <i><Ic name="hand" size={16} weight={2.2} /></i>}</div>
           </div>
         </div>
         {wrong && <div className="st-call__wrong"><Wrong error={wrong} /><Btn kind="ghost" icon="close" label={t("kit.close")} onClick={() => setWrong(undefined)} /></div>}
         {open === "type" && <TypePanel send={(text) => ask({ way: "text", text })} onClose={shut} />}
-        {open === "steps" && <StepsPanel lesson={lesson} onClose={shut} />}
+        {open === "steps" && <StepsAgain id={params.id} lesson={lesson} alone={setAlone} onClose={shut} />}
+        {open === "mine" && <MyQuestions id={params.id} name={s.avatar_name} turn={fates} onClose={shut} />}
         {open === "text" && <TextPanel me={me} lesson={lesson} session={s} onClose={shut} />}
         {open === "cards" && <CardsPanel ask={(picture) => void ask({ way: "picture", picture })} write={() => setOpen("type")} onClose={shut} />}
         {open === "captions" && <CaptionsPanel onClose={shut} />}
         {open === "people" && <PeoplePanel me={me} lesson={lesson} session={s} camera={camera} onClose={shut} />}
         {open === "camera" && <CameraPanel me={me} session={s} camera={camera} onClose={shut} />}
-        {open === "quiz" && quiz !== null && <QuizPanel key={(quiz as { id: string }).id} question={quiz} onDone={() => show(null)} onClose={shut} />}
+        {open === "quiz" && quiz !== null && <QuizPanel me={me} key={(quiz as { id: string }).id} question={quiz} onDone={() => show(null)} onClose={shut} />}
       </div>
       {open === "more" && (
         <div className="st-more" role="group" aria-label={t("st.call.more")} onKeyDown={(e) => e.key === "Escape" && shut()}>
@@ -153,9 +171,10 @@ export function Call({ params, me }: { params: Record<string, string>; me: Me })
       <footer className="st-call__bar" ref={bar}>
         <div role="toolbar" aria-label={t("st.call.bar")}>
           <Round icon="sound" name={t("st.call.sound")} label={t(on ? "st.call.sound_on" : "st.call.sound_off")} on={on} onClick={() => hear(!on)} />
-          <Round icon="camoff" name={t("st.call.camera")} label={t("st.camera.off")} on={open === "camera"} onClick={() => setOpen(open === "camera" ? "" : "camera")} />
+          <Offered name="camera.Own" session={s.id} teacher={s.avatar_name} otherwise={<Round icon="camoff" name={t("st.call.camera")} label={t("st.camera.off")} on={open === "camera"} onClick={() => setOpen(open === "camera" ? "" : "camera")} />} />
           <Round icon="hand" name={t(hand ? "st.call.hand_up" : "st.call.hand")} on={hand} onClick={raise} />
           {quiz !== null && open !== "quiz" ? <Round icon="quiz" kind="ask" name={t("st.call.quiz")} onClick={() => setOpen("quiz")} />
+            : !hears && mic === "" ? <Round icon="type" kind="ask" name={t("st.call.ask")} on={open === "type"} onClick={() => setOpen(open === "type" ? "" : "type")} />
             : <Round icon={mic === "open" ? "check" : "mic"} kind="ask" name={t(mic === "open" ? "st.call.done" : mic === "sending" ? "st.call.sending" : "st.call.ask")} on={mic === "open"} onClick={() => void speak()} />}
           <span data-more><Round icon="dots" name={t("st.call.more")} on={open !== "" && open !== "camera" && open !== "quiz"} onClick={() => setOpen(open === "" || open === "camera" || open === "quiz" ? "more" : "")} /></span>
           <Round icon="leave" kind="leave" name={t("st.call.leave")} onClick={() => go(`/st/left/${params.id}`)} />

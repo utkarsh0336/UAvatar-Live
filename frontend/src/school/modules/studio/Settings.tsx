@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { call, useCall } from "../../kit/api";
-import { link, newTab } from "../../kit/router";
+import { go, link, newTab } from "../../kit/router";
 import { Btn, Chips, Dot, Fold, Ic, Lines, OneFold, Quiet, Say, Sheet } from "../../kit/simple";
 import { subjectName, useTexts } from "../../kit/texts";
+import { LANGUAGES as ALL } from "../../kit/texts-core";
 import { Busy, Progress, TextInput, Wrong } from "../../kit/ui";
 import { forget, useAvatar, type Detail, type Language } from "./api";
-import { Hear, Portrait, books, erase, useDo, type Mod } from "./simple-parts";
+import { Hear, Portrait, books, erase, home, useDo, type Mod } from "./simple-parts";
+import { InClass, Wear, useWorn } from "./Wishes";
 
 /** A question with the name of the avatar to type: everything of it goes for good, as the studio always asks. */
 export function Erase({ a, why = "delete", onClose, onGone }: { a: Detail; why?: "delete" | "consent_withdrawn"; onClose: () => void; onGone: () => void }) {
@@ -73,24 +75,20 @@ export function Subjects({ of, label }: { of: ReturnType<typeof useTeaches>; lab
   );
 }
 
-const PLACES = ["modal", "amd", "runpod"] as const;
-/** The real training costs money and waits for UAvatar's yes. Here it is only asked for. */
+/** The real training costs money and waits for UAvatar's yes, which also starts it. Where it is made, and for how much at most, is UAvatar's decision. */
 export function Real({ a, set }: { a: Detail; set: (a: Detail) => void }) {
-  const { t } = useTexts(), { wrong, busy, run } = useDo(), [place, setPlace] = useState<(typeof PLACES)[number]>(), r = a.request;
-  const ask = (method: "POST" | "DELETE") => void run(() => call<Detail>(method, `/studio/avatars/${a.id}/request`, method === "POST" ? { place } : undefined).then(set));
+  const { t } = useTexts(), { wrong, busy, run } = useDo(), r = a.request, open = r?.open && !r.used_up;
+  const ask = (method: "POST" | "DELETE") => void run(() => call<Detail>(method, `/studio/avatars/${a.id}/request`, method === "POST" ? {} : undefined).then(set));
   return (
     <>
-      <Quiet>{t("studio.train.rented.text")}</Quiet>
-      {r?.state === "waiting" ? (
+      <Quiet>{t(open ? "studio.request.open" : r?.used_up ? "studio.request.used_up" : "studio.train.rented.text")}</Quiet>
+      {open ? <div className="av-row av-row--start"><Btn small disabled={busy} onClick={() => ask("DELETE")}>{t("studio.request.take_back")}</Btn></div> : r?.state === "waiting" ? (
         <div className="av-row av-row--start"><Say kind="wait">{t("studio.request.waiting")}</Say><Btn small disabled={busy} onClick={() => ask("DELETE")}>{t("studio.request.withdraw")}</Btn></div>
       ) : (
         <>
-          {r && r.state !== "withdrawn" && <Say kind={r.state === "no" ? "warn" : "info"}>{t(`studio.request.${r.state}`)} {r.answer && <span dir="auto">{r.answer}</span>}</Say>}
+          {r && r.state !== "withdrawn" && !r.used_up && <Say kind={r.state === "no" ? "warn" : "info"}>{t(`studio.request.${r.state}`)} {r.answer && <span dir="auto">{r.answer}</span>}</Say>}
           {a.person === "real" && !a.rented ? <Say kind="warn">{t("problem.not_rented")}</Say> : (
-            <>
-              <Chips label={t("studio.train.place")} value={place} set={setPlace} options={PLACES.map((p) => ({ value: p, label: t(`studio.place_gpu.${p}`) }))} />
-              <div className="av-row av-row--start"><Btn small kind="soft" disabled={busy || !place} onClick={() => ask("POST")}>{t("studio.request.ask")}</Btn></div>
-            </>
+            <div className="av-row av-row--start"><Btn small kind="soft" disabled={busy} onClick={() => ask("POST")}>{t("studio.request.ask")}</Btn></div>
           )}
         </>
       )}
@@ -102,7 +100,7 @@ export function Real({ a, set }: { a: Detail; set: (a: Detail) => void }) {
 const SPEEDS = { slow: 0.85, normal: 1, fast: 1.15 } as const;
 type Speed = keyof typeof SPEEDS;
 const speedOf = (n: number): Speed => (n < 0.95 ? "slow" : n > 1.05 ? "fast" : "normal");
-const LANGUAGES: Language[] = ["en", "he", "ar"];
+const LANGUAGES: Language[] = ALL.map((l) => l.code);
 
 /** Canvas "UmAvatarOne": one avatar that is ready, with its settings one press deeper. */
 export function Settings({ id, mod, onClose }: { id: string; mod: Mod; onClose: () => void }) {
@@ -111,17 +109,33 @@ export function Settings({ id, mod, onClose }: { id: string; mod: Mod; onClose: 
   return <Inside a={a} mod={mod} set={set} onClose={onClose} />;
 }
 
+/** The same person in other clothes: a second avatar from the same pictures. This one stays as it is. */
+function Second({ a, mod }: { a: Detail; mod: Mod }) {
+  const { t } = useTexts(), { wrong, busy, run } = useDo(), [clothes, setClothes] = useState(""), [name, setName] = useState("");
+  const make = () => void run(() => call<Detail>("POST", `/studio/avatars/${a.id}/dressed`, { name: name.trim(), clothes }).then((new_) => go(home(mod, new_.id))));
+  return (
+    <>
+      <Wear other value={clothes} set={setClothes} />
+      {clothes && <TextInput label={t("studio.wear.name")} maxLength={20} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />}
+      <Quiet>{t("studio.wear.second_text")} {t("studio.wear.real")}</Quiet>
+      <Wrong error={wrong} />
+      <div className="av-row av-row--start"><Btn small kind="soft" icon="sparkle" disabled={busy || !clothes || !name.trim()} onClick={make}>{t("studio.wear.second")}</Btn></div>
+    </>
+  );
+}
+
 function Inside({ a, mod, set, onClose }: { a: Detail; mod: Mod; set: (a: Detail) => void; onClose: () => void }) {
   const { t, date } = useTexts(), { wrong, busy, run } = useDo(), teaches = useTeaches(a.known_as || undefined);
-  const [name, setName] = useState(a.name), [language, setLanguage] = useState(a.language), [speed, setSpeed] = useState<Speed>(speedOf(a.speed)), [gone, setGone] = useState<"delete" | "consent_withdrawn">();
+  const [name, setName] = useState(a.name), [language, setLanguage] = useState(a.language), [speed, setSpeed] = useState<Speed>(speedOf(a.speed)), [spoken, setSpoken] = useState(a.voice), worn = useWorn(), [gone, setGone] = useState<"delete" | "consent_withdrawn">();
   if (gone) return <Erase a={a} why={gone} onClose={() => setGone(undefined)} onGone={onClose} />;
-  const voice = a.voices.find((v) => v.id === a.voice), words = (key: string, else_ = "") => (t(key) === key ? else_ : t(key));
+  const voice = a.voices.find((v) => v.id === spoken), words = (key: string, else_ = "") => (t(key) === key ? else_ : t(key));
   const subjects = a.known_as ? teaches.chosen : [...new Set(a.lessons.map((l) => l.subject))], teach = subjects.map((s) => subjectName(t, nameOf(s))).join(", ") || t("studio.lessons.none");
   const save = () => void run(async () => {
     const new_ = { ...(a.trainer && name.trim() !== a.name ? { name: name.trim() } : {}), ...(language !== a.language ? { language } : {}), ...(speed !== speedOf(a.speed) ? { speed: SPEEDS[speed] } : {}) };
     if (Object.keys(new_).length) await call("PATCH", `/studio/avatars/${a.id}`, new_);
     if (a.known_as && teaches.changed) await teaches.save();
-  }).then((ok) => ok && onClose());
+    if (a.trainer && spoken !== a.voice) await call("POST", `/studio/avatars/${a.id}/voice`, { voice: spoken });
+  }).then((ok) => ok && (spoken !== a.voice ? go(home(mod, a.id)) : onClose())); // with another voice something is made again, and the maker says yes once more
   return (
     <Sheet title={a.name} sub={t(a.practice ? "studio.state.ready_practice" : "studio.state.ready")} width={780} busy={busy} onClose={onClose}
       foot={<><Btn kind="ghost" icon="bin" onClick={() => setGone("delete")}>{t("studio.simple.delete")}</Btn><span style={{ flex: "1 1 auto" }} /><Btn onClick={onClose}>{t("kit.cancel")}</Btn><Btn kind="primary" disabled={busy || !name.trim()} onClick={save}>{t("kit.save")}</Btn></>}>
@@ -136,14 +150,24 @@ function Inside({ a, mod, set, onClose }: { a: Detail; mod: Mod; set: (a: Detail
               </Fold>
               <Fold icon="sound" label={t("studio.step.voice")} value={[voice && words(`studio.voice.${voice.id}`, voice.name), t(`studio.simple.speed.${speed}`)].filter(Boolean).join(", ")}>
                 <Chips label={t("studio.speed")} value={speed} set={setSpeed} options={(["slow", "normal", "fast"] as const).map((v) => ({ value: v, label: t(`studio.simple.speed.${v}`) }))} />
-                {a.sound && <div className="av-row av-row--start"><Hear avatar={a.id} path={a.sound} speed={SPEEDS[speed]} name={a.name} /><Quiet>{t("studio.voice.english")}</Quiet></div>}
+                {a.voices.length > 1 ? (
+                  <fieldset className="av-pick" aria-label={t("studio.voice.title")}>
+                    {a.voices.map((v) => (
+                      <div key={v.id}>
+                        <label><input type="radio" name="voice" checked={spoken === v.id} onChange={() => setSpoken(v.id)} /><span>{words(`studio.voice.${v.id}`, v.name)}<small dir="auto">{words(`studio.voice.${v.id}.about`, v.about)}</small></span></label>
+                        <Hear avatar={a.id} path={v.file} speed={SPEEDS[speed]} name={words(`studio.voice.${v.id}`, v.name)} />
+                      </div>
+                    ))}
+                  </fieldset>
+                ) : a.sound && <div className="av-row av-row--start"><Hear avatar={a.id} path={a.sound} speed={SPEEDS[speed]} name={a.name} /></div>}
+                {(a.voices.length > 1 || a.sound) && <Quiet>{spoken !== a.voice ? t("studio.voice.later") : t("studio.voice.english")}</Quiet>}
               </Fold>
               <Fold icon="face" label={t("studio.simple.name_language")} value={`${name}, ${t(`studio.language.${language}`)}`}>
                 {a.trainer && <TextInput label={t("studio.name")} maxLength={20} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />}
                 <Chips label={t("studio.language")} value={language} set={setLanguage} options={LANGUAGES.map((l) => ({ value: l, label: t(`studio.language.${l}`) }))} />
               </Fold>
-              <Fold icon="image" label={t("studio.simple.clothes")} value={t("studio.simple.as_picture")}>
-                <Quiet>{t("studio.simple.clothes_text")}</Quiet>
+              <Fold icon="image" label={t("studio.simple.clothes")} value={worn(a.clothes)}>
+                {a.person === "ai" && a.trainer ? <Second a={a} mod={mod} /> : <Quiet>{t("studio.simple.clothes_text")}</Quiet>}
                 <a className="sf-link" href={link(`/studio/avatar/${a.id}`)} {...newTab}><span>{t("studio.simple.all_pictures")}</span><Ic name="out" size={16} /></a>
               </Fold>
               {a.practice && <Fold icon="sync" label={t("studio.step.train")} value={t(a.request?.state === "waiting" ? "studio.request.waiting" : "studio.simple.practice")}><Real a={a} set={set} /></Fold>}
@@ -155,6 +179,7 @@ function Inside({ a, mod, set, onClose }: { a: Detail; mod: Mod; set: (a: Detail
               )}
             </Lines>
           </OneFold>
+          <InClass a={a} set={set} />
           <Wrong error={wrong} />
         </div>
       </div>

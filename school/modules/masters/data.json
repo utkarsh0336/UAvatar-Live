@@ -14,6 +14,26 @@
       "what": {"en": "Classrooms: class, seats, what stands in them, and the code and the key of their computer, in a form nobody can read back", "he": "כיתות הלימוד: הכיתה, המקומות, מה יש בחדר, ותמצית מוצפנת של הקוד והמפתח של המחשב", "ar": "غرف الصف: الصف والمقاعد وما فيها، وبصمة رمز الحاسوب ومفتاحه"},
       "group": "school", "where": "this_pc", "keep": "while_customer",
       "columns": {"id": "key", "school_id": "key", "device_id": "key", "class_id": "key", "seats": "school_record", "things": "school_record", "code_hash": "secret_hash", "code_until": "time", "sign_hash": "secret_hash", "joined_at": "time", "changed_at": "time"}
+    },
+    "masters.free": {
+      "what": {"en": "Holidays and other days without school", "he": "חופשות וימים ללא לימודים", "ar": "العطل والأيام بلا دراسة"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "name": "school_record", "from_on": "time", "until_on": "time", "changed_at": "time"}
+    },
+    "masters.term": {
+      "what": {"en": "The terms of a school year", "he": "המחצאות והשלישים של שנת הלימודים", "ar": "فصول السنة الدراسية"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "year_id": "key", "name": "school_record", "starts_on": "time", "ends_on": "time", "changed_at": "time"}
+    },
+    "masters.change": {
+      "what": {"en": "Lessons that were moved or cancelled on one date", "he": "שיעורים שהוזזו או בוטלו בתאריך אחד", "ar": "حصص نُقلت أو أُلغيت في تاريخ واحد"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "slot_id": "key", "day": "time", "kind": "school_record", "to_day": "time", "to_starts": "time", "changed_at": "time"}
+    },
+    "masters.cover": {
+      "what": {"en": "Who stands in for a teacher, and from when to when. Never why the teacher is away", "he": "מי ממלא מקום של מורה, וממתי עד מתי. לעולם לא למה המורה נעדר", "ar": "من ينوب عن معلّم، ومن متى إلى متى. ولا يُكتب أبدًا سبب الغياب"},
+      "group": "people", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "school_id": "key", "away": "key", "instead_of": "key", "class_id": "key", "subject_id": "key", "person_id": "key", "from_on": "time", "until_on": "time", "changed_at": "time"}
     }
   }
 }

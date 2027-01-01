@@ -40,7 +40,6 @@
   "learning.default_title": "משוואות: עשר שאלות",
   "learning.no_classes": "אתם עדיין לא מלמדים אף כיתה.",
   "learning.yes_first": "עברו על התשובות בלשונית „ציונים”. כשכל הצעה קיבלה את האישור שלכם, תנו את הציונים לתלמידים.",
-
   "learning.quiz.one": "בוחן",
   "learning.quiz.title": "כותרת",
   "learning.quiz.class": "כיתה",
@@ -56,7 +55,6 @@
   "learning.quiz.lesson": "שיעור פעיל",
   "learning.quiz.lesson_hint": "השאלות יופיעו גם במסכי התלמידים בשיעור הזה.",
   "learning.quiz.no_lesson": "בלי שיעור: רק בדף הבוחן",
-
   "learning.place.class": "בכיתה",
   "learning.place.home": "בבית",
   "learning.state.ready": "מוכן",
@@ -83,7 +81,6 @@
   "learning.picture.square": "ריבוע",
   "learning.picture.circle": "עיגול",
   "learning.way.voice": "בקול",
-
   "learning.do.open_home": "פתיחה לכיתה",
   "learning.do.open_class": "התחלה בכיתה",
   "learning.do.next": "השאלה הבאה",
@@ -98,7 +95,6 @@
   "learning.done.approve": "אושרה. עכשיו אפשר להשתמש בשאלה.",
   "learning.done.withdraw": "הוסרה. היא לא תיכנס לאף בוחן חדש.",
   "learning.done.delete": "הטיוטה נמחקה.",
-
   "learning.tab.questions": "שאלות",
   "learning.tab.class": "בכיתה",
   "learning.tab.marks": "ציונים",
@@ -106,7 +102,6 @@
   "learning.class.no_lesson": "אין שיעור פעיל. פתחו את המסך הגדול בשביל הכיתה. התלמידים עונים בדף הבוחן שלהם.",
   "learning.class.send_to": "לשלוח גם אל: {title}",
   "learning.class.answers": "{n} מתוך {of} תלמידים ענו",
-
   "learning.marks.students": "תלמידים",
   "learning.marks.name": "שם",
   "learning.marks.answered": "ענו",
@@ -137,7 +132,6 @@
   "learning.how.nobody": "דרושה בדיקה שלכם",
   "learning.rubric.found": "נמצא",
   "learning.rubric.missing": "חסר",
-
   "learning.bank.title": "מאגר שאלות",
   "learning.bank.about": "רק שאלות מאושרות נכנסות לבוחן. שאלה מאושרת לא משתנה לעולם, אפשר רק להסיר אותה.",
   "learning.bank.new": "שאלה חדשה",
@@ -159,7 +153,7 @@
   "learning.bank.ideas": "הרעיונות של תשובה טובה",
   "learning.bank.ideas_hint": "רעיון אחד בכל שורה: מה הוא אומר, נקודתיים, ואז המילים שמראות אותו, עם פסיקים. כל רעיון שווה נקודה אחת.",
   "learning.bank.pairs": "זוגות",
-  "learning.bank.pairs_hint": "זוג אחד בכל שורה, עם חץ בין שני הצדדים: \u20662x = 6 → x = 3\u2069. בלי חץ, = אחד ביניהם: 7 + 5 = 12.",
+  "learning.bank.pairs_hint": "זוג אחד בכל שורה, עם חץ בין שני הצדדים: ⁦2x = 6 → x = 3⁩. בלי חץ, = אחד ביניהם: 7 + 5 = 12.",
   "learning.bank.pair_unclear": "השורה {n} לא ברורה: „{line}”. איפה נגמר הצד הראשון?",
   "learning.bank.marks": "נקודות",
   "learning.bank.source_hint": "ספר ועמוד, כדי שאחרים יוכלו לבדוק.",
@@ -172,7 +166,6 @@
   "learning.made_how.person": "מורה",
   "learning.made_how.machine": "המחשב (בינה מלאכותית)",
   "learning.made_how.practice": "UAvatar, לתרגול",
-
   "learning.papers.title": "דפי בחינה",
   "learning.papers.about": "בחרו נושאים, רמות ונקודות. תקבלו דף להדפסה, גרסה שנייה בסדר אחר, ואת התשובות בנפרד.",
   "learning.papers.new": "דף בחינה חדש",
@@ -201,7 +194,6 @@
   "learning.sheet.class": "כיתה",
   "learning.sheet.date": "תאריך",
   "learning.sheet.foot": "נוצר עם UAvatar. השאלות נבדקו על ידי מורה.",
-
   "learning.mine.title": "הבחנים שלי",
   "learning.mine.about": "ענו בקצב שלכם. את הציונים נותן המורה.",
   "learning.mine.about.simple": "קחו את הזמן.",
@@ -215,7 +207,6 @@
   "learning.mine.see_marks": "לציונים שלי",
   "learning.mine.wait_marks": "המורה עובר על התשובות שלכם.",
   "learning.mine.wait_marks.simple": "המורה קורא את זה.",
-
   "learning.play.title": "בוחן",
   "learning.play.before": "לפני שמתחילים",
   "learning.play.time.one": "יש לכם דקה אחת מהרגע שתתחילו.",
@@ -284,14 +275,12 @@
   "learning.play.back": "לבחנים שלי",
   "learning.play.marks_later": "אי אפשר לשנות תשובה שנשמרה. את הציונים נותן המורה.",
   "learning.play.marks_later.simple": "אי אפשר לשנות תשובה שנשמרה.",
-
   "learning.result.title": "הציונים שלי",
   "learning.result.by_teacher": "ניתן על ידי המורה",
   "learning.result.by_teacher.simple": "מהמורה שלכם",
   "learning.result.yours": "התשובה שלכם:",
   "learning.result.none": "אין תשובה",
   "learning.result.note": "המורה אומר",
-
   "problem.no_quiz": "הבוחן הזה לא קיים, או שהוא עדיין לא פתוח.",
   "problem.no_question": "השאלה הזאת לא שייכת לבוחן.",
   "problem.no_questions": "אין שאלות מאושרות לנושאים, לרמות ולשפה האלה. בחרו אחרים, או אשרו שאלות במאגר.",
@@ -313,7 +302,6 @@
   "problem.marks_waiting": "יש תשובות שעדיין ממתינות לאישור שלכם. עברו קודם על כל הצעה.",
   "problem.too_many_points": "זה יותר נקודות ממה שהשאלה נותנת.",
   "problem.not_released": "המורה עוד לא נתן את הציונים.",
-
   "learning.board.title": "מסך גדול",
   "learning.board.back": "חזרה לבוחן",
   "learning.board.none": "כרגע לא מוצגת שאלה.",
@@ -370,9 +358,17 @@
   "problem.answer_id": "אי אפשר לשמור את התשובה הזאת. טענו את הדף מחדש וענו שוב.",
   "problem.no_answers": "אין לכם תשובות בבוחן הזה.",
   "problem.calculated_unseen": "חלק מהציונים שחושבו לא הוצגו לכם. עברו עליהם ואז תנו את הציונים.",
-
   "learning.subject.Mathematics": "מתמטיקה",
   "learning.subject.Science": "מדעים",
   "learning.subject.English": "אנגלית",
-  "learning.subject.History": "היסטוריה"
+  "learning.subject.History": "היסטוריה",
+  "problem.too_much_homework": "זה יותר שיעורי בית ליום אחד ממה שבית הספר מאפשר. בחרו יום אחר או פחות שאלות.",
+  "problem.only_at_home": "בכיתה כולם מקבלים את אותן השאלות. תנו את זה לבית אם זה רק לחלק מהתלמידים.",
+  "problem.nothing_for_them": "אין עכשיו מה לתת לתלמידים האלה.",
+  "problem.day_over": "היום הזה כבר עבר. בחרו יום מאוחר יותר.",
+  "problem.all_done": "כולם כבר הגישו.",
+  "problem.reminded": "כבר הזכרתם להם היום. פעם ביום מספיקה.",
+  "learning.homework_day": "שיעורי בית ביום, לכל היותר",
+  "learning.homework_rule": "כל המקצועות יחד, גם תרגילים אישיים. אחרי שתבחרו, גם בחנים לבית לא יעברו את זה.",
+  "learning.minutes_kept": "נשמר"
 }

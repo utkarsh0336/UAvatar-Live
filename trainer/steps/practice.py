@@ -8,6 +8,7 @@ import math
 import os
 import shutil
 import wave
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -103,7 +104,7 @@ def _pose(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]
 
 
 def _clip(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
-    first, last = ((given / job.inputs[name]).read_bytes() for name in ("first", "last"))
+    first, last = ((given / (job.inputs.get(name) or job.inputs["first"])).read_bytes() for name in ("first", "last"))
     frames, rate, bad = job.settings["frames"], job.settings["frames_per_second"], mishaps() and job.item == BAD_CLIP and job.attempt == 1
     front = given / job.inputs["front"] if job.inputs.get("front") else None
     key, film = (hashlib.sha256(first).digest(), hashlib.sha256(last).digest(), frames, bad, front and hashlib.sha256(front.read_bytes()).digest()), out / "clip.mp4"
@@ -117,6 +118,8 @@ def _clip(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]
         # and halfway two faces lie over each other, which the face check rightly takes for another person. A real clip has no such picture.
     small = Image.open(io.BytesIO(last)).convert("RGBA").resize((240, 240), Image.LANCZOS)
     small.save(out / "clip.webp", quality=85)
+    if job.place != "practice":  # a real place is tried with stand-ins: the same turn backwards takes this file of the turn
+        (out / "raw.mkv").write_bytes(drawn[0])
     return {"clip": "clip.mp4", "preview": "clip.webp"}, drawn[1]
 
 
@@ -129,10 +132,10 @@ def _stage(png: bytes) -> np.ndarray:
 
 def _pictures(first: np.ndarray, last: np.ndarray, frames: int, rate: int, bad: bool) -> Iterator[np.ndarray]:
     """He breathes and sways a little, the hips stand still. One pose fades into the other. The first and the last picture are exactly the two poses."""
-    both = np.empty((2 * SIDE, SIDE, 3), np.uint8)  # colour above, mask below
+    both, still = np.empty((2 * SIDE, SIDE, 3), np.uint8), 0.3 if frames > 33 else 0.05  # colour above, mask below. A short clip fades all the time, or its few steps are a jump
     for i in range(frames):
         t = i / (frames - 1)
-        calm, mix = math.sin(math.pi * t) ** 2, min(1.0, max(0.0, (t - 0.3) / 0.4))
+        calm, mix = math.sin(math.pi * t) ** 2, min(1.0, max(0.0, (t - still) / (1 - 2 * still)))
         sway, breath = 0.015 * SIDE * calm * math.sin(1.7 * i / rate), 0.006 * calm * math.sin(2.6 * i / rate)
         now = cv2.warpAffine(cv2.addWeighted(first, 1 - mix, last, mix, 0), np.float32([[1, -sway / SIDE, sway], [0, 1 + breath, -breath * SIDE]]), (SIDE, SIDE),
                              borderMode=cv2.BORDER_REPLICATE)
@@ -158,4 +161,8 @@ def lesson(out: Path) -> None:
 
 def _note(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
     (out / "practice.json").write_text(json.dumps({"practice": True, "about": f"Stands for: {job.name}. Nothing was trained."}, indent=1), "utf-8")
+    if job.kind == "voice.read":  # the next job takes it under this name (steps/voice.py READING)
+        with zipfile.ZipFile(out / "reading.zip", "w") as z:
+            z.write(out / "practice.json", "practice.json")
+        return {"sound": "reading.zip", "note": "practice.json"}, []
     return {"note": "practice.json"}, []

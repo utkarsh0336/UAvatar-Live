@@ -445,3 +445,81 @@ def test_a_lesson_planned_before_the_end_cannot_start_after_it(client, as_, monk
 def test_the_pages_say_that_the_days_of_old_data_are_a_stand_in(client, as_):
     assert client.get("/licences/overview", headers=as_(ADMIN)).json()["keep_days_decided"] is False, "module 14's number is a proposal: the owner and a lawyer decide"
     assert client.get("/licences/overview", headers=as_(ADMIN)).json()["switches"] == len(rules.SWITCHES)
+
+
+# ---- one common way to ask, seats for everybody, and the end in time
+
+def _forget():
+    from school.modules.um import gate
+    gate._kept.clear()
+
+
+def test_a_function_that_is_not_in_the_plan_is_closed_in_one_place(client, as_):
+    p = plan(client, as_, "T7", ("quizzes",))
+    today = day("bergen")
+    made = licence(client, as_, "bergen", p["id"], today - timedelta(days=30), today + timedelta(days=100))
+    _forget()
+    for path in ("/reports/school", "/reports/day"):
+        no = client.get(path, headers=as_("admin@bergen"))
+        assert no.status_code == 403 and no.json()["code"] == "not_in_plan", no.text
+    assert client.get("/reports/mine", headers=as_("student1@bergen")).json()["code"] == "not_in_plan"
+    assert client.get("/reports/school", headers=as_("admin@haifa")).status_code == 200, "another school is not touched"
+    assert client.get("/reports/excel/school", headers=as_("admin@bergen")).status_code == 200, "the school's own data goes out whatever the plan says"
+    assert client.post("/box/boxes", headers=as_("admin@bergen"), json={"name": "x"}).json()["code"] == "not_in_plan"
+    tabs = client.get("/um/tabs", headers=as_("teacher@bergen")).json()["te"]
+    assert "reports" not in tabs and "tips" not in tabs and "classes" in tabs
+
+    client.patch(f"/licences/licences/{made['id']}", headers=as_(ADMIN), json={"end_today": True})
+    with db.pool().connection() as c:
+        c.execute("update licences.licence set ends_on = %s, ended_on = null where id = %s", (today - timedelta(days=1), made["id"]))
+    _forget()
+    assert client.get("/reports/school", headers=as_("admin@bergen")).status_code == 200, "an ended licence closes nothing that is there already"
+    assert client.post("/box/boxes", headers=as_("admin@bergen"), json={"name": "x"}).json()["code"] == "licence_over"
+    _forget()
+
+
+def test_the_list_of_the_door_is_the_list_of_the_rules():
+    import inspect
+
+    from school.modules.um import gate
+    source = inspect.getsource(gate.in_plan)
+    assert all(f'["{address.split("/")[1]}"]' in source for address, key, _ in rules.CALLS if key), "um/gate.py looks only at these modules"
+    assert {k for _, k, _ in rules.CALLS if k} | {"quizzes", "camera", "api"} | {"assistant", "knowledge_office"} == set(rules.SWITCHES), "every switch is asked by somebody, or named here as not asked yet"
+
+
+def test_every_new_student_needs_a_place(client, as_):
+    p = plan(client, as_, "T8", ("quizzes",))
+    today = day("bergen")
+    made = licence(client, as_, "bergen", p["id"], today - timedelta(days=30), today + timedelta(days=100), seats=13)
+    new, ids = {"given_name": "Seat", "family_name": "Test"}, []
+    try:
+        ids.append(client.post("/masters/people/students", headers=as_("admin@bergen"), json=new).json()["id"])
+        full = client.post("/masters/people/students", headers=as_("admin@bergen"), json=new | {"given_name": "Seat2"})
+        assert full.status_code == 409 and full.json()["code"] == "no_seats"
+        assert client.post(f"/masters/people/{ids[0]}/left", headers=as_("admin@bergen"), json={"on": str(today)}).status_code == 200
+        ids.append(client.post("/masters/people/students", headers=as_("admin@bergen"), json=new | {"given_name": "Seat3"}).json()["id"])
+        assert client.post(f"/masters/people/{ids[0]}/left", headers=as_("admin@bergen"), json={"on": None}).json()["code"] == "no_seats", "who comes back needs a place too"
+        assert client.patch(f"/masters/people/students/{ids[1]}", headers=as_("admin@bergen"), json=new | {"given_name": "Seat4"}).status_code == 200, "who is there already can be changed"
+        with db.pool().connection() as c:
+            c.execute("update licences.licence set ends_on = %s where id = %s", (today - timedelta(days=1), made["id"]))
+        assert client.post("/masters/people/students", headers=as_("admin@bergen"), json=new).json()["code"] == "licence_over"
+    finally:
+        with db.pool().connection() as c:
+            c.execute("delete from core.role where person_id = any(%s::uuid[])", (ids,))
+            c.execute("delete from core.person where id = any(%s::uuid[])", (ids,))
+
+
+def test_the_office_sees_in_time_that_the_plan_ends(client, as_):
+    p = plan(client, as_, "T9", ("quizzes",))
+    today = day("bergen")
+    made = licence(client, as_, "bergen", p["id"], today - timedelta(days=30), today + timedelta(days=9))
+
+    def steps(who="admin@bergen"):
+        return {s["key"]: s["n"] for s in client.get("/home/start", headers=as_(who)).json()["steps"]}
+    assert steps()["licence_ends"] == 1 and "licence_ends" not in steps("teacher@bergen")
+    with db.pool().connection() as c:
+        c.execute("update licences.licence set ends_on = %s where id = %s", (today + timedelta(days=40), made["id"]))
+    assert not {"licence_ends", "licence_over"} & set(steps())
+    with db.pool().connection() as c:
+        c.execute("update licences.licence set ends_on = %s where id = %s", (today - timedelta(days=1), made["id"]))
+    assert steps()["licence_over"] == 1

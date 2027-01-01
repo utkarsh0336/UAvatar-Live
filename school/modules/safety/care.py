@@ -25,6 +25,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from school import db, events
+from school.languages import direction
 from school.offers import ask, there
 from school.people import Person, need
 from school.problems import Refused
@@ -170,7 +171,7 @@ def file(id: UUID, language: words.Language = "en", me: Person = need("school_ad
         school = c.execute("select name from core.school").fetchone()["name"]
     name = html.escape(f"{found['person']['given_name']} {found['person']['family_name']}".strip())
     parts = "".join(f"<h2>{html.escape(words.part(language, k))}</h2>{_shown(v)}" for k, v in found.items() if v and k != "person")
-    page = f"""<!doctype html><html lang="{language}" dir="{'rtl' if language in ('he', 'ar') else 'ltr'}"><meta charset="utf-8"><title>{name}</title>
+    page = f"""<!doctype html><html lang="{language}" dir="{direction(language)}"><meta charset="utf-8"><title>{name}</title>
 <style>body{{font:16px/1.5 system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem}}table{{border-collapse:collapse;margin:.3rem 0 1rem}}td,th{{border:1px solid #ccc;padding:.25rem .6rem;text-align:start;vertical-align:top;font-weight:400}}th{{color:#555}}</style>
 <h1 dir="auto">{name}</h1><p dir="auto">{html.escape(school)}, {date.today().isoformat()}</p>{_shown(found["person"])}{parts}</html>"""
     # never as text/html: a page with names and answers in it must not run at the address of the platform, only from the disk
@@ -198,6 +199,12 @@ def _shown(v: Any) -> str:
     return html.escape("" if v is None else str(v))
 
 
+def take_out(c: psycopg.Connection, person_id: object) -> int:
+    """Everything about a person, in the transaction of the caller. Also for a copy that came back with somebody who was deleted since (backup.py)."""
+    c.execute("delete from classroom.question where person_id = %s", (person_id,))  # it would stay without a name; what was asked can say who it was
+    return c.execute("delete from core.person where id = %s", (person_id,)).rowcount
+
+
 class Word(BaseModel):
     school_id: UUID
     word: str = Field(max_length=20)
@@ -216,8 +223,7 @@ def erase(id: UUID, typed: Word, me: Person = Depends(uavatar)) -> list[Request]
         since = c.execute("select clock_timestamp() as t").fetchone()["t"]
         try:
             with c.transaction():
-                c.execute("delete from classroom.question where person_id = %s", (r["person_id"],))  # it would stay without a name; what was asked can say who it was
-                c.execute("delete from core.person where id = %s", (r["person_id"],))
+                take_out(c, r["person_id"])
         except psycopg.errors.IntegrityError as e:
             raise Refused(409, "Something still needs this person, so nothing was deleted.", code="still_needed") from e
         rows = c.execute("select count(*) as n from core.tombstone where at >= %s", (since,)).fetchone()["n"]

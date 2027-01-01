@@ -3,12 +3,12 @@ import { call, useCall, type Refused } from "../../kit/api";
 import { go } from "../../kit/router";
 import { Btn, Chips, Fold, Ic, Lines, Link, Note, OneFold, Page, Quiet, Sheet, Tile } from "../../kit/simple";
 import { subjectName, useTexts } from "../../kit/texts";
-import { Busy, TextInput, Wrong } from "../../kit/ui";
+import { Busy, tell, TextInput, Wrong } from "../../kit/ui";
 import { Finished, percent, useDay, type Ahead } from "./parts";
 
 /** Counted by the service (school/modules/reports/ideas.py), never invented. */
 interface Idea {
-  kind: "explain" | "practise" | "catch_up" | "go_on";
+  kind: "explain" | "practise" | "catch_up" | "go_on" | "revise";
   class_id: string;
   class_name: string;
   topic: string;
@@ -18,6 +18,7 @@ interface Idea {
   of: number;
   share: number | null;
   names: string[];
+  people: string[];
   lessons: number;
   since: string;
 }
@@ -49,7 +50,8 @@ export function Tips() {
   const title = t(`te.tips.${i.kind}`, values);
   const decide = (decided: "do" | "away") => call<Ideas>("POST", "/reports/ideas", { kind: i.kind, class_id: i.class_id, topic: i.topic, decided, ...(decided === "away" && { reason, note }) }).then((next) => {
     setWrong(undefined);
-    if (decided === "do") return go(i.kind === "practise" ? `/te/quizzes?new=1&class=${i.class_id}&topic=${i.topic}` : i.kind === "catch_up" ? `/te/students?class=${i.class_id}` : `/te/setup?class=${i.class_id}${i.kind === "explain" ? `&topic=${i.topic}` : ""}${slot ? `&day=${slot.day}&at=${slot.at}` : ""}`);
+    if (decided === "do" && i.kind === "revise") tell(t("te.level.revised"), "good");
+    else if (decided === "do") return go(i.kind === "practise" ? `/te/quizzes?new=1&class=${i.class_id}&topic=${i.topic}&student=${i.people.join(",")}` : i.kind === "catch_up" ? `/te/students?class=${i.class_id}` : `/te/setup?class=${i.class_id}${i.kind === "explain" ? `&topic=${i.topic}` : ""}${slot ? `&day=${slot.day}&at=${slot.at}` : ""}`);
     setLeft(next), setOpen(""), setReason(""), setNote("");
   }, setWrong);
   const done = <Btn kind="primary" icon="check" onClick={() => decide("do")}>{t("te.tips.do")}</Btn>;
@@ -73,6 +75,7 @@ export function Tips() {
         <ol className="te-steps">{[1, 2, 3].map((n) => <li key={n}><i>{new Intl.NumberFormat(language).format(n)}</i>{t(`te.tips.step.${i.kind}.${n}`, values)}</li>)}</ol>
         <OneFold>
           <Lines>
+            {i.kind === "explain" && <Another klass={i.class_id} topic={i.topic} />}
             <Fold icon="info" label={t("te.tips.unknown")} value={t("te.tips.unknown_value")}><Quiet>{t("te.tips.unknown_text")}</Quiet></Fold>
             <Fold icon="file" label={t("te.tips.from")} value={t("te.tips.from_value", { name: i.class_name })}><Quiet>{subjectName(t, i.subject)}{i.subject && ". "}{t("te.tips.from_text")}</Quiet><Link href={`/reports/class/${i.class_id}`}>{t("te.reports.whole")}</Link></Fold>
             <Fold icon="shield" label={t("te.tips.never")} value={t("te.tips.never_value")}><Quiet>{t("te.tips.never_text")}</Quiet></Fold>
@@ -89,10 +92,34 @@ export function Tips() {
   );
 }
 
+/** Another explanation of this topic out of the approved books. The teacher reads it, changes it if they like, and only then the class can read it. */
+function Another({ klass, topic }: { klass: string; topic: string }) {
+  const { t, language } = useTexts(), { data, error, again } = useCall<{ approved: Said | null; proposed: Said | null }>(`/reports/explanation?class_id=${klass}&topic=${topic}&language=${language}`);
+  const [text, setText] = useState<string>(), [wrong, setWrong] = useState<Refused>(), said = data?.approved ?? data?.proposed;
+  const give = () => call("POST", "/reports/explanation", { class_id: klass, topic, language, text: text ?? said!.text }).then(() => (setWrong(undefined), setText(undefined), tell(t("te.level.explain_has"), "good"), again()), setWrong);
+  return (
+    <Fold icon="book" label={t("te.level.explain")} value={t(data?.approved ? "te.level.explain_has" : data && !said ? "te.level.explain_none" : "te.level.explain_book")}>
+      <Wrong error={wrong ?? error} />
+      {!data && !error && <Busy />}
+      {said && (
+        <div className="te-say">
+          <textarea className="uav-input" style={{ font: "inherit", height: "auto", resize: "vertical" }} aria-label={t("te.level.explain")} value={text ?? said.text} onChange={(e) => setText(e.target.value)} maxLength={1200} rows={5} dir="auto" />
+          {said.source[0] && <Quiet><span dir="auto">{said.source[0]}</span></Quiet>}
+          {(!data?.approved || text !== undefined) && <Btn kind="soft" icon="check" disabled={!(text ?? said.text).trim()} onClick={give}>{t("te.level.explain_ok")}</Btn>}
+        </div>
+      )}
+    </Fold>
+  );
+}
+interface Said {
+  text: string;
+  source: string[];
+}
+
 const DOTS = 20;
 /** The number behind the idea, drawn in chalk: one ring for each answer, the right ones filled; with many answers, how many of twenty. */
 function Chalk({ i }: { i: Idea }) {
-  const { t } = useTexts(), people = i.kind === "practise" || i.kind === "catch_up";
+  const { t } = useTexts(), people = i.kind === "practise" || i.kind === "catch_up" || i.kind === "revise";
   const all = people ? Math.min(DOTS, i.names.length) : Math.min(DOTS, i.of), full = people ? all : Math.round((i.share ?? 0) * all);
   return (
     <div className="te-chalkboard" aria-hidden="true">

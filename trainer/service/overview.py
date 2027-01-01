@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from ..contract import Avatar, Clip, Part, Photo, Picture, Result, Step, Voice
+from ..jobs.plan import wanted
 from ..lists import load
-from ..names import NOT_YET, OTHERS, PARTS, PICTURES, STEPS
+from ..names import NOT_YET, OPTIONAL, OTHERS, PARTS, PICTURES, STEPS
 
 MOVEMENTS, EXPRESSIONS, POSES, VOICES = load("movements"), load("expressions"), load("poses"), load("voice")
 FACES = "Facial expressions"
@@ -33,14 +34,27 @@ def complete(a: Avatar) -> Avatar:
 
 def of_phase(a: Avatar, phase: str) -> list[Result]:
     """Everything that this run makes."""
-    return [*a.pictures, *a.voices] if phase == "checking" else [*a.poses, *a.movements, *a.expressions, *a.others]
+    return [*a.pictures, *a.voices] if phase == "checking" else [*a.poses, *moving(a), *faces(a), *filter(counts, a.others)]
+
+
+def moving(a: Avatar) -> list[Clip]:
+    return [r for r in a.movements if wanted(a, r)]
+
+
+def faces(a: Avatar) -> list[Clip]:
+    return [r for r in a.expressions if wanted(a, r)]
+
+
+def counts(r: Result) -> bool:
+    """What an avatar is ready without counts only once it is there, or is being made."""
+    return r.id not in OPTIONAL or r.state in ("done", "running")
 
 
 def of_part(a: Avatar, part: str) -> list[Result]:
     """What I judge with this part."""
     others = {r.id: r for r in a.others}
-    return {"pictures": a.pictures, "voices": a.voices, "look": [others["look"], *a.poses], "movements": a.movements, "expressions": a.expressions,
-            "voice": [others[id] for id in ("voice_text", "voice_addon", "voice_test", "lips")], "writing": [m for m in a.movements if GROUP[m.id] in WRITING],
+    return {"pictures": a.pictures, "voices": a.voices, "look": [*filter(counts, [others["look"]]), *a.poses], "movements": moving(a), "expressions": faces(a),
+            "voice": [others[id] for id in ("voice_text", "voice_addon", "voice_test", "lips")], "writing": [m for m in moving(a) if GROUP[m.id] in WRITING],
             "questions": [others["lesson"]]}[part]
 
 
@@ -55,7 +69,7 @@ def _pictures(a: Avatar, front: str) -> list[Picture]:
         for p in old.values():
             p.state = "waiting" if p.tries else "missing"
     for id, name in PICTURES.items():
-        if mine := best_photo(a, id):
+        if (mine := best_photo(a, id)) and not a.clothes:  # in other clothes also these are made again, from my photos
             new.append(Picture(id=id, name=name, state="done", file=mine.file, by_me=True, problem=mine.problem, checks=mine.checks))
         else:
             new.append(old.get(id) or Picture(id=id, name=name))
@@ -94,8 +108,8 @@ def _kept(old: list, wanted: list) -> list:
 
 
 def _of_step(a: Avatar, step: str) -> list[Result]:
-    others = [r for r in a.others if OTHERS[r.id][0] == step]
-    return [*{"check": [*a.pictures, *a.voices], "look": a.poses, "movements": a.movements, "face": a.expressions}.get(step, []), *others]
+    others = [r for r in a.others if OTHERS[r.id][0] == step and counts(r)]
+    return [*{"check": [*a.pictures, *a.voices], "look": a.poses, "movements": moving(a), "face": faces(a)}.get(step, []), *others]
 
 
 def _step(a: Avatar, id: str, name: str, text: str) -> Step:

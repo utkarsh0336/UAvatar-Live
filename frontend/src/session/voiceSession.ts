@@ -851,6 +851,9 @@ export class VoiceSession implements AvatarSession {
     this.ctx = this.room = null;
   }
 
+  /** What the visitor's own browser noticed (src/seeing): words and numbers, never a picture. Only after the visitor's yes. */
+  sees(on: boolean, signs: [string, number, number][]): void { this.send({ type: "sees", on, signs }); }
+
   private send(obj: unknown): void {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj));
   }

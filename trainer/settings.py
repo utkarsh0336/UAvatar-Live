@@ -57,6 +57,15 @@ class Settings:
     night: str = ""
 
 
+def no_window() -> int:
+    """The creationflags of every program that is started here. On Windows a program without a console would open a window on the screen for each program that it starts.
+    With a console, seen or hidden, the new one shares it, and what it says is read there."""
+    if os.name != "nt":
+        return 0
+    import ctypes
+    return 0 if ctypes.windll.kernel32.GetConsoleCP() else 0x08000000  # CREATE_NO_WINDOW
+
+
 def data() -> Path:
     """The private data folder of this device. It is never inside the repository."""
     return Path(os.environ.get("UAVATAR_TRAINER_DATA") or Path.home() / "Documents/UAvatar-private/avatar-trainer")

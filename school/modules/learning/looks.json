@@ -1,0 +1,9 @@
+{
+  "about": "Calls of this module that name a student in their answer (school/modules/safety/looks.py).",
+  "seen": {
+    "/learning/own": {"kind": "students"}
+  },
+  "not_seen": {
+    "/learning/done": "writes its own line: report.read, kind homework"
+  }
+}

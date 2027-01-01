@@ -167,7 +167,7 @@ def pictures_of(ffmpeg: str, film: Path, size: tuple[int, int], first: int = 0, 
     wide, high = size
     way = f"select=gte(n\\,{first}),scale={wide}:{high}:flags=lanczos+accurate_rnd+full_chroma_int:in_color_matrix=bt709:in_range=tv"
     program = subprocess.Popen([ffmpeg, "-v", "error", "-i", str(film), "-vf", way, "-fps_mode", "passthrough", *(["-frames:v", str(many)] if many else []), "-f", "rawvideo", "-pix_fmt",
-                                "rgb24", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                "rgb24", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         while len(data := program.stdout.read(wide * high * 3)) == wide * high * 3:
             yield np.frombuffer(data, np.uint8).reshape(high, wide, 3)
@@ -187,7 +187,7 @@ class Film:
         way = f"[0:v]split[a][b];[a]scale=out_color_matrix=bt709:out_range=tv[l];[b]scale={small[0]}:{small[1]}:flags=area+accurate_rnd:out_color_matrix=bt709:out_range=tv[s]"
         self.program = subprocess.Popen(
             [ffmpeg, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "{}x{}".format(*size), "-r", str(RATE), "-i", "-", "-filter_complex", way,
-             "-map", "[l]", *how, str(self.files["large.mkv"]), "-map", "[s]", *how, str(self.files["raw.mkv"])], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+             "-map", "[l]", *how, str(self.files["large.mkv"]), "-map", "[s]", *how, str(self.files["raw.mkv"])], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.waiting: queue.Queue = queue.Queue(maxsize=4)
         self.hand = threading.Thread(target=self._write, daemon=True)
         self.hand.start()

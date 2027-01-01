@@ -53,7 +53,9 @@ Read this first in every session. Keep it short: facts, not stories. Newest on t
 - **2. AptAvatar** (`step apt --try`): the same four pieces that FlashTalk had, and a sentence for every step that says what his hands do (`steps/speaking_moves.py`). `fill`, `practise` and `step` refuse it while the licence of its weights is not confirmed.
 - Each has a wall of its own in the private file (`steps.t_fast`, `steps.t_apt_try`). They are not there: without the owner's limit neither begins. Tests: `trainer/tests/test_two_tests.py`.
 
-**Found on 29 December 2026, not repaired yet:** the check of a voice keeps only a to z and figures, so a Hebrew sentence has no words and scores 100 % even when nothing was heard (`words()` in `trainer/checks/voice.py`, tried).
+**Found on 29 December 2026, repaired on 1 January 2027:** the check of a voice kept only a to z and figures, so a Hebrew sentence had no words and scored 100 % even when nothing was heard. It now compares Hebrew and Arabic letters and number words, and says "not checked" when no ears for the language are on this PC (`trainer/checks/tongues.py`). The ears for Hebrew and Arabic are not loaded.
+
+**1 January 2027, the button at Modal:** the yes in the school starts a run at Modal, with a limit in rupees, stop, going on and the proof at the end. Everything was tried with a made-up Modal only, never with a card. What to press for the first real run: [FIRST-RUN.md](FIRST-RUN.md).
 
 **Place:** Modal, one RTX-PRO-6000 (96 GB) at a time, 4 processor cores, at most 48 GiB memory, no region chosen. **Key:** in the key store of Windows (`keyring`), no longer in `~/.modal.toml`; every Modal command goes through the module: `python -m trainer gpu modal app list`, `python -m trainer gpu modal billing summary`. The live bridge asks for a proxy token, also in the key store.
 

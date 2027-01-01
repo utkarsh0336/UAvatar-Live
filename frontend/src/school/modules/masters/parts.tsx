@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { call, Refused, standIn, useCall } from "../../kit/api";
 import { subjectName, useTexts } from "../../kit/texts";
+import { LANGUAGES } from "../../kit/texts-core";
 import { Button, Check, Dialog, Notice, Select, TextInput, Wrong } from "../../kit/ui";
 
 /** What the service of UMaster gives: school/modules/masters/api.py */
@@ -60,7 +61,7 @@ export interface Slot extends Row {
 
 export const API = "/masters";
 export const fullName = (p: { given_name: string; family_name: string }) => `${p.given_name} ${p.family_name}`.trim();
-export const LANGS = ["en", "he", "ar"] as const;
+export const LANGS = LANGUAGES.map((l) => l.code);
 const MAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /** The lists that a form chooses from. They load only when a form needs them. */

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { call, standIn } from "../../kit/api";
+import type { Head } from "../../../teacher/offers";
+import { call, Refused, standIn, type Problem } from "../../kit/api";
+import { moreTime } from "../../kit/parts";
+import type { Clock } from "./clock";
+import { Speaking, type Heard } from "./speaking";
+
+export { clockNow, type Clock } from "./clock";
 
 /** The types of the service (school/modules/classroom/api.py). */
 export type State = "planned" | "running" | "paused" | "taken_over" | "ended";
-export interface Clock {
-  t: number;
-  playing: boolean;
-  wait: number;
-}
 export interface Session {
   id: string;
   state: State;
@@ -54,6 +55,8 @@ export interface Step {
   /** The film in which he says this sentence, and the second of the film at which it begins. Empty: nobody filmed it. */
   film?: string;
   film_at?: number;
+  /** A question to the class that can be answered; the choices only where the answer is a number. Which one is right only the service knows. */
+  answer?: { choices: string[] };
 }
 /** A film in which he speaks, waits or listens (module 1, speaking.json): colour above, mask below. All places are pixels of the stage. */
 export interface Filmed {
@@ -73,17 +76,23 @@ export interface Script {
   title: string;
   language: string;
   direction: "ltr" | "rtl";
+  /** What he says at each step, in the language of this student's pages, when that is another one than the lesson's. */
+  own?: { language: string; direction: "ltr" | "rtl"; said: Record<string, string> } | null;
   length: number;
   steps: Step[];
   films?: Filmed[];
   still: Record<"listen" | "wait" | "aside", { clip: string; pose: string }>;
   not_sure: { say: string; audio: string };
   own_lesson: boolean;
-  teacher: { name: string; ai: boolean; kind: string; clips: Record<string, string>; poses: Record<string, string>; tips?: Record<string, [number, number]>; practice: string[] };
+  teacher: { name: string; ai: boolean; kind: string; clips: Record<string, string>; poses: Record<string, string>; tips?: Record<string, [number, number]>; heads?: Record<string, Head>; hears?: boolean; practice: string[] };
 }
 export interface Said {
   text: string;
   audio: string;
+  /** The name of this sentence: the pictures of his live face carry it. */
+  id?: string;
+  /** How long its sound is, when the service knows it already. */
+  seconds?: number;
 }
 export interface Answer {
   question: string;
@@ -94,6 +103,8 @@ export interface Answer {
   sources: string[];
   practice: string;
   seconds: number;
+  /** Who wanted him to say it. Empty: a question was asked. */
+  by?: "" | "teacher" | "praise" | "reminder";
 }
 
 /** Every voice of his that plays on this page. Stop, take over and the space bar silence them in that very moment. */
@@ -168,6 +179,9 @@ export interface Asked {
   proposal: string[];
   note: string;
   practice: string;
+  /** The answer for the page of this student in the own language, when the lesson is in another one. */
+  own?: string[];
+  own_language?: string;
   at: string;
 }
 
@@ -175,31 +189,43 @@ export const PICTURES = ["again", "example", "not_understood", "slower", "help"]
 
 /**
  * The channel of a session: a ticket, then the WebSocket. After a broken line it comes back by itself and asks for the rest, from the last number it got.
- * `on` gets every message once, in order.
+ * `on` gets every message once, in order. `face`: what this screen wants of his live face; then its pictures come here too, each with its picture, without a number: one that is
+ * lost is not sent again.
  */
-export function useChannel(session: string, screen: "board" | "console" | "student", on: (m: Message) => void) {
+export function useChannel(session: string, screen: "board" | "console" | "student", on: (m: Message, picture?: ArrayBuffer) => void, face: "full" | "half" | "none" = "none") {
   const [line, setLine] = useState<"opening" | "open" | "lost">("opening");
   // -1: a screen that opens now gets only what comes from now on; it loads the state of the lesson itself. After a broken line: the rest, from the last number.
   const last = useRef(-1);
   const handler = useRef(on);
   handler.current = on;
+  const wants = useRef(face), open = useRef<WebSocket | null>(null);
   useEffect(() => {
-    let socket: WebSocket | null = null, gone = false, wait = 500, timer = 0;
-    const open = async () => {
+    wants.current = face;
+    if (open.current?.readyState === WebSocket.OPEN) open.current.send(JSON.stringify({ face }));
+  }, [face]);
+  useEffect(() => {
+    let socket: WebSocket | null = null, gone = false, wait = 500, timer = 0, picture: Message | null = null;
+    const connect = async () => {
       try {
         const { ticket } = await call<{ ticket: string }>("POST", "/classroom/ticket", { session_id: session, screen });
         if (gone) return;
         const where = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/school-api/classroom/live/${session}?ticket=${encodeURIComponent(ticket)}&after=${last.current}`;
-        socket = new WebSocket(where);
-        socket.onopen = () => ((wait = 500), setLine("open"));
-        socket.onmessage = (e) => {
-          const m = JSON.parse(e.data as string) as Message;
+        const now = (open.current = socket = new WebSocket(where));
+        now.binaryType = "arraybuffer";
+        now.onopen = () => ((wait = 500), setLine("open"), now.send(JSON.stringify({ face: wants.current })));
+        now.onmessage = (e) => {
+          if (typeof e.data !== "string") {
+            if (picture) handler.current(picture, e.data as ArrayBuffer);
+            return void (picture = null);
+          }
+          const m = JSON.parse(e.data) as Message;
+          if (m.kind === "face") return void (picture = m);
           if (m.kind === "hello") last.current = Math.max(last.current, Number(m.data.from ?? 0));
           if (m.n && m.n <= last.current) return;
           if (m.n) last.current = m.n;
           handler.current(m);
         };
-        socket.onclose = () => again();
+        now.onclose = () => again();
       } catch {
         again();
       }
@@ -207,10 +233,10 @@ export function useChannel(session: string, screen: "board" | "console" | "stude
     const again = () => {
       if (gone) return;
       setLine("lost");
-      timer = window.setTimeout(open, wait);
+      timer = window.setTimeout(connect, wait);
       wait = Math.min(wait * 2, 5000);
     };
-    void open();
+    void connect();
     return () => {
       gone = true;
       clearTimeout(timer);
@@ -218,15 +244,6 @@ export function useChannel(session: string, screen: "board" | "console" | "stude
     };
   }, [session, screen]);
   return line;
-}
-
-/** Where the lesson is now, from the last clock of the service and the time that has gone by since. */
-export function clockNow(clock: Clock, since: number, length: number) {
-  if (!clock.playing) return { t: clock.t, playing: false, waiting: false };
-  const gone = (performance.now() - since) / 1000;
-  if (gone < clock.wait) return { t: clock.t, playing: true, waiting: true };
-  const t = Math.min(length, clock.t + gone - clock.wait);
-  return { t, playing: t < length, waiting: false };
 }
 
 export const stepAt = (steps: Step[], t: number) => {
@@ -254,20 +271,36 @@ export function fileOf(session: string, path: string): Promise<string> {
   return kept.get(key)!;
 }
 
-/** A spoken question: 16 bit, 16,000 values a second, one channel, while the button is held. Nothing is kept on the device. */
+/** A spoken question: 16 bit, 16,000 values a second, one channel. Nothing is kept on the device. `heard`: somebody has begun to speak, has finished, or it lasts too long. */
 export class Recorder {
+  private ear: Speaking;
+  private heard?: (what: Exclude<Heard, "">) => void;
+  /** `noise`: what is known of the noise of the room from before. */
+  constructor(heard?: (what: Exclude<Heard, "">) => void, noise = -1) {
+    this.heard = heard;
+    this.ear = new Speaking(moreTime(), noise);
+  }
+  get noise() {
+    return this.ear.noise;
+  }
   private context: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private node: ScriptProcessorNode | null = null;
   private chunks: Float32Array[] = [];
   private rate = 48000;
-  async start() {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  /** `device`: one microphone of several, such as the one in the middle of the room; the usual one when it is not there. */
+  async start(device = "") {
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, ...(device && { deviceId: device }) } });
     this.context = new AudioContext();
     this.rate = this.context.sampleRate;
     const source = this.context.createMediaStreamSource(this.stream);
     this.node = this.context.createScriptProcessor(4096, 1, 1);
-    this.node.onaudioprocess = (e) => this.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    this.node.onaudioprocess = (e) => {
+      const piece = new Float32Array(e.inputBuffer.getChannelData(0));
+      this.chunks.push(piece);
+      const what = this.ear.hears(piece, this.rate);
+      if (what) this.heard?.(what);
+    };
     source.connect(this.node);
     this.node.connect(this.context.destination);
   }
@@ -285,13 +318,17 @@ export class Recorder {
   }
 }
 
-/** A spoken question goes to the service as it is; the page never keeps it. */
-export async function sendVoice(session: string, sound: Uint8Array<ArrayBuffer>) {
-  const answer = await fetch(`/school-api/classroom/sessions/${session}/ask-voice`, {
+/** A spoken question goes to the service as it is; the page never keeps it. `person`: the student whom the teacher lets speak into the teacher's device. */
+export const sendVoice = (session: string, sound: Uint8Array<ArrayBuffer>, person = "") => sendSound<Asked>(`/classroom/sessions/${session}/ask-voice${person && `?person=${person}`}`, sound);
+export async function sendSound<T>(path: string, sound: Uint8Array<ArrayBuffer>): Promise<T> {
+  const answer = await fetch(`/school-api${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/octet-stream", ...(standIn.get() && { "X-Stand-In": standIn.get() }) },
     body: sound,
   });
-  if (!answer.ok) throw new Error(String(answer.status));
-  return (await answer.json()) as Asked;
+  if (!answer.ok) {
+    const problem = (await answer.json().catch(() => null)) as Problem | null;
+    throw problem?.code ? new Refused(answer.status, problem) : new Error(String(answer.status));
+  }
+  return (await answer.json()) as T;
 }

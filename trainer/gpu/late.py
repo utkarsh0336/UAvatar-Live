@@ -417,7 +417,7 @@ def on_the_card(root: Path, left: float, programs: list, commit: Callable[[], No
                 if left_now() > 20 and (running is None or running.poll() is not None) and starts < 3:  # a film that ends the whole program costs one more loading, twice at most
                     starts += 1
                     running = subprocess.Popen([str(store.python("clips")), str(Path(program.__file__).resolve()), str(store.folder("clips-full")), imageio_ffmpeg.get_ffmpeg_exe()],
-                                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, encoding="utf-8")
+                                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                     programs.append(running)
                     line = running.stdout.readline()
                     say(line.strip() or "the program did not begin")

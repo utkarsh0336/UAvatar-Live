@@ -3,6 +3,7 @@ import { Refused, standIn } from "../../kit/api";
 import { PATHS } from "../../kit/icons";
 import { Face, colourOf, scene, type IcName, type Kind } from "../../kit/simple";
 import { subjectName, useTexts } from "../../kit/texts";
+import { LANGUAGES as ALL } from "../../kit/texts-core";
 
 /** What the service says (school/modules/library/api.py). */
 export interface Given {
@@ -63,7 +64,7 @@ export interface Choices {
   bin_days: number;
 }
 export type Mod = "um" | "sm" | "te";
-export const LANGUAGES = ["en", "he", "ar"] as const;
+export const LANGUAGES = ALL.map((l) => l.code);
 export type Lang = "" | (typeof LANGUAGES)[number];
 
 /** A call with its refusal: `run` gives true when it went through. */

@@ -4,6 +4,22 @@
       "what": {"en": "Which AI teacher a grade has and how much he explains", "he": "איזה מורה AI יש לכל שכבה וכמה הוא מסביר", "ar": "أي معلّم ذكاء اصطناعي لكل صف وكم يشرح"},
       "group": "school", "where": "this_pc", "keep": "while_customer",
       "columns": {"id": "key", "school_id": "key", "grade": "setting", "avatar_id": "key", "explains": "setting", "changed_at": "time"}
+    },
+    "classroom.ticket": {
+      "what": {"en": "Ticket for the live line of a lesson, valid once and for 30 seconds", "he": "כרטיס לקו החי של שיעור, תקף פעם אחת ול־30 שניות", "ar": "تذكرة للخط المباشر للدرس، صالحة مرة واحدة ولمدة 30 ثانية"},
+      "self": {"en": "Deleted when it is used, or with the next ticket after 30 seconds.", "he": "נמחק עם השימוש, או עם הכרטיס הבא אחרי 30 שניות.", "ar": "تُحذف عند استعمالها، أو مع التذكرة التالية بعد 30 ثانية."},
+      "group": "technical", "where": "this_pc", "keep": "technical",
+      "columns": {"token": "secret_hash", "session_id": "key", "screen": "setting", "person": "name", "until": "time"}
+    },
+    "classroom.talk": {
+      "what": {"en": "How a class hears the AI teacher: his voice, his speed and his language", "he": "איך הכיתה שומעת את המורה AI: הקול, הקצב והשפה", "ar": "كيف يسمع الصف معلّم الذكاء الاصطناعي: صوته وسرعته ولغته"},
+      "group": "lessons", "where": "this_pc", "keep": "class_live", "clock": "changed_at",
+      "columns": {"id": "key", "school_id": "key", "session_id": "key", "spoken": "setting", "rate": "setting", "held": "key", "praised": "key", "language": "setting", "changed_at": "time"}
+    },
+    "classroom.answer": {
+      "what": {"en": "Answers of students to the AI teacher's questions in class", "he": "תשובות של תלמידים לשאלות של המורה AI בשיעור", "ar": "إجابات الطلاب عن أسئلة معلّم الذكاء الاصطناعي في الدرس"},
+      "group": "lessons", "where": "this_pc", "keep": "class_presence", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "session_id": "key", "person_id": "key", "step": "key", "way": "setting", "text": "content", "right_": "setting", "tries": "setting", "at": "time", "changed_at": "time"}
     }
   }
 }

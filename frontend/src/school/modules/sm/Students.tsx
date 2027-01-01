@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
 import { call, upload, useCall, type Refused } from "../../kit/api";
-import { Badge, Bars, Btn, Cards, Face, Find, Fold, Go, Line, Lines, Link, Need, None, Note, OneFold, Page, Quiet, Sheet, Tile, colourOf, useCompact } from "../../kit/simple";
+import { Badge, Bars, Btn, Cards, Face, Find, Fold, Go, Line, Lines, Link, Need, None, Note, OneFold, Page, Quiet, Sheet, Tile, Views, colourOf, useCompact } from "../../kit/simple";
+import { go } from "../../kit/router";
 import { useStart } from "../../kit/start";
 import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, FileDrop, Progress, Select, TextInput, Wrong, tell } from "../../kit/ui";
 import { Access, CodeSheet, LockedNote } from "./Account";
+import { ClassForm, SetUp } from "./School";
 import { download, fullName, useDo, type Klass, type Locked, type Pupil, type StartCode } from "./office";
 
 type Listed = Pupil & { class_id: string | null; class_name: string | null };
@@ -15,7 +17,7 @@ const SHOWN = 8; // lines of a search before "type more letters"
 export function Students() {
   const { t } = useTexts(), small = useCompact();
   const classes = useCall<Klass[]>("/masters/classes"), start = useStart(), [find, setFind] = useState(""), people = useCall<Listed[]>(find.trim() ? "/masters/people/students" : "");
-  const [open, setOpen] = useState<"" | "add" | "ways">(""), [one, setOne] = useState<Listed>();
+  const [open, setOpen] = useState<"" | "add" | "ways" | "set">(""), [one, setOne] = useState<Listed>(), [year, setYear] = useState("");
   const found = useMemo(() => {
     const words = find.trim().toLowerCase().split(/\s+/);
     return people.data?.filter((p) => words.every((w) => `${p.given_name} ${p.family_name} ${p.uid}`.toLowerCase().includes(w))) ?? [];
@@ -24,9 +26,11 @@ export function Students() {
   if (classes.error && !classes.data) return <Wrong error={classes.error} again={classes.again} />;
   if (!classes.data) return <Busy />;
   const without = start.data?.steps.find((s) => s.key === "without_class")?.n ?? 0;
+  const now = classes.data.filter((k) => k.now), years = [...new Map(classes.data.map((k) => [k.year_id, k.year])).entries()].reverse(), shown = year ? classes.data.filter((k) => k.year_id === year) : now, other = !!year && !shown.some((k) => k.now);
   return (
     <Page title={t("sm.students")} act={<Btn kind="primary" icon="plus" onClick={() => setOpen("add")}>{t("sm.stu.add")}</Btn>}>
-      <div className="sf-row"><Find label={t("sm.stu.find")} value={find} set={setFind} />{!small && <Btn icon="qr" onClick={() => setOpen("ways")}>{t("sm.stu.ways")}</Btn>}</div>
+      <div className="sf-row"><Find label={t("sm.stu.find")} value={find} set={setFind} />{!small && <Btn icon="qr" onClick={() => setOpen("ways")}>{t("sm.stu.ways")}</Btn>}<Btn icon="sliders" label={small ? t("sm.set") : undefined} onClick={() => setOpen("set")}>{small ? null : t("sm.set")}</Btn></div>
+      {years.length > 1 && !find.trim() && <Views label={t("sm.up.name")} value={year || now[0]?.year_id || years[0][0]} set={setYear} options={years.map(([value, label]) => ({ value, label }))} />}
       {find.trim() ? (
         people.error ? <Wrong error={people.error} again={people.again} /> : !people.data ? <Busy /> : !found.length ? <None icon="search" title={t("sm.stu.nobody")} /> : (
           <>
@@ -36,16 +40,17 @@ export function Students() {
             {found.length > SHOWN && <Quiet>{t("sm.stu.more_letters", { n: found.length - SHOWN })}</Quiet>}
           </>
         )
-      ) : classes.data.length ? (
+      ) : shown.length ? (
         <Cards n={4} phone={2} grow least={small ? 0 : 200}>
-          {classes.data.map((k) => <Tile key={k.id} mid className="sm-class" href={`/sm/students/${k.id}`}><b dir="auto">{k.name}</b><span className="sf-quiet">{t("sm.students_n", { n: k.students })}</span></Tile>)}
-          {without > 0 && <Tile mid dash className="sm-class" href={`/sm/students/${NONE}`}><b>{without}</b><span className="sf-quiet">{t("sm.stu.no_class")}</span></Tile>}
+          {shown.map((k) => <Tile key={k.id} mid className="sm-class" href={`/sm/students/${k.id}`}><b dir="auto">{k.name}</b><span className="sf-quiet">{t("sm.students_n", { n: k.students })}</span></Tile>)}
+          {without > 0 && !other && <Tile mid dash className="sm-class" href={`/sm/students/${NONE}`}><b>{without}</b><span className="sf-quiet">{t("sm.stu.no_class")}</span></Tile>}
         </Cards>
-      ) : <None icon="users" title={t("sm.stu.no_classes")} act={<Btn kind="primary" icon="plus" onClick={() => setOpen("add")}>{t("sm.stu.add")}</Btn>} />}
+      ) : <None icon="users" title={t("sm.stu.no_classes")} act={<Btn kind="primary" icon="plus" onClick={() => setOpen("set")}>{t("sm.set.class")}</Btn>} />}
+      {open === "set" && <SetUp classes={now} onClose={() => setOpen("")} again={again} />}
       {small && <Need icon="qr" text={t("sm.stu.ways_title")} act={t("sm.act.look")} onClick={() => setOpen("ways")} />}
       {open === "ways" && <Ways onClose={() => setOpen("")} />}
-      {open === "add" && <Add classes={classes.data} onClose={() => setOpen("")} again={again} />}
-      {one && <OneStudent key={one.id} pupil={one} klass={classes.data.find((k) => k.id === one.class_id)} classes={classes.data} onClose={() => setOne(undefined)} again={again} />}
+      {open === "add" && <Add classes={now} onClose={() => setOpen("")} again={again} />}
+      {one && <OneStudent key={one.id} pupil={one} klass={classes.data.find((k) => k.id === one.class_id)} classes={now} onClose={() => setOne(undefined)} again={again} />}
     </Page>
   );
 }
@@ -54,7 +59,7 @@ export function Students() {
 export function ClassPage({ params }: { params: Record<string, string> }) {
   const { t } = useTexts(), small = useCompact(), none = params.id === NONE;
   const classes = useCall<Klass[]>("/masters/classes"), group = useCall<{ students_list: Pupil[] }>(none ? "" : `/masters/classes/${params.id}`), people = useCall<Listed[]>(none ? "/masters/people/students" : "");
-  const [add, setAdd] = useState(false), [one, setOne] = useState("");
+  const [add, setAdd] = useState(false), [one, setOne] = useState(""), [about, setAbout] = useState(false);
   const list: Pupil[] | undefined = none ? people.data?.filter((p) => !p.class_id) : group.data?.students_list.filter((p) => !p.left_on), error = [classes, group, people].find((x) => x.error && !x.data)?.error;
   const again = () => (classes.again(), group.again(), people.again());
   if (error) return <Wrong error={error} again={again} />;
@@ -62,7 +67,7 @@ export function ClassPage({ params }: { params: Record<string, string> }) {
   const klass = classes.data.find((k) => k.id === params.id), pupil = list.find((p) => p.id === one);
   const sorted = [...list].sort((a, b) => fullName(a).localeCompare(fullName(b)));
   return (
-    <Page title={klass ? t("sm.class", { name: klass.name }) : t("sm.stu.no_class")} back="/sm/students" act={<Btn kind="primary" icon="plus" onClick={() => setAdd(true)}>{t("sm.stu.add")}</Btn>}>
+    <Page title={klass ? t("sm.class", { name: klass.name }) : t("sm.stu.no_class")} back="/sm/students" act={<>{klass && <Btn icon="pen" label={small ? t("sm.set.about") : undefined} onClick={() => setAbout(true)}>{small ? null : t("sm.set.about")}</Btn>}<Btn kind="primary" icon="plus" onClick={() => setAdd(true)}>{t("sm.stu.add")}</Btn></>}>
       {sorted.length ? (
         <Cards n={5} grow gap={small ? 10 : undefined}>
           {sorted.map((p) => (
@@ -72,7 +77,8 @@ export function ClassPage({ params }: { params: Record<string, string> }) {
           ))}
         </Cards>
       ) : <None icon="users" title={t(none ? "sm.stu.all_in_class" : "sm.stu.empty_class")} />}
-      {add && <Add classes={classes.data} klass={klass?.id} onClose={() => setAdd(false)} again={again} />}
+      {about && klass && <ClassForm klass={klass} classes={classes.data} onClose={() => setAbout(false)} done={(gone) => (setAbout(false), gone ? go("/sm/students") : again())} />}
+      {add && <Add classes={classes.data.filter((k) => k.year_id === (klass?.year_id ?? k.year_id))} klass={klass?.id} onClose={() => setAdd(false)} again={again} />}
       {pupil && <OneStudent key={pupil.id} pupil={pupil} klass={klass} classes={classes.data} onClose={() => setOne("")} again={again} />}
     </Page>
   );

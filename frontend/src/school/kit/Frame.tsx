@@ -27,8 +27,8 @@ export function Languages() {
  * The frame around every page of a signed-in person, as in the design: the menu of the role at the side, on a phone at the bottom, the bell and the person at the top.
  * The page itself brings its title and its one main button with <Page>.
  */
-export function Frame({ me, mod, mods, change, address, leave, main, children }: {
-  me: Me; mod: Mod; mods: Mod[]; change: (mod: Mod) => void; address: string; leave: () => Promise<void>; main: RefObject<HTMLElement | null>; children: ReactNode;
+export function Frame({ me, mod, mods, change, address, title, leave, main, children }: {
+  me: Me; mod: Mod; mods: Mod[]; change: (mod: Mod) => void; address: string; title: string; leave: () => Promise<void>; main: RefObject<HTMLElement | null>; children: ReactNode;
 }) {
   const { t } = useTexts();
   const [open, setOpen] = useState<"" | "bell" | "me" | "more">("");
@@ -63,12 +63,13 @@ export function Frame({ me, mod, mods, change, address, leave, main, children }:
       <aside className="sf-side">
         <a className="sf-side__top" href={link(MENU[mod][0].path)}><Mark /><span><b>{t(`kit.mod.${mod}`)}</b><small dir="auto">{me.school || "UAvatar"}</small></span></a>
         <nav aria-label={t("kit.menu")}>
-          <ul>{tabs.map((tab) => <li key={tab.key} className={tab.gap ? "is-new" : undefined}><a href={link(tab.path)} aria-current={tab === now ? "page" : undefined}><Ic name={tab.icon} /><span>{name(tab)}</span>{count(tab) > 0 && <Count n={count(tab)} />}</a></li>)}</ul>
+          <ul>{tabs.map((tab) => <li key={tab.key} className={tab.gap ? "is-new" : undefined}><a href={link(tab.path)} aria-current={tab === now ? "page" : undefined}><Ic name={tab.icon} /><span>{name(tab)}</span>{count(tab) > 0 && <Count n={count(tab)} say={t("kit.waits_n", { n: count(tab) })} />}</a></li>)}</ul>
         </nav>
         <div className="sf-side__foot"><Offered name="box.Line" me={me} />{me.practice && <span className="sf-practice">{t("kit.practice_data")}</span>}</div>
       </aside>
       <div className="sf-body">
-        <div className="sf-tools" onKeyDown={(e) => e.key === "Escape" && !(e.target as Element).closest("dialog") && shut()}>
+        {/* who goes on with the Tab key leaves the panel: it closes, so that it never lies over what has the focus (WCAG 2.4.11) */}
+        <div className="sf-tools" onKeyDown={(e) => e.key === "Escape" && !(e.target as Element).closest("dialog") && shut()} onBlur={(e) => e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && setOpen((o) => (o === "more" ? o : ""))}>
           {(open === "bell" || open === "me") && <div className="sf-tools__away" onClick={shut} aria-hidden="true" />}
           <button type="button" className="sf-tool" ref={buttons.bell} aria-label={waiting.length ? t("kit.bell_n", { n: waiting.length }) : t("kit.bell")} aria-expanded={open === "bell"} onClick={() => drop("bell")}><Ic name="bell" />{waiting.length > 0 && <Count n={waiting.length} />}</button>
           <button type="button" className="sf-tool sf-tool--me" ref={buttons.me} aria-label={[me.name, initials(me.name), t("kit.account")].filter(Boolean).join(", ")} aria-expanded={open === "me"} onClick={() => drop("me")}>{initials(me.name) || <Ic name="users" />}</button>
@@ -84,6 +85,7 @@ export function Frame({ me, mod, mods, change, address, leave, main, children }:
             <Lines>
               <Line icon="users" name={t("kit.account")} href="/people/mine" />
               {(mod === "um" || mod === "sm" || mod === "te") && <Line icon="book" name={t("kit.guide")} href="/acceptance/guides" />}
+              <Line icon="info" name={t("kit.help")} href={mod === "um" ? "/um/help" : "/home/help"} />
               {mods.filter((m) => m !== mod).map((m) => <Line key={m} icon="sync" name={t("kit.change_to", { to: t(`kit.mod.${m}`) })} onClick={() => (change(m), go(MENU[m][0].path))} />)}
               <div className="sf-drop__own"><Offered name="access.Button" me={me} /></div>
               <div className="sf-drop__own"><Languages /></div>
@@ -91,7 +93,7 @@ export function Frame({ me, mod, mods, change, address, leave, main, children }:
             </Lines>
           </section>
         </div>
-        <main id="content" className="ks-main" ref={main} tabIndex={-1}>{closed ? <Notice kind="warning" title={t("kit.no_right")}><a className="uav-btn uav-btn--secondary" href={link("/")}>{t("kit.back_home")}</a></Notice> : <Sees.Provider value={leads}>{children}</Sees.Provider>}</main>
+        <main id="content" className="ks-main" aria-label={title} ref={main} tabIndex={-1}>{closed ? <Notice kind="warning" title={t("kit.no_right")}><a className="uav-btn uav-btn--secondary" href={link("/")}>{t("kit.back_home")}</a></Notice> : <Sees.Provider value={leads}>{children}</Sees.Provider>}</main>
       </div>
       <nav className="sf-nav" aria-label={t("kit.menu")}>
         {shown.map((tab) => <a key={tab.key} href={link(tab.path)} aria-current={tab === now ? "page" : undefined}><Ic name={tab.icon} size={22} /><span>{t(`kit.tab.${mod}.${tab.key}.short`)}</span></a>)}

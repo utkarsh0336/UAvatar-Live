@@ -1,0 +1,14 @@
+[Unit]
+Description=Looks at the school from outside (deploy/school/watcher.py)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=school-watch
+ExecStart=/usr/bin/python3 /opt/uavatar/deploy/school/watcher.py /etc/school-watch.json
+SuccessExitStatus=1
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes

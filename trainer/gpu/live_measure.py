@@ -31,15 +31,16 @@ RECORD = os.environ.get("TRAINER_MEASURE_RECORD") == "1"  # step c: in the same 
 RECORDER = REPO / "trainer/live/students.py"  # HIS TALK of line 20 (M20): turns, interruption, first word, all measured in the call itself
 QUESTIONS = ["Why do we take away five first?", "What is x?", "Can you say it again, more slowly?", "Why do we divide by three?", "Is the answer always five?",
              "What does equals mean?", "How do I check my answer?", "Can x be a fraction?", "Why is it called x?", "What happens if we add five instead?"]
-FILM = ("Hello, class. I am Eitan, your AI teacher for today. Look at the board with me. Three times a number, plus five, is twenty. "
+FILM = ("Hello, class. I am {name}, your AI teacher for today. Look at the board with me. Three times a number, plus five, is twenty. "
         "Which number is it? Let us find out together, one step after the other.")
 
 
 def _avatar() -> Path:
-    """Eitan as the driver brought him into the Volume, copied to the data folder of this container."""
-    folder = data() / "avatars/eitan"
+    """The avatar as the driver brought it into the Volume, copied to the data folder of this container: TRAINER_WHO names it, else it is the one of the first test."""
+    who = os.environ.get("TRAINER_WHO") or "eitan"
+    folder = data() / "avatars" / who
     if not folder.is_dir():
-        shutil.copytree("/work/avatars/eitan", folder)
+        shutil.copytree(f"/work/avatars/{who}", folder)
     for sample in Path("/work/data").glob("*") if Path("/work/data").is_dir() else []:
         if not (data() / sample.name).exists():
             shutil.copytree(sample, data() / sample.name)
@@ -165,7 +166,7 @@ def film(folder: Path, root: Path, said: dict) -> None:
     from ..steps import face as faces
 
     a = Avatar.model_validate_json((folder / "avatar.json").read_bytes())
-    sounds, voice = faces.spoken(FILM.split(". ")[0] + "." if QUICK else FILM, a, folder)
+    sounds, voice = faces.spoken((FILM.split(". ")[0] + "." if QUICK else FILM).format(name=a.name), a, folder)
     picture = next(folder.glob("poses/face/try-*/pose.png"), None) or folder / "photos/board_closeup.png"
     speaking = root / "film-face.mp4"
     said["film"] = {"voice": voice} | faces.film(sounds, picture, speaking)

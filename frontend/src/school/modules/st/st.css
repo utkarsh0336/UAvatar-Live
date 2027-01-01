@@ -310,6 +310,8 @@ main:has(> .st-call) + .ac-button--floating { inset-block: 8px auto; inset-inlin
 [data-compact] .st-thing__view .sf-stage__board { display: none; }
 [data-compact] .st-thing__foot { flex: 1 1 auto; padding: 10px 14px; }
 [data-compact] .st-thing__foot b { font-size: 1.0625rem; }
+[data-compact] .st-thing__foot > span { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 340px) { [data-compact] .st-thing__view { inline-size: 88px; } } /* 400 % zoom */
 .st-short { display: grid; gap: 10px; margin: 0; counter-reset: st; }
 .st-thing > .st-short { flex: 1 1 auto; align-content: space-evenly; padding: 4px 18px 20px; color: var(--sf-ink2); }
 .st-short > span { counter-increment: st; display: flex; gap: 12px; font-size: 1.0625rem; line-height: 1.4; }

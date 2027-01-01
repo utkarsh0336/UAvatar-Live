@@ -1,7 +1,9 @@
 import { Refused, standIn } from "../../kit/api";
 
 /** Module 11: what the pages of the links share. The calls stand in school/modules/links/api.py. */
-export const SCOPES = ["classes.read", "students.read", "teachers.read", "oneroster.read"] as const;
+export const SCOPES = ["classes.read", "students.read", "teachers.read", "oneroster.read", "students.write", "seats.write"] as const;
+/** With these another program changes something here: the key then has a limit for each day. */
+export const WRITES: readonly string[] = ["students.write", "seats.write"];
 export type Scope = (typeof SCOPES)[number];
 export const MOST_BYTES = 5 * 1024 * 1024; // takes_files(megabytes=5) of the import
 
@@ -11,6 +13,8 @@ export interface Key {
   prefix: string;
   scopes: Scope[];
   per_minute: number;
+  writes_a_day: number;
+  wrote_today: number;
   expires_at: string;
   made_by_name: string;
   made_at: string;
@@ -131,10 +135,67 @@ export interface Preview {
   open: number;
   faults: Fault[];
   more_faults: number;
+  gone?: (Named & { kind: string })[];
+  adults?: { kind: string; given: string; family: string; email: string }[];
+  adults_changed?: (Named & { kind: string; fields: { field: string; before: string; after: string }[] })[];
+  children?: { parent: string; child: string; on: boolean }[];
+  teaching?: { teacher: string; class_name: string; subject_name: string; on: boolean }[];
+  unclear?: { kind: string; name: string; why: "row" | "both" | "email" | "name" }[];
+}
+/** What another program answers to a look (crew.py): only in lists that come by themselves. */
+export interface Run {
+  at: string;
+  how: "look" | "hand" | "night";
+  state: "running" | "good" | "nothing" | "stopped" | "failed";
+  code: string;
+  counts: Record<string, number>;
+}
+export interface Source {
+  connected: boolean;
+  address: string;
+  token_address: string;
+  client_id: string;
+  has_secret: boolean;
+  org: string;
+  staff: boolean;
+  parents: boolean;
+  marks_back: boolean;
+  nightly: boolean;
+  most_gone: number;
+  practice: boolean;
+  accepted_at: string | null;
+  runs: Run[];
+  can_practise: boolean;
+  zone: string;
+}
+export interface Marks {
+  waits: number;
+  sent: number;
+  failed: number;
+  code: string;
+}
+export interface Lti {
+  id: string;
+  name: string;
+  issuer: string;
+  client_id: string;
+  deployments: string[];
+  auth_url: string;
+  token_url: string;
+  keys_url: string;
+  trust_email: boolean;
+  is_on: boolean;
+  practice: boolean;
+  ready: boolean;
+  asked: string;
+  places: number;
+  ours: Record<"tool" | "login" | "launch" | "keys", string>;
 }
 export interface Account {
   provider: "google" | "microsoft";
-  state: "account_needed";
+  state: "account_needed" | "practice" | "ready";
+  has_secret: boolean;
+  uavatar: boolean;
   domain: string;
   tenant: string;
   client_id: string;
@@ -204,6 +265,11 @@ export const CALLS: Described[] = [
   { id: "teachers", path: "/classes/:id/teachers", scope: "teachers.read", shape: '[\n  { "id": "T-…", "name": "Dana Levi", "subject": "Mathematics" }\n]' },
   { id: "oneroster", path: "/oneroster", scope: "oneroster.read", shape: "manifest, academicSessions, orgs, courses, classes, users, roles, enrollments (CSV)" },
 ];
+
+/** The one call that changes something (writes.py). */
+export const PUT = { path: "/students/:id", ask: '{\n  "given_name": "Noam",\n  "family_name": "Peretz",\n  "email": "noam@school.example",\n  "classes": ["C-…"],\n  "active": true\n}', shape: '{ "id": "S-…", "outside_id": "4711", "changed": true, "state": "new" }' };
+/** Why another program did not do it: its own words of a run, or the same words as on a page. */
+export const whyKey = (code: string) => (["faults", "questions", "too_many_gone", "changed", "look_first", "mistake"].includes(code) ? `links.run.code.${code}` : `problem.far_${code}`);
 
 /** Stands in an example while the page does not know a key: the service answers it with key_wrong, and it says itself what to do. */
 export const NO_KEY = "PASTE-YOUR-KEY-HERE";

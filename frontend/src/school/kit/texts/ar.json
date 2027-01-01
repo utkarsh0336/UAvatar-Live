@@ -68,6 +68,7 @@
   "kit.bell_none": "لا شيء بانتظارك.",
   "kit.account": "حسابي",
   "kit.guide": "الدليل",
+  "kit.help": "المساعدة من UAvatar",
   "kit.change_to": "الانتقال إلى {to}",
   "kit.mod.um": "UMaster",
   "kit.mod.sm": "School Master",
@@ -162,5 +163,11 @@
   "kit.bell_n.zero": "الرسائل، لا شيء بانتظارك",
   "kit.bell_n.two": "الرسائل، {n} بانتظارك",
   "kit.bell_n.few": "الرسائل، {n} بانتظارك",
-  "kit.bell_n.many": "الرسائل، {n} بانتظارك"
+  "kit.bell_n.many": "الرسائل، {n} بانتظارك",
+  "kit.waits_n.zero": "لا شيء بانتظارك",
+  "kit.waits_n.one": "{n} بانتظارك",
+  "kit.waits_n.two": "{n} بانتظارك",
+  "kit.waits_n.few": "{n} بانتظارك",
+  "kit.waits_n.many": "{n} بانتظارك",
+  "kit.waits_n.other": "{n} بانتظارك"
 }

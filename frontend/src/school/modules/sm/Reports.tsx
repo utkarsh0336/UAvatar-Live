@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { call, useCall, type Refused } from "../../kit/api";
 import { Bars, Btn, Cards, Chips, Columns, Line, Lines, None, Note, Num, Page, Part, Quiet, Say, Sheet, Tile, Views, colourOf } from "../../kit/simple";
+import { Offered } from "../../kit/offers";
 import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, Wrong, tell } from "../../kit/ui";
 import { fetchFile } from "../safety/offers";
@@ -13,15 +14,26 @@ interface Mine { licence: { seats: number | null } | null; students: number; min
 
 const DAY = 86_400_000;
 const back = (days: number) => new Date(Date.now() - days * DAY).toLocaleDateString("sv");
+/** The time that is looked at: the last 30 days, or the term of today when the school has written its terms (module 18). */
+interface Time { since: string; of: "days" | "term"; term?: string; set: (of: "days" | "term") => void }
+function useTime(): Time {
+  const years = useCall<{ years: { terms: { name: string; starts_on: string; ends_on: string }[] }[] }>("/masters/calendar").data?.years ?? [], [of, set] = useState<"days" | "term">("days");
+  const now = back(0), term = years.flatMap((y) => y.terms).find((x) => x.starts_on <= now && now <= x.ends_on);
+  return of === "term" && term ? { since: term.starts_on, of, term: term.name, set } : { since: back(29), of: "days", term: term?.name, set };
+}
+function When({ time }: { time: Time }) {
+  const { t } = useTexts();
+  return <Chips label={t("sm.reports.when")} value={time.of} set={time.set} options={[{ value: "days", label: t("sm.reports.last_30") }, { value: "term", label: time.term! }]} />;
+}
 const month = () => `${new Date().toLocaleDateString("sv").slice(0, 8)}01`;
 
 /** Canvas "SmReports": how well the classes learn, and how much the AI teacher is used. One chart on each view. */
 export function Reports() {
-  const { t } = useTexts(), [view, setView] = useState<"learn" | "use">("learn"), [get, setGet] = useState(false);
+  const { t } = useTexts(), [view, setView] = useState<"learn" | "use">("learn"), [get, setGet] = useState(false), time = useTime();
   return (
     <Page title={t("kit.tab.sm.reports")} act={<><Views label={t("kit.tab.sm.reports")} value={view} set={setView} options={[{ value: "learn", label: t("sm.reports.learn") }, { value: "use", label: t("sm.reports.use") }]} /><Btn icon="download" onClick={() => setGet(true)}>{t("sm.care.download")}</Btn></>}>
-      {view === "learn" ? <Learning /> : <Use />}
-      {get && <Download onClose={() => setGet(false)} />}
+      {view === "learn" ? <Learning time={time} /> : <Use />}
+      {get && <Download time={time} onClose={() => setGet(false)} />}
     </Page>
   );
 }
@@ -31,24 +43,26 @@ function usePercent() {
   return (share: number | null) => (share === null ? "–" : form.format(share));
 }
 
-function Learning() {
-  const { t } = useTexts(), percent = usePercent(), { data, error, again } = useCall<School>(`/reports/school?since=${back(29)}`), [open, setOpen] = useState<School["classes"][number]>();
+function Learning({ time }: { time: Time }) {
+  const { t } = useTexts(), percent = usePercent(), { data, error, again } = useCall<School>(`/reports/school?since=${time.since}`), [open, setOpen] = useState<School["classes"][number]>();
   if (error && !data) return <Wrong error={error} again={again} />;
   if (!data) return <Busy />;
+  const title = t(time.of === "term" ? "sm.reports.right_term" : "sm.reports.right_30");
   if (!data.classes.length) return <None icon="chart" title={t("sm.reports.none")} act={<Btn kind="primary" href="/sm/students">{t("sm.reports.to_classes")}</Btn>} />;
   return (
     <Tile className="sm-care-fill">
-      <Part title={t("sm.reports.right_30")} right={<Quiet>{t("sm.reports.press")}</Quiet>} grow>
-        <Bars label={t("sm.reports.right_30")} rows={data.classes.map((k) => ({ name: k.name, value: (k.share ?? 0) * 100, text: percent(k.share), onClick: () => setOpen(k) }))} />
+      <Part title={title} right={time.term ? <When time={time} /> : <Quiet>{t("sm.reports.press")}</Quiet>} grow>
+        <Bars label={title} rows={data.classes.map((k) => ({ name: k.name, value: (k.share ?? 0) * 100, text: percent(k.share), onClick: () => setOpen(k) }))} />
+        <Offered name="reports.Signs" />
       </Part>
-      {open && <OneClass klass={open} onClose={() => setOpen(undefined)} />}
+      {open && <OneClass klass={open} time={time} onClose={() => setOpen(undefined)} />}
     </Tile>
   );
 }
 
 /** Canvas "SmReportsClass". */
-function OneClass({ klass, onClose }: { klass: { id: string; name: string }; onClose: () => void }) {
-  const { t, language } = useTexts(), percent = usePercent(), since = back(29), { busy, wrong, run } = useDo();
+function OneClass({ klass, time, onClose }: { klass: { id: string; name: string }; time: Time; onClose: () => void }) {
+  const { t, language } = useTexts(), percent = usePercent(), { since } = time, { busy, wrong, run } = useDo();
   const { data, error, again } = useCall<ClassReport>(`/reports/class/${klass.id}?since=${since}&language=${language}`);
   const subjects = [...new Set(data?.topics.map((x) => x.subject))].map((s) => {
     const of = data!.topics.filter((x) => x.subject === s), right = of.reduce((n, x) => n + x.right, 0), all = right + of.reduce((n, x) => n + x.wrong, 0);
@@ -58,7 +72,7 @@ function OneClass({ klass, onClose }: { klass: { id: string; name: string }; onC
   const save = () => run(() => fetchFile(`/reports/excel/class?id=${klass.id}&since=${since}&language=${language}`)).then((ok) => ok && tell(t("sm.care.got")));
   const figures = data && [[percent(data.totals.share), t("sm.reports.right")], [percent(data.totals.expected ? data.totals.present / data.totals.expected : null), t("sm.reports.there")], [data.totals.held, t("sm.reports.lessons", { n: data.totals.held })]];
   return (
-    <Sheet title={t("sm.class", { name: klass.name })} sub={t("sm.reports.last_30")} onClose={onClose} foot={<><Btn icon="download" busy={busy} onClick={save}>{t("sm.care.download")}</Btn><Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn></>}>
+    <Sheet title={t("sm.class", { name: klass.name })} sub={time.of === "term" ? time.term : t("sm.reports.last_30")} onClose={onClose} foot={<><Btn icon="download" busy={busy} onClick={save}>{t("sm.care.download")}</Btn><Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn></>}>
       <Wrong error={error ?? wrong} again={error && again} />
       {!data && !error && <Busy />}
       {data && (
@@ -103,11 +117,11 @@ function Use() {
 }
 
 /** The question before a download: what is in it. Only the file of one class holds names, and it says so. */
-function Download({ onClose }: { onClose: () => void }) {
-  const { t, language } = useTexts(), { data, error, again } = useCall<School>(`/reports/school?since=${back(29)}`), [what, setWhat] = useState("all"), { busy, wrong, run } = useDo();
-  const save = () => run(() => fetchFile(`/reports/excel/${what === "all" ? "school" : "class"}?${what === "all" ? "" : `id=${what}&`}since=${back(29)}&language=${language}`)).then((ok) => ok && (tell(t("sm.care.got")), onClose()));
+function Download({ time, onClose }: { time: Time; onClose: () => void }) {
+  const { t, language } = useTexts(), { data, error, again } = useCall<School>(`/reports/school?since=${time.since}`), [what, setWhat] = useState("all"), { busy, wrong, run } = useDo();
+  const save = () => run(() => fetchFile(`/reports/excel/${what === "all" ? "school" : "class"}?${what === "all" ? "" : `id=${what}&`}since=${time.since}&language=${language}`)).then((ok) => ok && (tell(t("sm.care.got")), onClose()));
   return (
-    <Sheet title={t("sm.reports.get")} sub={t("sm.reports.last_30")} onClose={onClose} busy={busy} foot={<><Btn onClick={onClose}>{t("kit.cancel")}</Btn><Btn kind="primary" icon="download" busy={busy} onClick={save}>{t("sm.reports.excel")}</Btn></>}>
+    <Sheet title={t("sm.reports.get")} sub={time.of === "term" ? time.term : t("sm.reports.last_30")} onClose={onClose} busy={busy} foot={<><Btn onClick={onClose}>{t("kit.cancel")}</Btn><Btn kind="primary" icon="download" busy={busy} onClick={save}>{t("sm.reports.excel")}</Btn></>}>
       <Wrong error={error ?? wrong} again={error && again} />
       <Chips label={t("sm.reports.what")} value={what} set={setWhat} options={[{ value: "all", label: t("sm.reports.whole") }, ...(data?.classes ?? []).map((k) => ({ value: k.id, label: k.name }))]} />
       {what === "all" ? <Say kind="good">{t("sm.reports.no_names")}</Say> : <Say kind="warn">{t("sm.reports.names")}</Say>}

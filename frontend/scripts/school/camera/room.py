@@ -2,7 +2,11 @@
 #   "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b -P frontend/scripts/school/camera/room.py -- page <folder>       the pictures of the page /camera
 #   ... -- tune <folder>       other people, seats and lenses, to find the borders of the counting
 #   ... -- measure <folder>    others again, to measure it
+#   ... -- heads-tune <folder>, heads <folder>    one person before the own device, with the head turned so and so far, some with a phone: for the direction of a head
+#   ... -- waves-tune <folder>, waves <folder>                         the same with a hand beside the head
+#   ... -- rows-tune <folder>, rows <folder>      a class of five to seven, each head turned another way: how many look to the front
 # Each picture is written with what is really in it: <folder>/truth.json, {"file": {"people": n, "hands": n}}. A picture that is there already is not made again.
+# "heads" has for each person [degrees to the side, degrees down] as the camera sees the head, "phone" says whether one is in a hand.
 import json
 import math
 import random
@@ -108,33 +112,42 @@ def person(x, y, look, chance, arms=("table", "table"), scale=1.0, turn=0.0):
             elbow, wrist = at(side * .33, -.13, 1.05), at(side * .29, -.2, 1.31)
         elif does == "chin":
             elbow, wrist = at(side * .19, -.33, .8), at(side * .075, -.17, 1.03)
+        elif does == "wave":  # a hand beside the head, as somebody at a laptop holds it
+            elbow, wrist = at(side * .33, -.08, .88), at(side * chance.uniform(.26, .34), -.14, chance.uniform(1.1, 1.24))
+        elif does == "phone":
+            elbow, wrist = at(side * .24, -.12, .8), at(side * .1, -.27, .9)
         elif does == "lap":
             elbow, wrist = at(side * .25, -.02, .74), at(side * .1, -.25, .62)
         else:
             elbow, wrist = at(side * .26, -.13, .77), at(side * chance.uniform(.06, .16), -.36, .795)
         torso += [rod(shoulder, elbow, .058 * scale, .046 * scale), rod(elbow, elbow + (wrist - elbow) * .93, .045 * scale, .034 * scale)]
         way = (wrist - elbow) if does != "table" else Vector((-side * .25, -1, -.05))
-        hand(wrist, way if does != "chin" else Vector((-side * .1, -.1, 1)), side, skin)
+        hand(wrist, way if does not in ("chin", "phone") else Vector((-side * .1, -.1, 1)), side, skin)
+        if does == "phone":  # its back is black with a lens, as the camera of the own device sees it
+            slab, c_ = at(side * .085, -.3, .985), math.radians(-18)
+            box(slab, (.074, .009, .152), material("phone", (.015, .016, .02), .22), .004).rotation_euler = (c_, 0, 0)
+            ball(slab + Vector((side * .022, -.022, .052)), (.008, .004, .008)).data.materials.append(material("lens", (.2, .22, .26), .1))
     one(torso, shirt, .013, 12)
     # the head, turned a little: every one looks somewhere else
     h = at(0, -.03 - lean, 1.215)
-    a = turn + look["head"]
-    ca, sa = math.cos(a), math.sin(a)
+    a, nod = turn + look["head"], look.get("nod", 0)
+    ca, sa, cn, sn = math.cos(a), math.sin(a), math.cos(nod), math.sin(nod)
     scale *= 1.12  # the head, a little larger than the drawing of the body asks for
-    on = lambda px, py, pz: h + Vector((px * ca - py * sa, px * sa + py * ca, pz)) * scale
-    naked += [ball(on(0, .005, .02), (.074 * scale, .09 * scale, .1 * scale), (0, 0, a)), ball(on(0, -.022, -.05), (.056 * scale, .064 * scale, .064 * scale), (0, 0, a)),
-              rod(on(0, -.082, .02), on(0, -.1, -.014), .009 * scale, .014 * scale), ball(on(-.076, .008, 0), (.012, .02, .03), (0, 0, a)), ball(on(.076, .008, 0), (.012, .02, .03), (0, 0, a))]
+    flat = lambda px, py, pz: h + Vector((px * ca - py * sa, px * sa + py * ca, pz)) * scale
+    on = lambda px, py, pz: flat(px, py * cn - (pz + .06) * sn, py * sn + (pz + .06) * cn - .06)  # a nod turns about the top of the neck
+    naked += [ball(on(0, .005, .02), (.074 * scale, .09 * scale, .1 * scale), (nod, 0, a)), ball(on(0, -.022, -.05), (.056 * scale, .064 * scale, .064 * scale), (nod, 0, a)),
+              rod(on(0, -.082, .02), on(0, -.1, -.014), .009 * scale, .014 * scale), ball(on(-.076, .008, 0), (.012, .02, .03), (nod, 0, a)), ball(on(.076, .008, 0), (.012, .02, .03), (nod, 0, a))]
     one(naked, skin, .007, 5)
     white, dark, lips = material("white", (.8, .8, .78), .25), material("dark", (.02, .013, .01), .3), material("lips", tuple(v * .75 if i else min(1, v * 1.1) for i, v in enumerate(look["skin"])), .45)
     for side in (-1, 1):
-        ball(on(side * .029, -.0755, .022), (.0135 * scale, .009 * scale, .0085 * scale), (0, 0, a)).data.materials.append(white)
-        ball(on(side * .029, -.0815, .022), (.006 * scale, .005 * scale, .0062 * scale), (0, 0, a)).data.materials.append(dark)
+        ball(on(side * .029, -.0755, .022), (.0135 * scale, .009 * scale, .0085 * scale), (nod, 0, a)).data.materials.append(white)
+        ball(on(side * .029, -.0815, .022), (.006 * scale, .005 * scale, .0062 * scale), (nod, 0, a)).data.materials.append(dark)
         for o in rod(on(side * .015, -.0855, .046), on(side * .046, -.0745, .0415), .0038 * scale, .0028 * scale):
             o.data.materials.append(hair)
-    ball(on(0, -.079, -.045), (.024 * scale, .008 * scale, .0068 * scale), (0, 0, a)).data.materials.append(lips)
-    crown = [ball(on(0, .022, .045), (.082 * scale, .092 * scale, .092 * scale), (0, 0, a)), ball(on(0, -.045, .096), (.056 * scale, .036 * scale, .026 * scale), (0, 0, a))]
+    ball(on(0, -.079, -.045), (.024 * scale, .008 * scale, .0068 * scale), (nod, 0, a)).data.materials.append(lips)
+    crown = [ball(on(0, .022, .045), (.082 * scale, .092 * scale, .092 * scale), (nod, 0, a)), ball(on(0, -.045, .096), (.056 * scale, .036 * scale, .026 * scale), (nod, 0, a))]
     if look["long"]:
-        crown += [ball(on(0, .06, -.05), (.085 * scale, .05 * scale, .13 * scale), (0, 0, a)), ball(on(-.07, .025, -.04), (.022, .04, .1), (0, 0, a)), ball(on(.07, .025, -.04), (.022, .04, .1), (0, 0, a))]
+        crown += [ball(on(0, .06, -.05), (.085 * scale, .05 * scale, .13 * scale), (nod, 0, a)), ball(on(-.07, .025, -.04), (.022, .04, .1), (nod, 0, a)), ball(on(.07, .025, -.04), (.022, .04, .1), (nod, 0, a))]
     one(crown, hair, .009, 5)
 
 
@@ -145,9 +158,11 @@ def looks(chance, n):
 
 
 def scene(name, people, lens=28, eye=(0, -3.3, 1.75), to=(0, .5, .98), light=1.0, seed=1, size=(1280, 720), rows=1):
-    """people: (x, row, arms). Writes the picture and what is in it."""
+    """people: (x, row, arms), or with a fourth: {"side": degrees, "down": degrees} of the head as the camera sees it. Writes the picture and what is in it."""
     file = out / f"{name}.png"
     truth[file.name] = {"people": len(people), "hands": sum(a in ("up", "bent") for p in people for a in p[2])}
+    if any(len(p) > 3 for p in people):
+        truth[file.name] |= {"heads": [[p[3]["side"], p[3]["down"]] for p in people], "phone": any("phone" in p[2] for p in people)}
     if file.exists():
         return
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -178,8 +193,12 @@ def scene(name, people, lens=28, eye=(0, -3.3, 1.75), to=(0, .5, .98), light=1.0
             box((x + chance.uniform(-.4, .4), y - .45, .757), (.21, .15, .02), material("book", chance.choice(SHIRT), .7), .003)
             box((x, y + .24, .72), (.4, .03, .3), steel, .012)
             box((x, y + .05, .44), (.42, .4, .035), steel, .012)
-    for (x, row, arms), look in zip(people, looks(chance, len(people))):
-        person(x, row * 1.35 + .02, look, chance, arms, chance.uniform(.95, 1.05), chance.uniform(-.12, .12))
+    for (x, row, arms, *head), look in zip(people, looks(chance, len(people))):
+        body = chance.uniform(-.12, .12)
+        if head:  # from the camera: straight ahead is to it, and a camera that is higher or lower sees the head a little from there
+            away, high = math.hypot(eye[0] - x, eye[1] - row * 1.35), eye[2] - 1.22
+            look |= {"head": math.radians(head[0]["side"]) + math.atan2(eye[0] - x, -(eye[1] - row * 1.35)) - body, "nod": math.radians(head[0]["down"]) - math.atan2(high, away)}
+        person(x, row * 1.35 + .02, look, chance, arms, chance.uniform(.95, 1.05), body)
     bpy.ops.object.light_add(type="AREA", location=(-2.6, -1.2, 2.9), rotation=(math.radians(38), 0, math.radians(-50)))
     bpy.context.object.data.energy, bpy.context.object.data.size = 130 * light, 2.4
     bpy.ops.object.light_add(type="AREA", location=(1.8, .3, 2.95))
@@ -192,7 +211,7 @@ def scene(name, people, lens=28, eye=(0, -3.3, 1.75), to=(0, .5, .98), light=1.0
 
 
 truth = {}
-T, U, B, C, L = "table", "up", "bent", "chin", "lap"
+T, U, B, C, L, P, W = "table", "up", "bent", "chin", "lap", "phone", "wave"
 if kind == "page":
     five = [(-1.38, 0), (.02, 0), (1.36, 0), (-.68, 1), (.7, 1)]
     scene("empty", [], rows=2)
@@ -200,6 +219,30 @@ if kind == "page":
     scene("two", [(-.72, 0, (T, T)), (.74, 0, (T, U))], lens=32, seed=5, rows=2)
     scene("five", [(*p, a) for p, a in zip(five, [(U, T), (T, T), (T, U), (T, C), (B, T)])], seed=8, rows=2)
     scene("five-quiet", [(*p, a) for p, a in zip(five, [(T, T), (T, C), (T, T), (L, T), (T, T)])], seed=8, rows=2)
+elif kind.startswith("heads"):
+    chance = random.Random({"heads-tune": 11, "heads": 411}[kind])
+    for side in (0, 0, 12, -14, 25, -27, 40, -42, 58, -60, 80, -85):
+        for down in (0, 24) if abs(side) < 30 else (0,):
+            phone = down and chance.random() < .6
+            tilt = lambda n: n + chance.uniform(-4, 4)
+            scene(f"s{side}d{down}{'p' if phone else ''}-{len(truth)}", [(0, 0, (T, P) if phone else chance.choice([(T, T), (L, T), (T, C)]), {"side": round(tilt(side)), "down": round(tilt(down))})], size=(640, 360),
+                  lens=chance.choice([24, 28, 31]), eye=(chance.uniform(-.08, .08), chance.uniform(-.85, -.6), chance.uniform(1.08, 1.34)), to=(0, 0, 1.13), light=chance.choice([.5, 1, 1.3]), seed=chance.randrange(10**6))
+    for down in (-22, 38, 48):  # up to the ceiling; deep down, as when somebody writes
+        for again in (0, 1):
+            scene(f"s0d{down}-{len(truth)}", [(0, 0, (T, T), {"side": round(chance.uniform(-8, 8)), "down": down})], size=(640, 360), lens=chance.choice([24, 28]), eye=(0, chance.uniform(-.85, -.65), chance.uniform(1.1, 1.3)), to=(0, 0, 1.13), seed=chance.randrange(10**6))
+elif kind.startswith("waves"):
+    chance = random.Random({"waves-tune": 77, "waves": 477}[kind])
+    for n in range(8):
+        scene(f"w{n}", [(0, 0, (T, W) if n % 2 else (W, T), {"side": round(chance.uniform(-12, 12)), "down": round(chance.uniform(-4, 8))})], size=(640, 360), lens=chance.choice([20, 24]),
+              eye=(chance.uniform(-.08, .08), chance.uniform(-.95, -.75), chance.uniform(1.1, 1.3)), to=(0, 0, 1.15), light=chance.choice([.6, 1, 1.3]), seed=chance.randrange(10**6))
+elif kind.startswith("rows"):
+    chance = random.Random({"rows-tune": 23, "rows": 523}[kind])
+    seats = [(-1.38, 0), (0, 0), (1.36, 0), (-.68, 1), (.68, 1), (-2.03, 1), (2.03, 1)]
+    for again in range(10):
+        places = sorted(chance.sample(seats, chance.choice([5, 6, 7])), key=lambda p: p[1])
+        heads = [{"side": round(chance.choice([0, 0, 0, 1, -1, 1, -1]) * chance.uniform(48, 85) + chance.uniform(-12, 12)), "down": round(chance.choice([0, 0, 0, 32]) + chance.uniform(-5, 5))} for _ in places]
+        scene(f"c{again}", [(x + chance.uniform(-.1, .1), r, chance.choice([(T, T), (T, T), (T, U), (L, T)]), h) for (x, r), h in zip(places, heads)], lens=chance.choice([24, 28]), eye=(chance.uniform(-.5, .5), chance.uniform(-3.6, -3.1), chance.uniform(1.5, 1.9)),
+              light=chance.choice([.6, 1, 1.3]), seed=chance.randrange(10**6), size=(1280, 720), rows=2)
 else:  # tune: to find the borders of counter.ts with; measure: never looked at before the borders were fixed
     chance = random.Random({"tune": 7, "measure": 2026}[kind])
     seats = [(-1.38, 0), (0, 0), (1.36, 0), (-.68, 1), (.68, 1), (-2.03, 1), (2.03, 1)]

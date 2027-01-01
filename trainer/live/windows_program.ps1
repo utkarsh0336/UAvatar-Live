@@ -2,6 +2,7 @@
 # It uses only what Windows brings along (System.Speech, signed by Microsoft, nothing leaves the PC, nothing is written to a disk). One JSON line in, one out:
 #
 #     {"speak": "three x plus five", "voice": "Microsoft David Desktop", "rate": 0}   ->  {"wav": base64, "seconds": 1.2}
+#     {"voices": true}                                                               ->  {"voices": [{"name": "Microsoft David Desktop", "culture": "en-US"}]}
 #     {"hear": base64 of 16 bit, 16,000 a second, one channel}                       ->  {"text": "what does three x mean", "sure": 0.64}
 #
 # Practice only: these are not his voice and not the ear of the rented GPU. Only plain letters in this file, because old PowerShell reads others wrongly.
@@ -51,9 +52,11 @@ Write-Output "ready"
 while ($null -ne ($line = [Console]::In.ReadLine())) {
     try {
         $m = $line | ConvertFrom-Json
-        if ($m.speak) { $out = Speak $m } elseif ($null -ne $m.hear) { $out = Hear $m } else { $out = @{ problem = "unknown" } }
+        if ($m.voices) {
+            $out = @{ voices = @($voice.GetInstalledVoices() | Where-Object { $_.Enabled } | ForEach-Object { @{ name = $_.VoiceInfo.Name; culture = $_.VoiceInfo.Culture.Name } }) }
+        } elseif ($m.speak) { $out = Speak $m } elseif ($null -ne $m.hear) { $out = Hear $m } else { $out = @{ problem = "unknown" } }
     } catch {
         $out = @{ problem = $_.Exception.GetType().Name + ": " + $_.Exception.Message }
     }
-    Write-Output ($out | ConvertTo-Json -Compress)
+    Write-Output ($out | ConvertTo-Json -Compress -Depth 4)
 }

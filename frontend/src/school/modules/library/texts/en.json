@@ -47,7 +47,7 @@
   "library.keep_link": "Keep the link",
   "library.link_only": "Only for people. An AI teacher cannot read web pages yet.",
   "library.files_label": "Files",
-  "library.files_hint": "PDF, PowerPoint, Word, text or a picture, up to {size} MB each",
+  "library.files_hint": "PDF, PowerPoint, Word, a digital book (EPUB, Common Cartridge), text or a picture, up to {size} MB each",
   "library.there": "Ready",
   "library.put_in": "Put it in {name}",
   "library.subject": "Subject",

@@ -17,7 +17,8 @@ import psycopg
 from pydantic import BaseModel, Field, StringConstraints, ValidationInfo, field_validator
 from pydantic_core import PydanticCustomError
 
-from school import db, events, ids
+from school import db, events, ids, offers
+from school.languages import Language
 from school.people import Person
 from school.problems import Refused
 
@@ -26,7 +27,6 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Short = Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)]
 Mail = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200, pattern=r"^$|^[^@\s]+@[^@\s]+\.[^@\s]+$")]
 Code = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=40, pattern=r"^[\w.-]+$")]
-Language = Literal["en", "he", "ar"]
 Grade = Annotated[int, Field(ge=0, le=13)]
 RIGHTS = ("teacher", "school_admin")
 POSITIONS = ("", "class_in_charge", "principal", "office")
@@ -88,12 +88,24 @@ class SubjectIn(In):
     name: Name
 
 
+class SubjectNew(In):
+    """A new subject from the page: the code may be left out, the service makes one."""
+    name: Name
+    code: Code | None = None
+
+
 class TopicIn(In):
     subject_id: UUID
     grade: Grade
     code: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=60, pattern=r"^[a-z0-9_.-]+$")]
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
     place: Annotated[int, Field(ge=0, le=999)] = 0
+
+
+class TopicNew(TopicIn):
+    """A new topic from the page: without a code, and without a place it comes last."""
+    code: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=60, pattern=r"^[a-z0-9_.-]+$")] | None = None  # type: ignore[assignment]
+    place: Annotated[int, Field(ge=0, le=999)] | None = None  # type: ignore[assignment]
 
 
 class ClassIn(In):
@@ -268,6 +280,35 @@ def save_subject(c: psycopg.Connection, s: SubjectIn, id: object = None, match: 
     return _put(c, "core.subject", {"code": s.code, "name": s.name}, id, {"code": s.code} if match else None)
 
 
+# The names of the usual subjects in the languages of the pages, and their code: other parts of the platform know a subject by it.
+CODES = {"maths": ("mathematics", "maths", "math", "מתמטיקה", "الرياضيات", "رياضيات"), "english": ("english", "אנגלית", "الإنجليزية", "اللغة الإنجليزية"), "hebrew": ("hebrew", "עברית", "العبرية", "اللغة العبرية"),
+         "arabic": ("arabic", "ערבית", "العربية", "اللغة العربية"), "science": ("science", "מדעים", "العلوم"), "history": ("history", "היסטוריה", "التاريخ"), "geography": ("geography", "גיאוגרפיה", "الجغرافيا"),
+         "physics": ("physics", "פיזיקה", "الفيزياء"), "chemistry": ("chemistry", "כימיה", "الكيمياء"), "biology": ("biology", "ביולוגיה", "الأحياء")}
+
+
+def code_of(name: str) -> str:
+    plain = name.casefold().strip()
+    known = next((code for code, names in CODES.items() if plain in names), None)
+    return known or re.sub(r"[^a-z0-9]+", "_", plain).strip("_")[:30] or "subject"
+
+
+def free_code(c: psycopg.Connection, table: str, code: str, where: str = "true", values: tuple = ()) -> str:
+    """This code, or with a number behind it when it is taken. A known subject is never made a second time: then the code stays, and the table says no."""
+    taken = {r["code"] for r in c.execute(f"select code from {table} where {where}", values).fetchall()}
+    if code not in taken or (table == "core.subject" and code in CODES):
+        return code
+    return next(f"{code}_{n}" for n in range(2, 1000) if f"{code}_{n}" not in taken)
+
+
+def with_code(c: psycopg.Connection, t: TopicNew) -> TopicIn:
+    subject = _exists(c, "select id, code from core.subject where id = %s", t.subject_id, Refused(404, "There is no such subject.", code="no_subject"))
+    last = c.execute("select coalesce(max(place), 0) as n from masters.topic where subject_id = %s and grade = %s", (str(t.subject_id), t.grade)).fetchone()["n"]
+    front = re.sub(r"[^a-z0-9]+", "_", subject["code"].casefold()).strip("_") or "subject"
+    words = re.sub(r"[^a-z0-9]+", "_", t.name.casefold()).strip("_")[:36].strip("_")
+    code = t.code or free_code(c, "masters.topic", f"{front}.{words or f'g{t.grade}_{last + 1}'}")
+    return TopicIn(subject_id=t.subject_id, grade=t.grade, code=code, name=t.name, place=min(last + 1, 999) if t.place is None else t.place)
+
+
 def save_topic(c: psycopg.Connection, t: TopicIn, id: object = None, match: bool = False) -> tuple[str, State]:
     _exists(c, "select id from core.subject where id = %s", t.subject_id, Refused(404, "There is no such subject.", code="no_subject"))
     values = {"subject_id": t.subject_id, "grade": t.grade, "code": t.code, "name": t.name, "place": t.place}
@@ -329,7 +370,7 @@ def add_teaching(c: psycopg.Connection, t: TeachIn) -> tuple[str, State]:
     year_of(c, t.class_id)
     _exists(c, "select id from core.subject where id = %s", t.subject_id, Refused(404, "There is no such subject.", code="no_subject"))
     staff_member(c, t.person_id, teacher=True)
-    row = c.execute("select id from core.teaches where class_id = %s and subject_id = %s and person_id = %s", (str(t.class_id), str(t.subject_id), str(t.person_id))).fetchone()
+    row = c.execute("select id from core.teaches where class_id = %s and subject_id = %s and person_id = %s and during is null", (str(t.class_id), str(t.subject_id), str(t.person_id))).fetchone()
     if row:
         return str(row["id"]), "same"
     row = c.execute("insert into core.teaches (school_id, class_id, subject_id, person_id) values (core.this_school(), %s, %s, %s) returning id",
@@ -387,7 +428,11 @@ def _role(c: psycopg.Connection, me: Person, person_id: str, wanted: dict[str, s
         return False
     if person_id == me.id and "school_admin" in have and "school_admin" not in wanted:
         raise Refused(409, "You cannot take your own rights as administrator.", "Another administrator can do that.", code="own_rights")
+    if me.school_id and "school_admin" in {*have, *wanted} and not offers.ask("um.whole", me, stand_in=True):
+        raise Refused(403, "You do not have the right for this.", "Ask the administrator of your school.", code="no_right")
     c.execute("delete from core.role where person_id = %s and role <> all(%s)", (person_id, list(wanted)))
+    if "school_admin" in have and "school_admin" not in wanted:
+        offers.ask("um.drop_duty", c, person_id, stand_in=None)
     for role, position in wanted.items():
         c.execute("""insert into core.role (person_id, school_id, role, position) values (%s, core.this_school(), %s, %s)
                      on conflict (person_id, role) do update set position = excluded.position""", (person_id, role, position))
@@ -397,6 +442,8 @@ def _role(c: psycopg.Connection, me: Person, person_id: str, wanted: dict[str, s
 
 
 def _admins_left(c: psycopg.Connection) -> None:
+    if not offers.ask("um.whole_office", c, stand_in=True):
+        raise Refused(409, "The school needs at least one administrator.", code="last_admin")
     if not c.execute("select 1 from core.role r join core.person p on p.id = r.person_id where r.role = 'school_admin' and p.left_on is null limit 1").fetchone():
         raise Refused(409, "The school needs at least one administrator.", code="last_admin")
 
@@ -412,7 +459,18 @@ def place_in_class(c: psycopg.Connection, student_id: str, class_id: object, sea
     return bool(gone or row)
 
 
+def _room_for_one(c: psycopg.Connection, me: Person) -> None:
+    """One more student, or one who comes back: only when the licence has a place. Asked before the row is there, for the form, the list and the other programs alike."""
+    no = offers.ask("licences.no_new_student", c, me.school_id, stand_in="")
+    if no == "no_seats":
+        raise Refused(409, "Every place of the licence is taken.", "Ask UAvatar for more places, or mark who has left the school.", code="no_seats")
+    if no:
+        raise Refused(403, "The licence of your school has ended, so no new student can be added. Nothing is lost.", "Ask UAvatar to go on.", code="licence_over")
+
+
 def save_student(c: psycopg.Connection, me: Person, s: StudentIn, id: object = None) -> tuple[str, State]:
+    if id is None:
+        _room_for_one(c, me)
     who, state = _person(c, "student", s, id, s.given_name)
     if s.since and c.execute("update core.person set since = %s where id = %s and since <> %s", (s.since, who, s.since)).rowcount:
         state = worse(state, "changed")
@@ -466,6 +524,8 @@ def leave(c: psycopg.Connection, me: Person, id: object, on: date | None) -> Sta
         raise Refused(409, "You cannot mark yourself as gone.", "Another administrator can do that.", code="own_rights")
     if on is None and row["email"] and c.execute("select 1 from core.person where lower(email) = lower(%s) and left_on is null and id <> %s", (row["email"], str(id))).fetchone():
         raise Refused(409, f"The e-mail {row['email']} belongs to somebody else now.", code="email_taken")
+    if on is None and row["kind"] == "student":
+        _room_for_one(c, me)
     c.execute("update core.person set left_on = %s where id = %s", (on, str(id)))
     _admins_left(c)
     events.audit(c, me, "masters.person_left" if on else "masters.person_back", str(id), on=on.isoformat() if on else None)

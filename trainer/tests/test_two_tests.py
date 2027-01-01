@@ -189,14 +189,20 @@ class WhatHisHandsDo(unittest.TestCase):
 class ThePartsInModal(unittest.TestCase):
     def test_every_word_reaches_its_function_with_its_options(self) -> None:
         call = next(n for n in ast.parse(Path(cloud.APP).read_text("utf-8")).body if isinstance(n, ast.FunctionDef) and n.name == "_call")
-        made = {k: mock.Mock() for k in ("jobs", "measure", "speaking", "late", "fast")}
-        room = made | {"GPU": "g", "CPU": 4, "MEMORY": 32, "SAFE": 60}
+        made = {k: mock.Mock() for k in ("jobs", "measure", "speaking", "late", "fast", "voices", "card", "voice_card")}
+        room = made | {"os": os, "GPU": "g", "CPU": 4, "MEMORY": 32, "SAFE": 60}
         exec(compile(ast.Module([call], []), "modal_app", "exec"), room)
         room["_call"]("fast", {"run": "fast-1", "deadline": 900, "gpu": True, "minutes": 10.0})
         room["_call"]("apt_try", {"run": "apt-try", "deadline": 600, "gpu": True})
         made["fast"].with_options.return_value.spawn.assert_called_once_with("fast-1", 900.0, 10.0)
         made["speaking"].with_options.return_value.spawn.assert_called_once_with("apt-try", 600.0)
         self.assertEqual(made["fast"].with_options.call_args.kwargs["gpu"], "g")
+        for word in ("card", "voice_card"):  # the card of the button: its end stands at Modal too, and so does the time without work
+            room["_call"](word, {"run": "button-a", "deadline": 900, "gpu": True, "call": "c1", "idle": 300})
+            made[word].with_options.return_value.spawn.assert_called_once_with("button-a", 900.0, 300.0)
+            self.assertEqual(made[word].with_options.call_args.kwargs["timeout"], 960)
+        room["_call"]("voice_card", {"run": "button-a", "deadline": 900, "gpu": False, "stand_in": True, "idle": 300})
+        self.assertNotIn("gpu", {k for k, v in made["voice_card"].with_options.call_args.kwargs.items() if v})  # a try without a card never asks for one
 
     def test_the_large_parts_are_only_in_the_container_of_that_test(self) -> None:
         text = Path(cloud.APP).read_text("utf-8")

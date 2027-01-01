@@ -29,7 +29,7 @@ from school.offers import ask
 from school.people import Person
 from school.problems import Refused
 
-SCOPES = ("classes.read", "students.read", "teachers.read", "oneroster.read")
+SCOPES = ("classes.read", "students.read", "teachers.read", "oneroster.read", "students.write", "seats.write")
 ROLE = "program"  # not a role of a person: need() never lets a key in, only program() below
 OPEN = "/links/v1/"
 SHAPE = re.compile(r"^uak_[0-9A-Za-z_-]{43}$")

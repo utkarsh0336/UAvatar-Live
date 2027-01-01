@@ -86,7 +86,7 @@
       "least": 730,
       "most": 730,
       "name": {"en": "Audit log", "he": "יומן הביקורת", "ar": "سجل التدقيق"},
-      "note": {"en": "At least 24 months, as Israel's data security rules ask. Every line holds the seal of the line before it, so this version deletes none of them.", "he": "לפחות 24 חודשים, כנדרש בתקנות אבטחת המידע בישראל. כל שורה נושאת את החותם של קודמתה, ולכן הגרסה הזאת לא מוחקת אף אחת.", "ar": "24 شهرًا على الأقل، كما تطلب أنظمة أمن المعلومات في إسرائيل. كل سطر يحمل ختم السطر الذي قبله، لذلك لا تحذف هذه النسخة أي سطر."},
+      "note": {"en": "At least 24 months, as Israel's data security rules ask. Every line holds the seal of the line before it. Then the lines move into a sealed file for one more year.", "he": "לפחות 24 חודשים, כנדרש בתקנות אבטחת המידע בישראל. כל שורה נושאת את החותם של קודמתה. אחר כך השורות עוברות לקובץ חתום לעוד שנה.", "ar": "24 شهرًا على الأقل، كما تطلب أنظمة أمن المعلومات في إسرائيل. كل سطر يحمل ختم السطر الذي قبله. ثم تنتقل الأسطر إلى ملف مختوم لسنة أخرى."},
       "fixed": true
     },
     "tombstone": {
@@ -280,7 +280,7 @@
     "core.teaches": {
       "what": {"en": "Who teaches what", "he": "מי מלמד מה", "ar": "من يدرّس ماذا"},
       "group": "people", "where": "this_pc", "keep": "with_person",
-      "columns": {"id": "key", "class_id": "key", "subject_id": "key", "person_id": "key", "school_id": "key", "changed_at": "time"}
+      "columns": {"id": "key", "class_id": "key", "subject_id": "key", "person_id": "key", "school_id": "key", "during": "school_record", "changed_at": "time"}
     },
     "core.slot": {
       "what": {"en": "Timetable", "he": "מערכת שעות", "ar": "الجدول الدراسي"},
@@ -335,7 +335,7 @@
     "people.secret": {
       "what": {"en": "Passwords and second factors", "he": "סיסמאות ואימות נוסף", "ar": "كلمات المرور وعامل التحقق الثاني"},
       "group": "sign_in", "where": "this_pc", "keep": "with_person",
-      "columns": {"id": "key", "school_id": "key", "person_id": "key", "password": "secret_hash", "password_at": "time", "factor": "secret_hash", "factor_on": "setting", "factor_step": "key", "spare": "secret_hash", "start_code": "secret_hash", "start_until": "time", "start_by": "key", "signed_in_at": "time", "changed_at": "time"}
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "password": "secret_hash", "password_at": "time", "factor": "secret_hash", "factor_on": "setting", "factor_step": "key", "spare": "secret_hash", "start_code": "secret_hash", "start_until": "time", "start_by": "key", "stopped_at": "time", "signed_in_at": "time", "changed_at": "time"}
     },
     "people.platform_secret": {
       "what": {"en": "Passwords of UAvatar's people", "he": "סיסמאות של אנשי UAvatar", "ar": "كلمات مرور موظفي UAvatar"},

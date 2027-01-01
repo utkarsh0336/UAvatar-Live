@@ -17,6 +17,7 @@ NO_SCHOOL = {"core.school", "core.platform_person"}  # these two are looked at b
 # Module 3: the secrets of UAvatar's own people, the sessions and the tries to sign in belong to no school, or to people of all schools before it is known who it is.
 # Only the role school_door reads them; the service of a school has no right on them at all (school/modules/people/tests/test_sign_in.py tries it).
 NO_SCHOOL |= {"people.platform_secret", "people.session", "people.attempt"}
+NO_SCHOOL |= {"links.client"}  # module 11: UAvatar's own entry at Google and at Microsoft, once for all schools. Only school_platform writes it and the door reads it; a school has no right on it at all
 NO_SCHOOL |= {"core.platform_audit"}  # what the people of UAvatar itself did: they belong to no school (events.audit)
 NO_SCHOOL |= {"licences.plan", "licences.counter"}  # module 12: UAvatar's plans and the counter of its invoice numbers belong to no school. Only school_platform writes them; a school reads only the plans of its own licences
 NO_SCHOOL |= {f"knowledge.{t}" for t in ("book", "passage", "kset", "set_book", "attached")}  # module 4: UAvatar's own knowledge base. Only the role school_knowledge writes; a school reads approved rows, never another school's (owner_school), through row level security
@@ -27,6 +28,10 @@ NO_SCHOOL |= {"library.ours"}  # the knowledge base: UAvatar's own folders and f
 NO_SCHOOL |= {"studio.ours", "studio.ours_request"}  # the studio: avatars that UAvatar's own people make, and their requests; only school_platform has them, no school sees them
 NO_SCHOOL |= {"um.staff", "um.access", "um.language"}  # module um: UAvatar's own people, the menus for all schools together and the languages to come. Only school_platform writes them; a school reads only the menus of its own people
 NO_SCHOOL |= {"safety.incident"}  # module 14: UAvatar's own list of incidents; one can touch a single school, all of them or none (school_id may be empty). Only school_platform has it, a school has no right on it at all (school/modules/safety/tests/test_care.py)
+NO_SCHOOL |= {"safety.platform_log_start", "safety.started"}  # module 14: where UAvatar's own log begins, and with what the service started; only school_platform reads them
+NO_SCHOOL |= {"classroom.ticket"}  # module 2: a ticket for the live line, for 30 seconds. Who comes with it is nobody yet, so only the door touches it, as people.session (school/modules/classroom/tests/test_rooms.py)
+NO_SCHOOL |= {"machines.place_rule"}  # module 15: the switch and the limits for graphics cards, of the operator alone; only the role school_machines (school/modules/machines/tests/test_places.py)
+NO_SCHOOL |= {"core.task", "core.keeper"}  # what the keeper (school/keeper.py) is asked for and did: of the whole service, no school; only school_platform reads them
 MADE_BY_POSTGRES = ("pg_catalog", "information_schema", "public", "pg_toast")
 
 
@@ -96,7 +101,7 @@ def test_without_a_school_nothing_is_seen():
 
 def test_the_platform_sees_schools_but_no_student():
     with db.platform() as c:
-        assert c.execute("select count(*) as n from core.school").fetchone()["n"] == 2
+        assert c.execute("select count(*) as n from core.school").fetchone()["n"] >= 2  # a third one, when the tests of a module have run before
     for table in ("core.person", "core.event", "core.lesson", "core.audit"):
         with pytest.raises(psycopg.errors.InsufficientPrivilege), db.platform() as c:
             c.execute(f"select * from {table}")
@@ -210,7 +215,7 @@ def test_every_call_of_a_module_asks_who_it_is():
 def test_the_practice_schools(haifa):
     with db.school(haifa) as c:
         assert c.execute("select count(*) as n from core.event where kind = 'answer.given'").fetchone()["n"] == 42
-        assert c.execute("select state from core.lesson").fetchone()["state"] == "approved"
+        assert c.execute("select state from core.lesson order by id limit 1").fetchone()["state"] == "approved"  # the one of demo.py; other tests may have added some
     assert by_email("student1@bergen.example").roles == {"student"} and isinstance(names(), list)
 
 
@@ -245,7 +250,7 @@ def test_a_database_that_ran_the_first_text_goes_on():
     first = now.replace("create schema core;\n", "create extension if not exists vector;\ncreate schema core;\n", 1)
     assert hashlib.sha256(first.encode()).hexdigest() == db.FIRST_TEXT[name], "that line is all that may differ. A correction is a new file"
     mark = lambda c, value: c.execute("update public.migration set hash = %s where file = %s", (value, name))
-    with psycopg.connect(db.address(), autocommit=True) as c:
+    with psycopg.connect(db.owner(), autocommit=True) as c:
         try:
             mark(c, db.FIRST_TEXT[name])
             assert db.migrate() == []

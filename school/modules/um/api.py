@@ -14,15 +14,18 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, StringConstraints
 
 from school import db, events, offers
+from school.languages import CODES as THERE
 from school.people import Person
 from school.problems import Refused
 
-from . import engines, schools, staff
+from . import duties, engines, help, schools, staff
 from .forms import Email, In, Short, admin
 
 router = APIRouter()
 router.include_router(schools.router)
 router.include_router(staff.router)
+router.include_router(duties.router)
+router.include_router(help.router)
 FEWEST = 10  # students: a total of fewer would tell about single children
 
 
@@ -54,7 +57,7 @@ def today(me: Person = Depends(admin)) -> Today:
     running, learnt = [], []
     right = offers.ask("learning.right_sql", "e", stand_in="(case e.data->>'right' when 'true' then true when 'false' then false end)")
     with db.platform() as c:
-        all_schools = c.execute("select id, name from core.school order by name").fetchall()
+        all_schools = c.execute("select id, name from core.school where state <> 'closed' order by name").fetchall()
     for s in all_schools:
         with db.school_by_id(s["id"]) as c:
             running += [Running(school_id=s["id"], school=s["name"], **r) for r in c.execute("""
@@ -96,7 +99,6 @@ class NewLanguage(In):
     reader_email: Email
 
 
-THERE = ("en", "he", "ar")
 
 
 @router.get("/languages")
@@ -104,16 +106,16 @@ def languages(me: Person = Depends(admin)) -> Languages:
     """Which schools teach in a language and how many lessons are ready in it; and the languages that were begun."""
     use = {code: Use(code=code, schools=[], lessons=0) for code in THERE}
     with db.platform() as c:
-        rows = c.execute("select s.id, s.name, s.language, u.languages from core.school s left join um.school u on u.school_id = s.id order by s.name").fetchall()
+        rows = c.execute("select s.id, s.name, s.language, u.languages from core.school s left join um.school u on u.school_id = s.id where s.state <> 'closed' order by s.name").fetchall()
         coming = c.execute("select code, name, reader, reader_email, asked_at from um.language order by name").fetchall()
     for s in rows:
         for code in s["languages"] or [s["language"]]:
             if code in use:
                 use[code].schools.append(s["name"])
         with db.school_by_id(s["id"]) as c:
-            for r in c.execute("select language, count(*) as n from core.lesson where state = 'approved' group by 1").fetchall():
-                if r["language"] in use:
-                    use[r["language"]].lessons += r["n"]
+            for code, n in offers.ask("languages.given", c, stand_in={}).items():
+                if code in use:
+                    use[code].lessons += n
     return Languages(use=list(use.values()), coming=coming)
 
 

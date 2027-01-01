@@ -28,7 +28,7 @@ export function Answered({ item, given: g }: { item: Item; given: Given }) {
 /** All ways to answer one question, large. Nothing is chosen beforehand. */
 export function Answer({ item, draft, put, voice }: { item: Item; draft: Draft; put: (d: Draft) => void; voice: ReturnType<typeof useVoice> }) {
   const { t } = useTexts();
-  const id = useId(), name = useDrawnName(), g = draft.given, options = item.body.options ?? [], [speaks, setSpeaks] = useState(false), [hearing, setHearing] = useState(false);
+  const id = useId(), name = useDrawnName(), g = draft.given, options = item.body.options ?? [], [speaks, setSpeaks] = useState(false), [hearing, setHearing] = useState(false), [nothing, setNothing] = useState(false);
   if (item.kind === "one" || item.kind === "picture" || item.kind === "many") {
     const many = item.kind === "many", press = (i: number, on: boolean) => put({ way: item.kind === "picture" ? "picture" : "text", given: many ? { choices: on ? g.choices!.filter((c) => c !== i) : [...(g.choices ?? []), i].sort() } : { choice: i } });
     return (
@@ -59,6 +59,7 @@ export function Answer({ item, draft, put, voice }: { item: Item; draft: Draft; 
     setHearing(true);
     const heard = await voice.listen();
     setHearing(false);
+    setNothing(!heard);
     if (heard) write(heard, "voice");
   };
   return (
@@ -66,9 +67,10 @@ export function Answer({ item, draft, put, voice }: { item: Item; draft: Draft; 
       {voice.hears && <Views label={t("st.play.how")} value={speaks ? "speak" : "type"} options={[{ value: "type", label: t("st.play.type") }, { value: "speak", label: t("st.play.speak") }]} set={(v) => setSpeaks(v === "speak")} />}
       {speaks && voice.hears ? (
         <div className="sf-card sf-card--mid st-field">
-          <span className="sf-quiet" role="status">{t(hearing ? "st.said.listens" : now ? "st.play.heard" : "st.play.say")}</span>
+          <span className="sf-quiet" role="status">{t(hearing ? "st.said.listens" : nothing ? "st.play.not_heard" : now ? "st.play.heard" : "st.play.say")}</span>
           {now && !hearing && <b className="st-heard" dir="auto">{now}</b>}
           <Btn icon={hearing ? "check" : "mic"} round large onClick={() => void hear()}>{t(hearing ? "st.call.done" : now ? "st.play.say_again" : "st.play.speak")}</Btn>
+          {voice.hears === "school" && <small className="sf-quiet">{t("st.play.ear")}</small>}
         </div>
       ) : (
         <div className="sf-card st-field">

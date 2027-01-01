@@ -206,7 +206,7 @@
   "problem.wrong_dates": "התאריכים לא מתאימים: הסיום לפני ההתחלה, או שהתקופה ארוכה מדי.",
   "problem.no_licence_found": "הרישיון הזה לא קיים.",
   "problem.not_running": "רק רישיון שפעיל היום יכול להסתיים היום.",
-  "problem.not_in_plan": "התוכנית של בית הספר לא כוללת את זה. בחרו קודם תוכנית שכוללת אותו.",
+  "problem.not_in_plan": "התוכנית של בית הספר הזה לא כוללת את זה. UAvatar יכולה להוסיף.",
   "problem.owner_decides": "הבעלים יחליט על כך בהמשך. עד אז זה נשאר כבוי.",
   "problem.no_invoice": "החשבונית הזאת לא קיימת.",
   "problem.paid_already": "החשבונית הזאת כבר סומנה כשולמה. אפשר לתקן את יום התשלום.",
@@ -238,5 +238,7 @@
   "licences.months_n.two": "חודשיים",
   "licences.months_n.many": "{n} חודשים",
   "licences.months_n.other": "{n} חודשים",
-  "licences.invoice.this": "הפקת חשבונית"
+  "licences.invoice.this": "הפקת חשבונית",
+  "licences.switch.avatars": "אווטארים של בית הספר",
+  "licences.switch.avatars.about": "מורים והמשרד יוצרים אווטארים משלהם."
 }

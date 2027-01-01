@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { Refused, standIn } from "../../kit/api";
+import { useCallback, useMemo, useState } from "react";
+import { Refused, standIn, useCall } from "../../kit/api";
 import { useTexts } from "../../kit/texts";
 
 /** What the lists of the school say (school/modules/masters/api.py and rooms.py). */
@@ -10,6 +10,14 @@ export interface Klass {
   year_id: string;
   in_charge: string | null;
   students: number;
+  year: string;
+  /** Of the school year that runs, or of the next one when none runs. */
+  now: boolean;
+}
+/** The classes of the school year that runs: last year's and next year's stand only on the page of the students. */
+export function useClasses() {
+  const all = useCall<Klass[]>("/masters/classes"), data = useMemo(() => all.data?.filter((k) => k.now), [all.data]);
+  return { ...all, data };
 }
 export interface Pupil {
   id: string;

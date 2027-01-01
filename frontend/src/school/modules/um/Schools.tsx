@@ -143,12 +143,12 @@ function Access({ school: s, onClose }: { school: School; onClose: () => void })
           <div className="um-ask"><b>{t("um.ask.long")}</b><Chips label={t("um.ask.long")} value={hours} set={setHours} options={[{ value: "1", label: t("um.ask.hour") }, { value: "24", label: t("um.ask.day") }]} /></div>
         </form>
       )}
-      <Note icon="lock" title={t("um.ask.rule")}>{t("um.ask.later")}</Note>
+      {last?.answer ? <Line lead={<Badge icon="eye" />} name={t("um.ask.look")} sub={t("um.ask.look_sub")} href="/um/audit" /> : <Note icon="lock" title={t("um.ask.rule")}>{t("um.ask.later")}</Note>}
     </Sheet>
   );
 }
 
-/** The end of a contract. Two of the three steps work; the deletion of a used school by a press is not set up, and it says so. */
+/** The end of a contract. A school that was used is deleted only with two yeses: the School Admin begins it on "Privacy & Consent", UAvatar says the second one on "Security & Audit" (module 14, leaving.py). */
 function End({ school: s, licence: l, set, changed, onClose }: { school: School; licence?: Licence; set: (w: Win) => void; changed: () => void; onClose: () => void }) {
   const { t } = useTexts(), { busy, no, run } = useDo(), [sure, setSure] = useState(false), runs = l?.state === "active" || l?.state === "ending";
   return (
@@ -157,7 +157,7 @@ function End({ school: s, licence: l, set, changed, onClose }: { school: School;
       <Lines>
         <Line lead={<Badge icon="download" />} name={t("um.end.back")} sub={t("um.end.back_sub")} />
         <Line lead={<Badge icon="card" />} name={t("um.end.licence")} sub={runs ? t("um.end.licence_sub") : t("um.end.licence_over")} right={runs && daysTo(endOf(l!)) > 0 ? <Btn small kind="warn" busy={busy} onClick={() => setSure(true)}>{t("um.end.today")}</Btn> : <Say>{t(runs ? "um.end.tonight" : "um.done")}</Say>} />
-        <Line lead={<Badge icon="bin" kind="bad" />} name={t("um.end.delete")} sub={s.unused ? t("um.end.unused") : t("um.end.not_yet")} right={s.unused ? <Btn small kind="warn" onClick={() => set("delete")}>{t("um.end.delete_go")}</Btn> : undefined} />
+        <Line lead={<Badge icon="bin" kind="bad" />} name={t("um.end.delete")} sub={s.unused ? t("um.end.unused") : t("um.end.not_yet")} right={s.unused ? <Btn small kind="warn" onClick={() => set("delete")}>{t("um.end.delete_go")}</Btn> : <Btn small href="/um/audit">{t("um.end.second")}</Btn>} />
       </Lines>
       <Ask open={sure} title={t("um.end.sure", { school: s.name })} yes={t("um.end.today")} onClose={() => setSure(false)}
         onYes={() => (setSure(false), void run(() => call("PATCH", `/licences/licences/${l!.id}`, { end_today: true }), t("um.saved")).then((ok) => ok && changed()))}>{t("um.end.sure_sub")}</Ask>

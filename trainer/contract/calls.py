@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, Form, Header, UploadFile, WebSocket
 from fastapi.responses import FileResponse, StreamingResponse
 
-from .models import (Approve, Avatar, AvatarId, Delete, Export, ForTeacher, GoOnWith, Look, MovePhoto, Place, Problem, Short, StartCheck, Stopped, Train, Upload, Verdict)
+from .models import (Approve, Avatar, AvatarId, Delete, Export, ForTeacher, GoOnWith, Lead, Leads, Look, MovePhoto, Place, Problem, Short, StartCheck, Stopped, Train, Upload, UseLead, Verdict)
 
 
 def empty() -> FastAPI:
@@ -18,12 +18,13 @@ app = empty()
 
 NAME, WORDS = Form(max_length=20), Form(max_length=80, description="Words about the voice.")
 PERSON = Form(description="A real person: no photo is taken in without the signed form as `consent`.")
+CLOTHES = Form(max_length=30, description="A piece and a colour of trainer/data/picture_texts.json, for example `shirt navy`; `own`: what he wears on my photos.")
 RENTED = Form(description="The signed form allows it that rented machines get the photos.")
 
 
 @app.post("/avatars", status_code=201)
 def create(name: Annotated[str, NAME] = "", person: Annotated[Literal["ai", "real"], PERSON] = "ai", look: Annotated[Literal["man", "woman"], Form()] = "man",
-           voice_words: Annotated[str, WORDS] = "", rented: Annotated[bool, RENTED] = False, consent: UploadFile | None = None) -> Avatar:
+           voice_words: Annotated[str, WORDS] = "", clothes: Annotated[str, CLOTHES] = "", rented: Annotated[bool, RENTED] = False, consent: UploadFile | None = None) -> Avatar:
     """A new avatar: a draft."""
 
 
@@ -44,9 +45,11 @@ def avatar(id: AvatarId) -> Avatar:
 
 @app.patch("/avatars/{id}")
 def change(id: AvatarId, name: Annotated[str | None, NAME] = None, person: Annotated[Literal["ai", "real"] | None, PERSON] = None,
-           look: Annotated[Literal["man", "woman"] | None, Form()] = None, voice_words: Annotated[str | None, WORDS] = None,
+           look: Annotated[Literal["man", "woman"] | None, Form()] = None, voice_words: Annotated[str | None, WORDS] = None, clothes: Annotated[str | None, CLOTHES] = None,
+           voice: Annotated[str | None, Form(max_length=40, description="Another one of his four voices. What was made with the one before waits to be made again.")] = None,
+           short: Annotated[bool | None, Form(description="Only the movements that a class cannot do without. It can be changed before every run.")] = None,
            rented: Annotated[bool | None, RENTED] = None, consent: UploadFile | None = None) -> Avatar:
-    """A new name. Until the training also the rest. What is left out stays as it is."""
+    """A new name, and another one of his voices. Until the training also the rest. What is left out stays as it is."""
 
 
 @app.delete("/avatars/{id}", status_code=204)
@@ -124,6 +127,26 @@ def questions(id: AvatarId) -> list[ForTeacher]:
 @app.post("/avatars/{id}/export", response_class=StreamingResponse, responses={200: {"description": "One zip.", "content": {"application/zip": {}}}})
 def export_avatar(id: AvatarId, how: Export):
     """The avatar for the other device."""
+
+
+@app.get("/leads")
+def leads() -> Leads:
+    """The large movements, and which of them have the film of a real adult to follow."""
+
+
+@app.post("/leads", status_code=201)
+def add_lead(movement: Annotated[str, Form(max_length=30)], film: UploadFile, consent: UploadFile, adult: Annotated[bool, Form(description="The person in the film is an adult.")]) -> Lead:
+    """A film of this one movement, 1 to 8 seconds, and the form signed by the person in it. It takes the place of the one before, and leads only after it was switched on."""
+
+
+@app.patch("/leads/{movement}")
+def use_lead(movement: str, how: UseLead) -> Lead:
+    """Whether the next clips of this movement follow the film."""
+
+
+@app.delete("/leads/{movement}", status_code=204)
+def delete_lead(movement: str) -> None:
+    """The points and the form go, for example because the person takes the consent back."""
 
 
 @app.get("/places")

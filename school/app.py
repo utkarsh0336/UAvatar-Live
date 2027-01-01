@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+from functools import cache
 from typing import get_args
 
 import psycopg
@@ -10,19 +11,25 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic_core.core_schema import ErrorType
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 
 from . import db
-from .limits import LOOKS, BodyLimit, NotSignedIn, TooLarge, too_large
-from .people import NO_RIGHT, Person, need
+from .limits import LOOKS, BodyLimit, NotSignedIn, TooLarge, TurnedAway, too_large, FROM_OUTSIDE
+from .people import LOOKED, NO_RIGHT, Person, need
 from .problems import Refused
-from .settings import MODULES, page, port, practice
+from .settings import MODULES, call_headers, host, page, port, practice
 
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
 
 
 def names() -> list[str]:
     return sorted(f.parent.name for f in MODULES.glob("*/api.py") if practice() or f.parent.name != "pattern")  # pattern: only the example to copy from
+
+
+@cache
+def _names(_: bool) -> frozenset[str]:
+    return frozenset(names())
 
 
 def application() -> FastAPI:
@@ -33,6 +40,7 @@ def application() -> FastAPI:
     app.add_exception_handler(RequestValidationError, _wrong)
     app.add_exception_handler(HTTPException, _failed)
     app.add_exception_handler(psycopg.DataError, _not_for_the_database)
+    app.add_exception_handler(psycopg.errors.InsufficientPrivilege, _the_wall)
     app.add_exception_handler(Exception, _failed)
     app.add_middleware(BodyLimit)
     app.middleware("http")(_door)
@@ -55,7 +63,7 @@ def application() -> FastAPI:
 def _call(request: Request) -> str:
     """The address as the service writes it, "/lessons/{id}": the route of a module does not know the name in front."""
     module, route = request.url.path.split("/")[1], request.scope.get("route")
-    return (f"/{module}" if module in names() else "") + getattr(route, "path", "") if route else ""
+    return (f"/{module}" if module in _names(practice()) else "") + getattr(route, "path", "") if route else ""
 
 
 def _refused(request: Request, no: Refused) -> JSONResponse:
@@ -74,6 +82,12 @@ def _not_for_the_database(request: Request, e: psycopg.DataError) -> JSONRespons
     Only the kind of the fault goes into the log, never the value: it may be somebody's text."""
     logging.getLogger("school").error("the database refused a value: %s at %s %s", type(e).__name__, request.method, _call(request))
     return _answer(Refused(422, "Something is not filled in right.", "Check it and send it again.", code="wrong_input"))
+
+
+def _the_wall(request: Request, e: psycopg.Error) -> JSONResponse:
+    """The database itself said no (row-level security, or the wall of a role of the school's own): nothing was changed, and it is no mistake of the service."""
+    logging.getLogger("school").warning("the database refused: %s at %s %s", type(e).__name__, request.method, _call(request))
+    return _refused(request, Refused(403, "You may not do this.", "Ask the administrator of your school.", code="no_right"))
 
 
 def _answer(no: Refused) -> JSONResponse:
@@ -101,6 +115,8 @@ def _wrong(_: Request, e: RequestValidationError) -> JSONResponse:
 def _failed(_: Request, e: Exception) -> JSONResponse:
     if isinstance(e, TooLarge):
         return _answer(too_large(e.most))
+    if isinstance(e, TurnedAway):
+        return _answer(e.no)
     if isinstance(e, NotSignedIn):
         return _answer(Refused(401, "Please sign in.", code="sign_in"))
     if isinstance(e, HTTPException):
@@ -114,12 +130,19 @@ async def _door(request: Request, go):
     for look in LOOKS:
         if no := await look(request):
             return _answer(no)
+    if (own := "" if practice() else host()) and request.url.path != "/health" and request.headers.get("host", "").lower() != own:
+        return _answer(Refused(421, "This is not the address of the service.", code="wrong_address"))
     origin = request.headers.get("origin")
-    if origin and request.method not in ("GET", "HEAD") and origin not in _ours(request):
+    if origin and request.method not in ("GET", "HEAD") and origin not in _ours(request) and not any(p.fullmatch(request.url.path) for p in FROM_OUTSIDE):
         return _answer(Refused(403, "This page may not do that.", code="strange_page"))
     answer = await go(request)
-    for name, value in (("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "same-origin")):
-        answer.headers.setdefault(name, value)
+    if request.method == "GET" and answer.status_code == 200 and (person := getattr(request.state, "person", None)):
+        for look in LOOKED:
+            if work := look(person, _call(request), request.scope.get("path_params", {})):
+                await run_in_threadpool(work)
+    for name, value in call_headers().items():
+        if name != "Content-Security-Policy" or not (practice() and request.url.path == "/docs"):  # the list of the calls on a PC is a page, from elsewhere
+            answer.headers.setdefault(name, value)
     return answer
 
 

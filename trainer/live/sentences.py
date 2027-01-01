@@ -10,11 +10,13 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import languages
 from ..checks.voice import words
 from ..files import write
 from ..lists import load
 from ..settings import data
-from .spoken import spoken
+from .aloud import SIGNS
+from .spoken import spoken, tongue
 
 # What he says around an answer. All of these are made before the lesson, so they come at once.
 READY = ("Let me see.", "One moment, please.", "Let me think about that.", "Let us look at that together.")  # no praise: nothing is checked yet
@@ -44,6 +46,9 @@ class Made:
     heard: str = ""
     tries: int = 1
     out: tuple[str, ...] | None = None  # why this reading breaks out (reading.py): empty, it is one of his. None: not measured yet
+    checked: bool = True  # False: no ear for its language was there, so nobody knows whether every word is in it
+
+SIGNS_SAID = {w for of in SIGNS for sign in "+−×÷=" for w in words(SIGNS[of][sign], of=of)}  # in Hebrew and Arabic the numbers themselves come as figures
 
 
 def tone_of(text: str, event: str = "", mood: str = "cheerful") -> str:
@@ -51,7 +56,7 @@ def tone_of(text: str, event: str = "", mood: str = "cheerful") -> str:
     end = text.rstrip()[-1:]
     if end == "?":
         return "question"
-    if event == "board.write" or sum(w in NUMBERS for w in words(text)) >= 3:
+    if event == "board.write" or sum(w in NUMBERS or w.isdigit() or w in SIGNS_SAID for w in words(text)) >= 3:
         return "numbers"
     if mood == "serious":
         return "serious"
@@ -73,9 +78,9 @@ def make(ask: Ask, text: str, *, about: str = "", like: str = "", addon: str = "
         said = ask({"say": spoken(text), "shown": text, "about": about, "like": like, "addon": addon, "names": [*names], "seed": seed + n})
         if best is None or said["understood"] > best["understood"]:
             best = said
-        if not best["missing"]:
+        if not best["missing"]:  # also where no ear is there: a second try would be as unheard as the first
             break
-    return Made(base64.b64decode(best["wav"]), best["seconds"], tuple(tuple(w) for w in best["words"]), best["understood"], tuple(best["missing"]), best["heard"], n + 1)
+    return Made(base64.b64decode(best["wav"]), best["seconds"], tuple(tuple(w) for w in best["words"]), best["understood"], tuple(best["missing"]), best["heard"], n + 1, checked=best.get("checked", True))
 
 
 # --- what was made once ---
@@ -104,8 +109,10 @@ class Kept:
         for folder in filter(None, (self.folder, self.also)):
             try:
                 about = json.loads((folder / f"{name}.json").read_text("utf-8"))
+                if not about.get("checked", True) and languages.ear_folders(tongue(text)):
+                    continue  # made when there was no ear for it. Now there is one: it is made again and heard
                 return Made((folder / f"{name}.wav").read_bytes(), about["seconds"], tuple(tuple(w) for w in about["words"]), heard=about["heard"],
-                            out=tuple(about["out"]) if "out" in about else None)
+                            out=tuple(about["out"]) if "out" in about else None, checked=about.get("checked", True))
             except (OSError, ValueError, KeyError):
                 pass
         return None
@@ -116,4 +123,4 @@ class Kept:
             return
         place = (folder or self.folder) / self.name(text, tone, take)
         write(place.with_suffix(".wav"), made.sound)
-        write(place.with_suffix(".json"), {"text": text, "tone": tone, "seconds": made.seconds, "words": made.words, "heard": made.heard} | ({} if made.out is None else {"out": [*made.out]}))
+        write(place.with_suffix(".json"), {"text": text, "tone": tone, "seconds": made.seconds, "words": made.words, "heard": made.heard} | ({} if made.out is None else {"out": [*made.out]}) | ({} if made.checked else {"checked": False}))

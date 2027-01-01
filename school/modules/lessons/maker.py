@@ -9,7 +9,7 @@ Two parts:
 
 A plan is a dictionary: {"id", "title", "language", "goals": [...], "facts": [[pdf page, "quote"], ...], "steps": [...]}. A step is a list:
     ["start", say]  ["end", say]  ["say", say]  ["say.equal", say] (any speak.*)  ["write", [[say, write], ...]]  ["point", target, say]
-    ["underline", say]  ["circle", target, say]  ["ask", say]  ["page"]
+    ["underline", say]  ["circle", target, say]  ["ask", say]  ["page"]  ["show", drawing, say] (shown.py: it has a page of the board of its own)
 and may end with a dictionary: {"fact": n} (the n-th fact, from 0), {"wait": 5}, {"color": "yellow"}, {"expression": "big_smile"}.
 """
 from __future__ import annotations
@@ -19,9 +19,14 @@ from typing import Protocol
 
 from trainer.live.timeline import height_of
 
+from school.languages import direction
+
+from . import shown
+
 PER_WORD, BREATH = 0.3, 0.3  # seconds: as Eitan speaks in the sample lesson
 HAND = 1.25  # the hand may write a little faster than the numbers below (the timeline of the trainer allows 1.6): room for a late arrival at the board
 LINES = 5  # lines on one page of the board
+SHOWN = 3.0  # seconds: so long at least a picture stands there before he goes on
 NOT_SURE = "I am not sure about that. I will pass your question on to your teacher."
 SPEAK = {"say": "speak", "say.together": "speak.together", "say.apart": "speak.apart", "say.bigger": "speak.bigger", "say.smaller": "speak.smaller",
          "say.equal": "speak.equal", "say.steps": "speak.steps"}
@@ -46,6 +51,7 @@ def build(plan: dict) -> tuple[dict, dict[str, int]]:
     links: dict[str, int] = {}
     line = 0
     lines: list[str] = []  # what stands on the page now, line by line
+    showing = False  # a picture or a drawing stands on this page: nobody writes over it
 
     def add(step: dict) -> dict:
         step = {"id": f"s{len(steps) + 1:02}", **step}
@@ -68,11 +74,18 @@ def build(plan: dict) -> tuple[dict, dict[str, int]]:
             add({"event": "ask.class", "say": rest[0], "audio": "", "seconds": round(speech(rest[0]) + BREATH, 2), "wait": float(extra.get("wait", 4)), **more})
         elif kind == "page":
             steps.append({"id": f"s{len(steps) + 1:02}", "event": "board.new_page", "seconds": 1.5})
-            line, lines = 0, []
-        elif kind == "write":
-            if line == LINES:  # the page is full: a new one
+            line, lines, showing = 0, [], False
+        elif kind == "show":
+            what = shown.read(rest[0])
+            say = (rest[1] if len(rest) > 1 else "").strip() or shown.spoken(what, plan.get("language", "en"))
+            if lines or showing:
                 steps.append({"id": f"s{len(steps) + 1:02}", "event": "board.new_page", "seconds": 1.5})
-                line, lines = 0, []
+            line, lines, showing = 0, [], True
+            add({"event": "board.show", "target": shown.kept(what), "say": say, "audio": "", "seconds": round(max(speech(say) + BREATH, SHOWN), 2), **more})
+        elif kind == "write":
+            if line == LINES or showing:  # the page is full, or a picture stands there: a new one
+                steps.append({"id": f"s{len(steps) + 1:02}", "event": "board.new_page", "seconds": 1.5})
+                line, lines, showing = 0, [], False
             line += 1
             parts, at = [], 0.0
             for say, write in rest[0]:
@@ -100,7 +113,7 @@ def build(plan: dict) -> tuple[dict, dict[str, int]]:
     goals = "; ".join(plan.get("goals", []))
     return {
         "id": plan["id"], "title": plan["title"], "teacher": plan.get("teacher", "Eitan"), "language": plan.get("language", "en"),
-        "direction": "rtl" if plan.get("language") in ("he", "ar") else "ltr", "mood": plan.get("mood", "cheerful"),
+        "direction": direction(plan.get("language")), "mood": plan.get("mood", "cheerful"),
         "about": f"Goals: {goals}. {plan.get('source', '')}".strip(), "sound_minutes": round(minutes, 1),
         "with_turns": f"about {max(1, round(minutes))} minutes with the questions to the class",
         "practice_voice": "", "stroke_seconds": "digit or letter 0.55, sign 0.4, space 0.25, as in the sample lesson of the trainer",
@@ -127,6 +140,8 @@ def plan_of(lesson: dict, keep: dict, links: dict[str, int]) -> dict:
             step = [e.split(".")[1], s.get("target", ""), s.get("say", "")]
         elif e == "board.underline":
             step = ["underline", s.get("say", "")]
+        elif e == "board.show":
+            step = ["show", s.get("target", ""), s.get("say", "")]
         else:
             raise ValueError(f"{s.get('id', '?')}: the maker does not know “{e}”.")
         if s.get("id") in links:
@@ -266,5 +281,7 @@ class Outline:
 
 
 def maker() -> Maker:
-    """The one that makes lessons on this PC. A language model joins here, behind the same interface."""
-    return Outline()
+    """The one that makes lessons: a language model when one is chosen (module 4, knowledge/mind.py), else the practice maker of this PC."""
+    from school.offers import ask
+
+    return ask("knowledge.maker", Outline(), stand_in=None) or Outline()

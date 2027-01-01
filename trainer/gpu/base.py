@@ -38,6 +38,8 @@ class Machine:
     worked: float = 0  # seconds since it has this job
     idle: float = 0  # seconds since it has none
     waits: str = ""  # why it does not begin yet, in one sentence for me
+    end: Literal["", "limit", "failed"] = ""  # the run cannot go on with this place: how it ends, and why
+    problem: str = ""
 
 
 class Place:
@@ -46,6 +48,7 @@ class Place:
     most_gpus = best_gpus = 1
     start_seconds = 0  # until a machine has started and loaded its models
     needs_limit = False  # rented: it never starts without my limit in rupees
+    ends = True  # its machines end by themselves at my limit, and then they cost nothing. False: somebody has to delete them by hand
     example = False  # practice: time and rupees are examples, nothing is charged
     kinds: tuple[str, ...] = ()  # only these jobs. (): all
 
@@ -55,8 +58,29 @@ class Place:
         return ""
 
     @classmethod
+    def closed(cls) -> str:
+        """Why nobody can choose it: what is rented needs a price and a limit that really ends the cost. Else the reason of the place itself."""
+        if cls.needs_limit and cls.usd_per_hour <= 0:
+            return "It has no price, so a limit in rupees cannot be counted."
+        if cls.needs_limit and not cls.ends:
+            return "No limit ends its cost: a machine there is made and deleted by hand, and until then it is paid."
+        return cls.why_not()
+
+    @classmethod
+    def tidy(cls, at_work: set[str]) -> None:
+        """The service has started, and the runs of these avatars go on. What was rented for any other one is given back now."""
+
+    @classmethod
+    def forget(cls, avatar: str) -> None:
+        """This avatar was deleted: what lies at this place for it goes too."""
+
+    @classmethod
     def can(cls, kind: str) -> bool:
         return not cls.kinds or kind in cls.kinds
+
+    def next(self, jobs: list[str], folder: Path) -> list[str]:
+        """In which order the machine that is free now looks for a job. Only a place where another kind of job needs another machine changes it."""
+        return jobs
 
     # One object for each run.
     def __init__(self, order: Order) -> None:
@@ -97,18 +121,13 @@ class Rented(Place):
 
     @classmethod
     def why_not(cls) -> str:
-        return "Comes with prompt 13. You decide then."
+        return "Not built yet: nothing here could start, watch or stop a machine there."
 
 
 class Amd(Rented):
+    ends = False
     id, name, usd_per_hour = "amd", of_costs("amd")["name"], of_costs("amd")["usd_per_hour"]
     about = "Rented. You make the machine by hand, with 100 dollars of credit for 30 days. For pictures, clips and voice, not for the live face."
-
-
-class Modal(Rented):
-    id, name, usd_per_hour = "modal", of_costs("modal")["name"], of_costs("modal")["usd_per_hour"]
-    about = "Rented. It runs only while it works. 30 dollars of credit each month."
-    most_gpus, best_gpus = 8, 6
 
 
 class RunPod(Rented):

@@ -2,11 +2,15 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { call, Refused, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { go, link } from "../../kit/router";
+import { Btn, Fold, Line, Lines, None, Page as View, Quiet, Say } from "../../kit/simple";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Check, Dialog, Empty, Icon, Notice, PageHead, Pill, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
+import { Busy, Button, Card, Check, Dialog, Icon, Notice, PageHead, Pill, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
+import { ArrivePage } from "./arrive";
 import { Lists } from "./lists";
 import { Nav, isAdmin, refused } from "./nav";
-import { CALLS, chosenSchool, example, NO_KEY, SCOPES, SHELLS, tryCall, type Account, type Interface, type Key, type MadeKey, type Overview, type School, type Scope, type Shell, type Tried } from "./parts";
+import { CALLS, chosenSchool, example, NO_KEY, PUT, SCOPES, SHELLS, tryCall, WRITES, type Account, type Interface, type Key, type MadeKey, type Overview, type School, type Scope, type Shell, type Tried } from "./parts";
+import { Accounts, Clients, Hub, Lists as OwnLists, Moodle } from "./programs";
+import { ChooseFor, Opens, RoomsPage } from "./rooms";
 import "./links.css";
 
 /** Module 11 (PDF section 14): keys for other programs with their description, student lists in and out (OneRoster 1.2 and Excel), Google and Microsoft prepared. */
@@ -59,43 +63,7 @@ function Tile({ path, icon, title, text, children }: { path: string; icon: Param
 }
 
 function Start({ me }: { me: Me }) {
-  return isAdmin(me) ? <StartAdmin me={me} /> : <StartSchool me={me} />;
-}
-
-function StartSchool({ me }: { me: Me }) {
-  const { t } = useTexts();
-  const s = useSchool(me);
-  const { data, error, again } = useCall<Overview>("/links/overview");
-  return (
-    <>
-      <Nav me={me} at="/links" />
-      <PageHead title={t("links.title")} text={t("links.about")} />
-      <Wrong error={error} again={again} />
-      {!data && !error && <Busy />}
-      {data && (
-        <>
-          <NoInterface s={s} state={data.interface} />
-          <div className="lk-tiles">
-            <Tile path="/links/lists" icon="upload" title={t("links.lists.title")} text={t("links.start.lists")}><Pill>{t("links.start.students", { n: data.students })}</Pill></Tile>
-            <Tile path="/links/accounts" icon="compass" title={t("links.accounts.title")} text={t("links.start.accounts")}><Pill kind="warning">{t("links.accounts.building_short")}</Pill></Tile>
-          </div>
-          <h2 className="lk-part">{t("links.start.computers")}</h2>
-          <div className="lk-tiles">
-            <Tile path="/links/keys" icon="shield" title={t("links.keys.title")} text={t("links.start.keys")}>
-              {data.interface === "on" ? <Pill kind={data.keys_active ? "good" : "info"}>{t("links.start.keys_active", { n: data.keys_active })}</Pill> : <Pill kind="warning">{t("links.interface.short_no")}</Pill>}
-            </Tile>
-            <Tile path="/links/docs" icon="code" title={t("links.docs.title")} text={t("links.start.docs")}><Pill>{t("links.start.docs_calls", { n: CALLS.length })}</Pill></Tile>
-          </div>
-        </>
-      )}
-      <Card title={t("links.start.next_title")}>
-        <ul className="lk-later">
-          <li>{t("links.start.next_sign_in")}</li>
-          <li>{t("links.start.next_lti")}</li>
-        </ul>
-      </Card>
-    </>
-  );
+  return isAdmin(me) ? <StartAdmin me={me} /> : <Hub />;
 }
 
 /** For UAvatar's admin, who has no school of his own: which schools other programs may read, and what is his to do. Numbers only. */
@@ -150,7 +118,7 @@ function scopeName(t: (k: string) => string, scope: Scope) {
 }
 
 function Keys({ me }: { me: Me }) {
-  const { t, date, language } = useTexts();
+  const { t, date } = useTexts();
   const s = useSchool(me);
   const { data, error, again } = useCall<Key[]>(s.ready ? `/links/keys${s.query}` : "");
   const overview = useCall<Overview>(s.ready ? `/links/overview${s.query}` : "").data;
@@ -160,8 +128,12 @@ function Keys({ me }: { me: Me }) {
   const [ending, setEnding] = useState<Key>();
   const [wrong, setWrong] = useState<Refused>();
   const day = (at: string, k: Key) => date(at, { dateStyle: "medium", timeZone: k.zone }); // by the clock of the school, wherever somebody looks at it
-  const stateOf = (k: Key) =>
-    k.state === "active" ? <Pill kind="good">{t("links.keys.state_active")}</Pill> : k.state === "ended" ? <Pill>{t("links.keys.state_ended")}</Pill> : <Pill kind="bad">{t(k.revoked_why === "in_address" ? "links.keys.state_in_address" : "links.keys.state_revoked")}</Pill>;
+  const stateOf = (k: Key) => <Say kind={k.state === "active" ? "good" : k.state === "ended" ? "off" : "bad"}>{t(k.state === "active" ? "links.keys.state_active" : k.state === "ended" ? "links.keys.state_ended" : k.revoked_why === "in_address" ? "links.keys.state_in_address" : "links.keys.state_revoked")}</Say>;
+  const row = (k: Key) => (
+    <Line key={k.id} icon="key" name={k.name} right={<span className="sf-row lk-acts">{stateOf(k)}{k.state === "active" && <Btn small label={`${t("links.keys.revoke")}: ${k.name}`} onClick={() => setEnding(k)}>{t("links.keys.revoke")}</Btn>}</span>}
+      sub={[k.scopes.map((x) => scopeName(t, x)).join(", "), t("links.keys.until_day", { day: day(k.expires_at, k) }), k.last_used_at ? t("links.keys.used", { day: day(k.last_used_at, k) }) : t("links.keys.unused")].join(" · ")} />
+  );
+  const live = data?.filter((k) => k.state === "active") ?? [], old = data?.filter((k) => k.state !== "active") ?? [];
   const revoke = (k: Key) =>
     call<Key>("POST", `/links/keys/${k.id}/revoke${s.query}`).then(
       () => (setEnding(undefined), setWrong(undefined), tell(t("links.keys.revoked", { name: k.name })), again()),
@@ -169,44 +141,14 @@ function Keys({ me }: { me: Me }) {
     );
 
   return (
-    <>
-      <Nav me={me} at="/links/keys" />
-      <PageHead title={t("links.keys.title")} text={t("links.keys.about")}>
-        <Button kind="primary" icon="plus" disabled={!may} onClick={() => setMaking(true)}>{t("links.keys.new")}</Button>
-      </PageHead>
+    <View title={t("links.keys.title")} back={s.admin ? "/um/links" : "/links"} act={<><Btn icon="file" href="/links/docs">{t("links.keys.docs")}</Btn><Btn kind="primary" icon="plus" disabled={!may} onClick={() => setMaking(true)}>{t("links.keys.new")}</Btn></>}>
       <SchoolChoice s={s} />
       <NoInterface s={s} state={overview?.interface} />
-      <Notice title={t("links.keys.safe_title")}>
-        <p>{t("links.keys.safe")}</p>
-      </Notice>
       <Wrong error={wrong ?? error} again={again} />
       {!data && !error && <Busy />}
-      {data && (
-        <Card title={t("kit.entries", { n: data.length })}>
-          {data.length ? (
-            <Table
-              title={t("links.keys.title")}
-              rows={data}
-              rowKey={(k) => k.id}
-              columns={[
-                { title: t("links.keys.name"), cell: (k) => (<span className="lk-keyname"><b dir="auto">{k.name}</b><code dir="ltr">{k.prefix}…</code>{k.practice && <Pill kind="info">{t("links.practice")}</Pill>}</span>) },
-                { title: t("links.keys.rights"), cell: (k) => <span className="lk-scopes">{k.scopes.map((x) => <span key={x} className="lk-scope">{scopeName(t, x)}</span>)}</span> },
-                { title: t("links.keys.made"), cell: (k) => (<span className="lk-two"><span dir="auto">{k.made_by_name}</span><span className="uav-muted uav-small">{day(k.made_at, k)}</span></span>) },
-                { title: t("links.keys.until"), cell: (k) => day(k.expires_at, k) },
-                { title: t("links.keys.last_use"), cell: (k) => (k.last_used_at ? date(k.last_used_at, { dateStyle: "medium", timeStyle: "short", timeZone: k.zone }) : t("links.keys.never")) },
-                { title: t("links.keys.uses"), cell: (k) => new Intl.NumberFormat(language).format(k.uses), number: true },
-                { title: t("links.keys.limit"), cell: (k) => t("links.keys.per_minute", { n: k.per_minute }), number: true },
-                { title: t("links.keys.state"), cell: (k) => <span className="lk-state">{stateOf(k)}</span> },
-                { title: t("links.keys.do"), cell: (k) => (k.state === "active" ? <Button small kind="ghost" onClick={() => setEnding(k)}>{t("links.keys.revoke")}</Button> : <span className="uav-muted uav-small">{k.revoked_by_name || "—"}</span>) },
-              ]}
-            />
-          ) : (
-            <Empty title={t("links.keys.none")}>
-              {may && <Button kind="primary" icon="plus" onClick={() => setMaking(true)}>{t("links.keys.new")}</Button>}
-            </Empty>
-          )}
-        </Card>
-      )}
+      {data && !live.length && <None icon="key" title={t("links.keys.none")}>{t("links.keys.short")}</None>}
+      {live.length > 0 && <><Quiet>{t("links.keys.short")}</Quiet><Lines label={t("links.keys.title")}>{live.map(row)}</Lines></>}
+      {old.length > 0 && <Lines><Fold icon="lock" label={t("links.keys.old")} value={t("links.keys.old_n", { n: old.length })}><Lines label={t("links.keys.old")}>{old.slice(0, 50).map(row)}</Lines></Fold></Lines>}
       <Dialog open={making} title={t("links.keys.new")} onClose={() => setMaking(false)}>
         {making && <NewKey query={s.query} done={(k) => (setMaking(false), setMade(k), again())} cancel={() => setMaking(false)} />}
       </Dialog>
@@ -222,7 +164,7 @@ function Keys({ me }: { me: Me }) {
           </div>
         )}
       </Dialog>
-    </>
+    </View>
   );
 }
 
@@ -236,7 +178,7 @@ function NewKey({ query, done, cancel }: { query: string; done: (k: MadeKey) => 
     const f = new FormData(e.currentTarget);
     if (!scopes.length) return setWrong(new Refused(0, { say: t("links.keys.no_scope"), do: "", code: "" }));
     setBusy(true);
-    call<MadeKey>("POST", `/links/keys${query}`, { name: String(f.get("name") ?? ""), scopes, days: Number(f.get("days")), per_minute: Number(f.get("per_minute")) }).then(done, (x) => (setBusy(false), setWrong(refused(x))));
+    call<MadeKey>("POST", `/links/keys${query}`, { name: String(f.get("name") ?? ""), scopes, days: Number(f.get("days")), per_minute: Number(f.get("per_minute")), ...(f.get("writes_a_day") ? { writes_a_day: Number(f.get("writes_a_day")) } : {}) }).then(done, (x) => (setBusy(false), setWrong(refused(x))));
   };
   return (
     <form className="ks-form lk-step" onSubmit={submit}>
@@ -251,6 +193,7 @@ function NewKey({ query, done, cancel }: { query: string; done: (k: MadeKey) => 
       <div className="lk-pair">
         <Select label={t("links.keys.valid_for")} name="days" defaultValue="90" options={[30, 90, 180, 365].map((d) => ({ value: String(d), label: t("links.keys.days", { n: d }) }))} />
         <Select label={t("links.keys.limit")} name="per_minute" defaultValue="60" options={[10, 60, 120, 600].map((n) => ({ value: String(n), label: t("links.keys.per_minute", { n }) }))} />
+        {scopes.some((x) => WRITES.includes(x)) && <Select label={t("links.keys.writes")} name="writes_a_day" defaultValue="200" options={[20, 200, 1000, 5000].map((n) => ({ value: String(n), label: t("links.keys.writes_n", { n }) }))} />}
       </div>
       <Wrong error={wrong} fields={{ name: t("links.keys.name") }} />
       <div className="ks-row">
@@ -288,7 +231,8 @@ function ShownOnce({ made, overview, close }: { made: MadeKey; overview?: Overvi
   const { t } = useTexts();
   const [tried, setTried] = useState<Tried>();
   const [shell, setShell] = useState(usualShell);
-  const first = CALLS.find((c) => c.id === "classes" && made.scopes.includes(c.scope)) ?? CALLS.find((c) => made.scopes.includes(c.scope))!;
+  const first = CALLS.find((c) => c.id === "classes" && made.scopes.includes(c.scope)) ?? CALLS.find((c) => made.scopes.includes(c.scope)) ?? CALLS[0];
+  const reads = made.scopes.some((x) => !WRITES.includes(x)); // a key that only writes has nothing that could be tried without changing something
   const path = first.path.replace(":id", overview?.example_class || "C-XXXX-XXXX");
   const n = tried?.status === 200 && first.id === "classes" ? (JSON.parse(tried.body) as unknown[]).length : 0;
   return (
@@ -297,7 +241,7 @@ function ShownOnce({ made, overview, close }: { made: MadeKey; overview?: Overvi
       <code className="lk-secret" dir="ltr" aria-label={t("links.keys.the_key")}>{made.key}</code>
       <div className="ks-row">
         <Copy text={made.key} label={t("links.keys.copy")} primary first />
-        <Button icon="play" onClick={() => tryCall(path, made.key).then(setTried)}>{t("links.keys.try")}</Button>
+        {reads && <Button icon="play" onClick={() => tryCall(path, made.key).then(setTried)}>{t("links.keys.try")}</Button>}
         <Button onClick={close}>{t("links.keys.done")}</Button>
       </div>
       {tried && (tried.status === 200 ? <Notice kind="good" title={first.id === "classes" ? t("links.keys.works", { n }) : t("links.keys.works_plain")} /> : <SaidNo tried={tried} />)}
@@ -428,6 +372,29 @@ function Docs({ me }: { me: Me }) {
           </div>
         </Card>
       ))}
+      <Card>
+        <div className="lk-call">
+          <h2 className="lk-call__head">
+            <span className="lk-method lk-method--put">PUT</span>
+            <code dir="ltr">{`/links/v1/${PUT.path.slice(1)}`}</code>
+          </h2>
+          <p>{t("links.docs.put")}</p>
+          <p className="lk-needs">
+            {t("links.docs.needs")} <span className="lk-scope">{scopeName(t, "students.write")}</span> <span className="lk-scope">{scopeName(t, "seats.write")}</span>
+          </p>
+          <div className="lk-examples">
+            <div>
+              <span className="uav-muted uav-small">{t("links.docs.send")}</span>
+              <pre tabIndex={0} className="lk-code" dir="ltr">{PUT.ask}</pre>
+            </div>
+            <div>
+              <span className="uav-muted uav-small">{t("links.docs.shape")}</span>
+              <pre tabIndex={0} className="lk-code lk-code--shape" dir="ltr">{PUT.shape}</pre>
+            </div>
+          </div>
+          <p className="uav-muted uav-small">{t("links.docs.put_rules")}</p>
+        </div>
+      </Card>
       <Card title={t("links.docs.answers_title")}>
         <Table
           title={t("links.docs.answers_title")}
@@ -477,28 +444,7 @@ function TryIt({ klass, secret, onSecret }: { klass: string; secret: string; onS
   );
 }
 
-// ---- Google and Microsoft, prepared
-
-function Accounts({ me }: { me: Me }) {
-  const { t } = useTexts();
-  const { data, error, again } = useCall<Account[]>("/links/accounts");
-  return (
-    <>
-      <Nav me={me} at="/links/accounts" />
-      <PageHead title={t("links.accounts.title")} text={t("links.accounts.about")} />
-      <Notice kind="warning" title={t("links.accounts.building")}>
-        <p>{t("links.accounts.needed")}</p>
-      </Notice>
-      <Wrong error={error} again={again} />
-      {!data && !error && <Busy />}
-      {data && (
-        <div className="lk-sides">
-          {data.map((a) => <Provider key={a.provider} account={a} saved={again} />)}
-        </div>
-      )}
-    </>
-  );
-}
+// ---- Google and Microsoft: the addresses, for UAvatar's admin
 
 /** The address that is entered at Google or Microsoft, where a person comes back after signing in there. */
 function WayBack({ provider, redirect, named }: { provider: Account["provider"]; redirect: string; named?: boolean }) {
@@ -524,57 +470,18 @@ function OwnerSteps() {
   );
 }
 
-function Provider({ account, saved }: { account: Account; saved: () => void }) {
-  const { t, date } = useTexts();
-  const [wrong, setWrong] = useState<Refused>();
-  const [busy, setBusy] = useState(false);
-  const p = account.provider;
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    setBusy(true);
-    call<Account>("PUT", `/links/accounts/${p}`, {
-      domain: String(f.get("domain") ?? ""), tenant: String(f.get("tenant") ?? ""), client_id: String(f.get("client_id") ?? ""),
-      sign_in: f.get("sign_in") === "on", rosters: f.get("rosters") === "on", classes: f.get("classes") === "on",
-    }).then(() => (setBusy(false), setWrong(undefined), tell(t("kit.saved")), saved()), (x) => (setBusy(false), setWrong(refused(x))));
-  };
-  return (
-    <Card>
-      <div className="lk-provider">
-        <div className="lk-provider__head">
-          <h2>{t(`links.accounts.${p}`)}</h2>
-          <Pill kind="warning">{t("links.accounts.building_short")}</Pill>
-        </div>
-        <p className="uav-muted uav-small">{t(`links.accounts.${p}_about`)}</p>
-        <form className="ks-form" onSubmit={submit}>
-          <TextInput label={t("links.accounts.domain")} name="domain" defaultValue={account.domain} placeholder="school.example.org" dir="ltr" autoComplete="off" optional hint={t("links.accounts.domain_hint")} />
-          {p === "microsoft" && <TextInput label={t("links.accounts.tenant")} name="tenant" defaultValue={account.tenant} placeholder="00000000-0000-0000-0000-000000000000" dir="ltr" autoComplete="off" optional />}
-          <TextInput label={t("links.accounts.client_id")} name="client_id" defaultValue={account.client_id} dir="ltr" autoComplete="off" optional hint={t(`links.accounts.client_hint_${p}`)} />
-          <fieldset className="lk-rights">
-            <legend className="uav-field__label">{t("links.accounts.use_for")}</legend>
-            <Check name="sign_in" defaultChecked={account.sign_in} label={t("links.accounts.sign_in")} />
-            <Check name="rosters" defaultChecked={account.rosters} label={t("links.accounts.rosters")} />
-            <Check name="classes" defaultChecked={account.classes} label={t(`links.accounts.classes_${p}`)} />
-          </fieldset>
-          <WayBack provider={p} redirect={account.redirect} />
-          <Wrong error={wrong} />
-          <div className="ks-row">
-            <Button kind="primary" type="submit" disabled={busy}>{t("links.accounts.save")}</Button>
-            <Button disabled aria-describedby={`lk-test-${p}`}>{t("links.accounts.test")}</Button>
-          </div>
-          <p id={`lk-test-${p}`} className="uav-muted uav-small">{t("links.accounts.test_later")}</p>
-          {account.saved_at && <p className="uav-muted uav-small">{t("links.accounts.saved_by", { name: account.saved_by_name, date: date(account.saved_at, { dateStyle: "medium", timeZone: account.zone }) })}</p>}
-        </form>
-      </div>
-    </Card>
-  );
-}
-
 const STAFF: Page["roles"] = ["school_admin", "platform_admin"];
 export const pages: Page[] = [
   { path: "/links", title: "links.title", roles: STAFF, menu: { order: 110, icon: "code" }, view: Start },
   { path: "/links/keys", title: "links.keys.title", roles: STAFF, view: Keys },
   { path: "/links/docs", title: "links.docs.title", roles: STAFF, view: Docs },
   { path: "/links/lists", title: "links.lists.title", roles: ["school_admin"], view: Lists },
+  { path: "/links/source", title: "links.source.title", roles: ["school_admin"], view: OwnLists },
+  { path: "/links/moodle", title: "links.moodle.title", roles: ["school_admin"], view: Moodle },
   { path: "/links/accounts", title: "links.accounts.title", roles: ["school_admin"], view: Accounts },
+  { path: "/links/clients", title: "links.clients.title", roles: ["platform_admin"], view: Clients },
+  { path: "/links/rooms", title: "links.rooms.title", roles: ["teacher"], view: RoomsPage },
+  { path: "/links/choose/:token", title: "links.choose.title", roles: ["teacher"], view: ({ params }) => <ChooseFor token={params.token} /> },
+  { path: "/links/open/:what/:id", title: "links.open.title", roles: ["student", "teacher"], view: ({ params, me }) => <Opens what={params.what} id={params.id} teacher={me.roles.includes("teacher")} /> },
+  { path: "/links/arrive", title: "links.arrive.title", roles: ["student", "teacher", "school_admin", "guardian", "platform_admin"], open: true, view: ArrivePage },
 ];

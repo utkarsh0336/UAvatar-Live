@@ -345,5 +345,17 @@
   "home.step.renew.one": "One licence ends or has ended",
   "home.step.renew.other": "{n} licences end or have ended",
   "home.step.invites.one": "One School Admin has not opened the invitation",
-  "home.step.invites.other": "{n} School Admins have not opened the invitation"
+  "home.step.invites.other": "{n} School Admins have not opened the invitation",
+  "home.step.plans.one": "One learning plan is due for a new look",
+  "home.step.plans.other": "{n} learning plans are due for a new look",
+  "home.step.licence_ends.one": "The plan of the school ends soon",
+  "home.step.licence_ends.other": "The plan of the school ends soon",
+  "home.step.licence_over.one": "The plan has ended. Nothing is lost.",
+  "home.step.licence_over.other": "The plan has ended. Nothing is lost.",
+  "home.step.help_new.one": "UAvatar has answered you",
+  "home.step.help_new.other": "UAvatar has answered {n} reports",
+  "home.step.helps.one": "{n} report of a school waits",
+  "home.step.helps.other": "{n} reports of schools wait",
+  "home.step.look_asked.one": "UAvatar asks to look closer",
+  "home.step.look_asked.other": "UAvatar asks to look closer"
 }

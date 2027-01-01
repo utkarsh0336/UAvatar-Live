@@ -13,6 +13,8 @@ export interface PublicCalls {
   rented_gpu?: boolean;
   /** The avatars that are called by video, as long as `live_video` is true. Without this word: all of them. */
   video?: string[];
+  /** The server takes signs of the caller's own browser (SEES=1): then the page may ask for them. */
+  sees?: boolean;
   refused: Refused | null;
 }
 export type Waiting = { type: "turn"; keep_s: number } | { type: "queue"; number: number; wait_s: number } | { type: "lost" } | ({ type: "refused" } & Refused);

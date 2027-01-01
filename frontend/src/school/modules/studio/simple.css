@@ -64,3 +64,22 @@ html[data-compact] .av-put h2 { font-size: 1.375rem; }
 .av-half > .av-face { border-radius: 14px; min-height: 340px; }
 html[data-compact] .av-half { grid-template-columns: minmax(0, 1fr); }
 html[data-compact] .av-half > .av-face { min-height: 200px; }
+
+/* UMaster: the real trainings; and everything that was made, side by side */
+.av-run { gap: 12px; min-height: 240px; }
+.av-run > .av-row { margin-block-start: auto; }
+.av-run__n { margin: 0; font-size: 1.125rem; font-weight: 600; }
+.av-wait { gap: 14px; text-align: center; }
+.av-wait > .av-face { width: 100%; min-height: 0; flex: none; aspect-ratio: 1; max-height: 340px; border-radius: 12px; }
+.av-seen-all { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; max-height: 340px; overflow-y: auto; }
+.av-seen { margin: 0; font-size: 0.875rem; text-align: center; }
+.av-seen > img, .av-seen > span { display: block; width: 100%; aspect-ratio: 1; border-radius: 10px; object-fit: cover; background: var(--sf-wash); }
+.av-judge { gap: 10px; padding: 12px; text-align: center; justify-items: center; align-items: center; }
+.av-judge > .av-face { width: 100%; min-height: 0; flex: none; aspect-ratio: 1; border-radius: 12px; }
+.av-judge[data-word="good"] { border-color: #188a53; }
+.av-judge[data-word="again"] { border-color: #b7590a; }
+.av-judge .sd-clip, .av-judge .sd-clip__room { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0; aspect-ratio: auto; }
+.av-judge .sd-clip figcaption { display: none; }
+.av-judge .sd-clip canvas { width: 100%; height: 100%; object-fit: contain; }
+.av-wrongs { display: grid; gap: 8px; width: 100%; text-align: start; }
+.av-row--wide { margin-block-start: auto; }

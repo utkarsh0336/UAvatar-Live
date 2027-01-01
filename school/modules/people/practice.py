@@ -6,7 +6,7 @@ from school.offers import ask
 from school.people import by_email
 from school.settings import practice
 
-from .agreed import ALL
+from .agreed import ALL, APART, possible
 
 
 def build() -> list[str]:
@@ -24,9 +24,10 @@ def build() -> list[str]:
             ids = [r["id"] for r in c.execute("""select p.id from core.person p join core.class_student s on s.person_id = p.id join core.class k on k.id = s.class_id
                                                  where p.kind = 'student' and p.left_on is null group by p.id order by min(k.grade), min(k.name), min(s.seat), p.id""").fetchall()]
             still_open, back = (3, 1) if len(ids) > 100 else (0, 0)
+            words = ALL + (APART if possible(c) else ())
             for i, id in enumerate(ids[:len(ids) - still_open]):
                 away = i >= len(ids) - still_open - back
                 c.execute("""insert into people.agreed (school_id, person_id, yes, back_at, by_name, practice) values (%s, %s, %s, case when %s then now() end, %s, true)""",
-                          (admin.school_id, id, [f for f in ALL if not (away and f == "camera")], away, admin.name))
+                          (admin.school_id, id, [f for f in words if not (away and f in ("camera", "attention"))], away, admin.name))
         done.append(key)
     return done

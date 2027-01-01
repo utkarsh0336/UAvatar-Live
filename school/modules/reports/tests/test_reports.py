@@ -778,3 +778,216 @@ def test_a_note_about_a_student_is_read_only_by_who_wrote_it(client, as_, haifa,
     assert client.put(path, headers=who, json={"text": " "}).json() == {"text": ""}
     with db.school(by_email("teacher@haifa.example")) as c:
         assert c.execute("select count(*) as n from reports.note").fetchone()["n"] == 0
+
+
+def test_how_to_explain_to_one_student_comes_from_his_answers_and_never_from_his_age(haifa, made):
+    """`reports.teach`: nothing known is the middle, whatever the class level; right answers raise it, wrong ones bring simple words; earlier questions only with the family's yes."""
+    from school.modules.reports import teach
+    with db.school(haifa) as c:
+        rows = c.execute("select x.person_id::text as id, k.id::text as class, k.grade from core.class_student x join core.class k on k.id = x.class_id where k.name = '8A' order by seat").fetchall()
+        sure, unsure = rows[2]["id"], rows[3]["id"]
+        lesson = c.execute("select l.id::text as id, l.subject_id::text as subject, l.grade from core.lesson l join core.subject j on j.id = l.subject_id where j.code = 'maths' limit 1").fetchone()
+        other = c.execute("select id::text as id from core.subject where code <> 'maths' limit 1").fetchone()
+        for person, right in ((sure, True), (unsure, False)):
+            for topic in ("equations.balance", "equations.one_step", "equations.two_step"):
+                for n in range(10):
+                    events.record(c, haifa, "answer.given", person=person, data={"question": f"{MARK}teach-{topic}-{n}", "topic": topic, "right": right, "points": 0, "of": 1, "way": "text", "subject": lesson["subject"]})
+        good, bad = offers.teach(c, sure, lesson["id"]), offers.teach(c, unsure, lesson["id"])
+        assert set(good) == {"level", "grade", "subject_id", "before", "style"} and good["level"] == 1.0 and good["style"] == {"words": "normal", "sentences": 4, "age": "12-14"}, good
+        assert bad["level"] == 0.0 and bad["style"] == {"words": "simple", "sentences": 2, "age": "12-14"} and bad["grade"] == good["grade"] == lesson["grade"], "the same class level, another way to explain"
+        assert good["subject_id"] == lesson["subject"]
+        session = str(c.execute("insert into core.session (school_id, class_id, subject_id, teacher_id, state, planned_at, started_at) values (%s, %s, %s, %s, 'running', now(), now()) returning id",
+                                (haifa.school_id, rows[0]["class"], lesson["subject"], haifa.id)).fetchone()["id"])
+        assert offers.teach(c, unsure, session)["level"] == 0.0, "also with the class that runs"
+        if other:
+            strange = str(c.execute("insert into core.lesson (school_id, subject_id, grade, language, title, body) values (%s, %s, 8, 'en', 'x', '{}') returning id", (haifa.school_id, other["id"])).fetchone()["id"])
+            assert offers.teach(c, unsure, strange)["level"] == teach.MIDDLE, "what he cannot do in one subject says nothing about another"
+        for text in ("What is a variable?", "Why do we take five away?"):
+            events.record(c, haifa, "question.asked", session=session, person=unsure, data={"way": "text", "text": text, "answered": "yes"})
+        c.execute("insert into people.agreed (school_id, person_id, yes) values (%s, %s, '{voice}')", (haifa.school_id, unsure))
+        assert offers.teach(c, unsure, session)["before"] == [], "no yes, no earlier question"
+        c.execute("update people.agreed set yes = '{voice,history}' where person_id = %s", (unsure,))
+        assert offers.teach(c, unsure, session)["before"][-2:] == ["What is a variable?", "Why do we take five away?"], "the newest last"
+        assert offers.teach(c, haifa.id, session) == {} and offers.teach(c, str(uuid.uuid4()), "no lesson") == {}, "a teacher, or nobody: what everybody gets"
+        assert [teach.age(g) for g in (None, 1, 5, 8, 10, 12)] == ["", "6-9", "9-12", "12-14", "14-16", "16-19"]
+        c.rollback()
+
+
+# --- help that follows from the numbers (6.3, 6.4) --------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def helped(haifa, undecided):
+    """Plans, explanations, sets of exercises and the evening of a test are taken away again."""
+    yield
+    with db.pool().connection() as c:
+        c.execute("delete from reports.plan; delete from reports.explanation; delete from reports.evening; delete from learning.quiz where kind <> 'quiz'; delete from reports.sent where by_itself")
+
+
+@pytest.fixture(scope="module")
+def topics(haifa):
+    """The practice topics and questions of module 5, put in once: these tests need them, whichever module's tests run first."""
+    from school.modules.learning import bank
+    with db.school(haifa) as c:
+        return bank.seed(c, haifa.school_id, str(c.execute("select id from core.subject where code = 'maths'").fetchone()["id"]), haifa.id)
+
+
+@pytest.fixture
+def older(haifa, made, topics):
+    """Three students of 8A answered a topic three weeks ago and were not sure in it: two of six right."""
+    with db.school(haifa) as c:
+        klass = c.execute("select id::text as id from core.class where name = '8A'").fetchone()["id"]
+        maths = c.execute("select id::text as id from core.subject where code = 'maths'").fetchone()["id"]
+        people = [r["id"] for r in c.execute("select person_id::text as id from core.class_student where class_id = %s order by seat limit 3", (klass,)).fetchall()]
+        at = (datetime.now(UTC) - timedelta(days=21)).isoformat()
+        for p in people:
+            for q in range(6):
+                events.record(c, haifa, "answer.given", person=p, at=at, data={"question": f"{MARK}older-{q}", "topic": "equations.words", "right": q < 2, "points": int(q < 2), "of": 1, "way": "text", "class": klass, "subject": maths})
+    yield klass, maths, people
+    with db.pool().connection() as c:
+        c.execute("delete from core.event where data->>'question' like %s", (f"{MARK}older-%",))
+
+
+def test_a_revision_of_older_topics_is_an_idea_and_the_teachers_yes_gives_it(client, as_, older, helped):
+    klass, maths, people = older
+    who = as_("teacher@haifa")
+    idea = lambda: next((i for i in client.get("/reports/ideas", headers=who).json()["ideas"] if i["kind"] == "revise" and i["class_id"] == klass), None)  # noqa: E731
+    found = idea()
+    assert found and len(found["names"]) == 3 and (found["right"], found["of"]) == (6, 18) and found["name"] == "Word problems", found
+    quizzes = lambda name: [q for q in client.get("/learning/quizzes", headers=as_(name)).json() if q["kind"] == "revision"]  # noqa: E731
+    assert quizzes("student1@haifa") == [], "nothing happens before the yes"
+    yes = {"kind": "revise", "class_id": klass, "topic": "", "decided": "do"}
+    assert client.post("/reports/ideas", headers=as_("teacher@bergen"), json=yes).status_code == 404 and client.post("/reports/ideas", headers=as_("student1@haifa"), json=yes).status_code == 403
+    done = client.post("/reports/ideas", headers=who, json=yes)
+    assert done.status_code == 200 and done.json()["given"], done.text
+    [mine] = quizzes("student1@haifa")
+    assert mine["why"] == [{"topic": "equations.words", "names": mine["why"][0]["names"], "right": 2, "of": 6, "n": mine["questions"]}] and quizzes("student8@haifa") == []
+    assert idea() is None, "decided"
+
+
+def test_a_learning_plan_is_a_draft_until_the_teacher_says_yes(client, as_, older, helped, haifa):
+    klass, maths, people = older
+    who, path = as_("teacher@haifa"), f"/reports/student/{people[0]}/plan"
+    seen = client.get(path, headers=who).json()
+    assert seen["plans"] == [] and seen["subject_id"] == maths and seen["draft"], seen
+    step = next(s for s in seen["draft"] if s["topic"] == "equations.words")
+    assert (step["kind"], step["right"], step["of"]) == ("practise", 2, 6), "the reason in numbers"
+    for other in ("student1@haifa", "parent@haifa"):
+        assert client.get(path, headers=as_(other)).json() == {"plans": [], "subjects": [], "subject_id": None, "draft": [], "look_at": None}, "nobody but the teacher reads a draft"
+    look = (date.today() + timedelta(days=10)).isoformat()
+    new = {"subject_id": maths, "look_at": look, "steps": [{"kind": "practise", "topic": "equations.words", "right": 99, "of": 99, "text": "Two a day"}, {"kind": "own", "text": "Read the question aloud"}]}
+    for other, code in (("student1@haifa", 403), ("parent@haifa", 403), ("admin@haifa", 403), ("teacher@bergen", 404)):
+        assert client.put(path, headers=as_(other), json=new).status_code == code, other
+    assert client.put(path, headers=who, json=new | {"look_at": "2020-01-01"}).status_code == 422
+    assert client.put(path, headers=who, json=new | {"steps": [{"kind": "practise", "topic": "no.such"}]}).status_code == 404
+    assert client.put(path, headers=who, json=new).status_code == 200
+    for other in ("student1@haifa", "parent@haifa", "admin@haifa"):
+        [plan] = client.get(path, headers=as_(other)).json()["plans"]
+        assert [(s["kind"], s["right"], s["of"], s["now_right"], s["now_of"], s["text"]) for s in plan["steps"]] == [("practise", 2, 6, 2, 6, "Two a day"), ("own", 0, 0, 0, 0, "Read the question aloud")]
+        assert plan["look_at"] == look and not plan["due"]
+    for other in ("student2@haifa", "teacher@bergen"):
+        assert client.get(path, headers=as_(other)).status_code in (403, 404), other
+    assert client.get("/reports/plans", headers=who).json() == []
+    with db.pool().connection() as c:
+        c.execute("update reports.plan set look_at = current_date - 1")
+    assert [p["person_id"] for p in client.get(f"/reports/plans?class_id={klass}", headers=who).json()] == [people[0]], "the day to look again has come"
+    with db.school(haifa) as c:
+        assert offers.plans_due(c, haifa) == 1 and offers.export_person(c, people[0])["learning_plans"][0]["subject"] == "Mathematics"
+        assert c.execute("select count(*) as n from core.audit where what = 'report.read' and detail->>'kind' = 'plan' and target = %s and person_id = %s", (people[0], by_email("parent@haifa.example").id)).fetchone()["n"] == 1, "who looked stands in the log, once for the same page"
+    assert client.request("DELETE", f"{path}?subject_id={maths}", headers=as_("teacher2@haifa")).status_code in (403, 404)
+    assert client.request("DELETE", f"{path}?subject_id={maths}", headers=who).json()["plans"] == []
+
+
+def test_another_explanation_is_read_by_the_teacher_first(client, as_, made, helped, monkeypatch):
+    from school.modules.knowledge import find as knowledge
+    from school.modules.reports import plan
+    klass, said = a_class(client, as_, "teacher@haifa", "8A"), []
+    real = plan.ask
+
+    def books(what, *args, **more):
+        if what != "knowledge.answer":
+            return real(what, *args, **more)
+        said.append(more.get("way", ""))
+        text = {"": "A two-step equation has two steps.", "simpler": "First take away, then divide.", "example": "2x + 1 = 7: x is 3."}[more.get("way", "")]
+        return knowledge.Reply(kind="about the lesson", sure=True, sentences=[text], sources=["Solving equations, page 4"], way=more.get("way", "")).plain()  # the form that it really has
+    monkeypatch.setattr(plan, "ask", books)
+    path = f"/reports/explanation?class_id={klass}&topic=equations.two_step"
+    seen = client.get(path, headers=as_("teacher@haifa")).json()
+    assert seen["approved"] is None and seen["proposed"]["text"] == "First take away, then divide. 2x + 1 = 7: x is 3." and said == ["", "simpler", "example"]
+    assert client.get(path, headers=as_("student1@haifa")).json() == {"approved": None, "proposed": None}, "a student reads nothing that no teacher has read"
+    new = {"class_id": klass, "topic": "equations.two_step", "text": "First take away. Then divide."}
+    assert client.post("/reports/explanation", headers=as_("student1@haifa"), json=new).status_code == 403 and client.post("/reports/explanation", headers=as_("teacher@bergen"), json=new).status_code == 404
+    client.post("/reports/explanation", headers=as_("teacher@haifa"), json=new)
+    got = client.get(path, headers=as_("student1@haifa")).json()["approved"]
+    assert got["text"] == "First take away. Then divide." and got["source"] == ["Solving equations, page 4"], "as the teacher changed it, with the page of the book"
+    assert client.get("/reports/explanation?topic=equations.two_step", headers=as_("student1@haifa")).json()["approved"] == got, "a student does not name his class"
+    assert client.get(path, headers=as_("teacher@bergen")).status_code == 404
+
+
+def test_two_times_and_two_classes_side_by_side(client, as_, made):
+    a, b = (a_class(client, as_, "teacher@haifa", n) for n in ("8A", "8B"))
+    who, today = as_("teacher@haifa"), date.today()
+    got = client.get(f"/reports/compare?class_id={a}&days=14&language=en", headers=who).json()
+    for side in ("a", "b"):
+        report = client.get(f"/reports/class/{a}?since={got[side]['since']}&until={got[side]['until']}", headers=who).json()
+        assert (got[side]["right"], got[side]["wrong"], got[side]["share"]) == tuple(report["totals"][x] for x in ("right", "wrong", "share")), "the same numbers as in the report of this time"
+        assert {(t["code"], t["subject"]) for t in report["topics"] if t["code"]} <= {(t["code"], t["subject"]) for t in got["topics"]}, "the page shows a teacher only his own subjects"
+        assert {t["code"]: t[side] for t in got["topics"] if t[side] is not None} == {t["code"]: t["share"] for t in report["topics"] if t["share"] is not None and t["code"]}
+    assert date.fromisoformat(got["a"]["since"]) - date.fromisoformat(got["b"]["until"]) == timedelta(days=1)
+    two = client.get(f"/reports/compare?class_id={a}&with_class={b}", headers=who).json()
+    assert two["b"]["class"] == "8B" and two["a"]["since"] == two["b"]["since"]
+    assert client.get(f"/reports/compare?class_id={a}&with_class={a}", headers=who).json()["code"] == "same_class"
+    assert client.get(f"/reports/compare?class_id={a}&with_class={b}", headers=as_("teacher2@haifa")).status_code == 404, "not with a class of somebody else"
+    for other, code in (("student1@haifa", 403), ("parent@haifa", 403), ("trustee@haifa", 403), ("teacher@bergen", 404)):
+        assert client.get(f"/reports/compare?class_id={a}", headers=as_(other)).status_code == code, other
+
+
+def test_the_goals_of_the_curriculum_and_an_early_sign_for_the_office(client, as_, made, haifa, topics):
+    a = a_class(client, as_, "teacher@haifa", "8A")
+    [maths] = [s for s in client.get(f"/reports/class/{a}/goals", headers=as_("teacher@haifa")).json() if s["subject"] == "Mathematics"]
+    report = {t["code"]: t for t in client.get(f"/reports/class/{a}", headers=as_("teacher@haifa")).json()["topics"]}
+    assert maths["topics"] and maths["reached"] == sum(t["state"] == "reached" for t in maths["topics"])
+    for t in maths["topics"]:
+        assert t["state"] == ("open" if t["code"] not in report else "reached" if report[t["code"]]["reached"] else "begun"), t
+    assert client.get(f"/reports/class/{a}/goals", headers=as_("student1@haifa")).status_code == 403
+    for who in ("teacher@haifa", "student1@haifa", "parent@haifa", "trustee@haifa"):
+        assert client.get("/reports/signs", headers=as_(who)).status_code == 403, who
+    before = client.get("/reports/signs", headers=as_("admin@haifa")).json()
+    assert not any(s["kind"] == "falls" for s in before), before
+    with db.school(haifa) as c:  # a fortnight in which the class answers everything wrong
+        people = [r["id"] for r in c.execute("select person_id::text as id from core.class_student where class_id = %s", (a,)).fetchall()]
+        subject = c.execute("select id::text as id from core.subject where code = 'maths'").fetchone()["id"]
+        for p in people:
+            for q in range(40):
+                events.record(c, haifa, "answer.given", person=p, data={"question": f"{MARK}falls-{q}", "topic": "equations.balance", "right": False, "points": 0, "of": 1, "way": "text", "class": a, "subject": subject})
+    after = client.get("/reports/signs", headers=as_("principal@haifa")).json()
+    [falls] = [s for s in after if s["kind"] == "falls"]
+    assert falls["class"] == "8A" and falls["before"] - falls["now"] >= 0.15 and not any("name" in s or "names" in s for s in after), "a class, never a student"
+    with db.pool().connection() as c:
+        c.execute("delete from core.event where data->>'question' like %s", (f"{MARK}falls-%",))
+
+
+def test_the_report_of_the_day_goes_up_by_itself_in_the_evening(client, as_, made, helped, haifa):
+    from school.modules.reports import evening
+    with db.school(haifa) as c:
+        day = count.held(c, [r["id"] for r in c.execute("select id::text as id from core.class").fetchall()])[-1]["day"]
+        assert evening.setting(c) == evening.Evening(at="18:00", on=True)
+    with db.pool().connection() as c:
+        c.execute("delete from reports.sent where day = %s", (day,))
+        at = lambda clock: c.execute("select (%s::date + %s::time) at time zone 'Asia/Jerusalem' as at", (day, clock)).fetchone()["at"]  # noqa: E731
+        early, late = at("17:50"), at("18:10")
+    assert evening.look(early) == 0
+    for who in ("teacher@haifa", "student1@haifa"):
+        assert client.put("/reports/evening", headers=as_(who), json={"at": "19:00", "on": True}).status_code == 403
+    assert client.put("/reports/evening", headers=as_("admin@haifa"), json={"at": "19:00", "on": True}).json() == {"at": "19:00", "on": True}
+    assert client.put("/reports/evening", headers=as_("admin@haifa"), json={"at": "03:00", "on": True}).status_code == 422
+    assert evening.look(late) == 0, "at the time that the school has chosen"
+    client.put("/reports/evening", headers=as_("admin@haifa"), json={"at": "18:00", "on": False})
+    assert evening.look(late) == 0
+    client.put("/reports/evening", headers=as_("admin@haifa"), json={"at": "18:00", "on": True})
+    client.post("/reports/day/send", headers=as_("teacher@haifa"), json={"on": day.isoformat(), "level": "teacher", "note": "Two were ill."})
+    assert evening.look(late) > 0 and evening.look(late) == 0, "once"
+    got = client.get(f"/reports/day?on={day}&level=school", headers=as_("principal@haifa")).json()["sent"]
+    assert got["waiting_for"] == [] and got["below"] and all(b.get("by_itself") for b in got["below"])
+    with db.school(haifa) as c:
+        [own] = c.execute("select note, by_itself from reports.sent where day = %s and level = 'teacher' and person_id = %s", (day, haifa.id)).fetchall()
+    assert own == {"note": "Two were ill.", "by_itself": False}, "what somebody sent by hand stays"

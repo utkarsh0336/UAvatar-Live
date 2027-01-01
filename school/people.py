@@ -64,6 +64,9 @@ WAYS: list[Callable[[Request], Person | None]] = [stand_in]
 # Who wants to know that somebody asked for what he has no right to (403, no_right): (person, method, the address as the service writes it, "/lessons/{id}").
 # Module 14 counts them, so that many of them stand out (PDF 9.5: security incidents). A mistake there never changes the answer.
 NO_RIGHT: list[Callable[[Person, str, str], None]] = []
+# Who wants to know that somebody has read something (GET, answered): (person, the address as the service writes it, the values in it). It looks quickly and gives back the work
+# that is to be done, or None; the work gets a thread of its own. Module 14 notes who looked at a student's data (PDF 9.5).
+LOOKED: list[Callable[[Person, str, dict], Callable[[], None] | None]] = []
 
 
 def signed_in(request: Request) -> Person:

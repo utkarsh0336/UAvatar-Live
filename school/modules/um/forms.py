@@ -34,7 +34,7 @@ def admin(me: Person = Depends(signed_in)) -> Person:
 
 def our_school(c: psycopg.Connection, id: UUID) -> dict:
     """The school from our own database: only its id may go into db.school_by_id."""
-    row = c.execute("select id, uid, name, country, language, time_zone from core.school where id = %s", (str(id),)).fetchone()
+    row = c.execute("select id, uid, name, country, language, time_zone from core.school where id = %s and state <> 'closed'", (str(id),)).fetchone()
     if not row:
         raise Refused(404, "There is no such school.", code="no_school")
     return row | {"id": str(row["id"])}

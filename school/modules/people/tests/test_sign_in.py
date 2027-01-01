@@ -4,9 +4,11 @@ depend on each other. Each test signs in with a client of its own, so no cookie 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import time
 import uuid
+from types import SimpleNamespace
 
 import psycopg
 import pytest
@@ -15,9 +17,10 @@ from starlette.requests import Request
 
 from school import db, rights
 from school.app import application
-from school.modules.people import api, guard
+from school.modules.people import api, guard, offers
 from school.modules.people.__main__ import platform
 from school.people import by_email, signed_in
+from school.problems import Refused
 
 GOOD = "blue tiger jumps over the fence"
 
@@ -449,3 +452,42 @@ def test_uavatars_admin_invites_the_administrator_of_a_school(client, as_, monke
     assert api.uavatar_admin(person) == person
     with pytest.raises(Refused):
         api.uavatar_admin(replace(person, factors=1))
+
+
+def test_the_office_ends_a_stolen_sign_in(client, as_):
+    made, thief = card(client, as_, "student9@haifa"), fresh()
+    assert first_time(thief, made["login"], made["code"]).json()["next"] == "done" and thief.get("/me").status_code == 200
+    stop, office = f"/people/accounts/{made['id']}/stop", as_("admin@haifa")
+    for who in ("teacher@haifa", "student1@haifa", "parent@haifa", "trustee@haifa", "platform@uavatar"):
+        assert client.post(stop, headers=as_(who)).status_code == 403, who
+    assert client.post(stop, headers=as_("admin@bergen")).status_code == 404, "the wall between the schools"
+    assert thief.get("/me").status_code == 200, "nobody who may not could end it"
+    waiting = card(client, as_, "student9@haifa")["code"]
+    assert client.post(stop, headers=office).status_code == 204
+    assert thief.get("/me").status_code == 401
+    assert fresh().post("/people/sign-in", json={"login": made["login"], "password": GOOD}).status_code == 401, "the old password opens nothing"
+    assert first_time(fresh(), made["login"], waiting).status_code == 401, "nor does a card that was made before"
+    with db.school(by_email("admin@haifa.example")) as c:
+        line = c.execute("select detail from core.audit where what = 'people.stopped' order by n desc limit 1").fetchone()
+    assert line["detail"]["number"] == 1
+    again = card(client, as_, "student9@haifa")
+    assert first_time(fresh(), again["login"], again["code"]).json()["next"] == "done"
+    assert client.post(f"/people/accounts/{by_email('admin@haifa.example').id}/stop", headers=office).json()["code"] == "own_account"
+
+
+def test_codes_of_other_doors_are_slowed_down_by_their_address(client, as_):
+    """people.slow: the code of a classroom box. A hundred wrong codes from one address, then it waits; another address does not."""
+    at = lambda address: SimpleNamespace(client=SimpleNamespace(host=address))
+    for _ in range(99):
+        offers.slow(at("203.0.113.90"), "box", wrong=True)
+    offers.slow(at("203.0.113.90"), "box")
+    offers.slow(at("203.0.113.90"), "box", wrong=True)
+    with pytest.raises(Refused) as no:
+        offers.slow(at("203.0.113.90"), "box")
+    assert (no.value.status, no.value.problem.code) == (429, "slow_down")
+    offers.slow(at("203.0.113.91"), "box")
+    with db.pool().connection() as c:
+        kept = c.execute("select distinct login from people.attempt where address = '203.0.113.90'").fetchall()
+        c.execute("delete from people.attempt where address = '203.0.113.90'")
+    assert len(kept) == 1 and "203" not in kept[0]["login"]
+    assert offers.keyed("box", "AAAA-BBBB") not in (offers.keyed("box", "AAAA-BBBC"), hashlib.sha256(b"AAAA-BBBB").hexdigest())

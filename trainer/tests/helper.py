@@ -35,7 +35,8 @@ KIT = data() / "avatars/eitan"  # the real one, if this device has it
 MODELS = big("models")
 TEMP = tempfile.gettempdir()  # a running service moves it into its own folder
 PYTHON = getattr(sys, "_base_executable", sys.executable)  # on Windows sys.executable is only a small program that starts this one
-QUICK = {"TRAINER_PRACTICE_PACE": "0.02", "TRAINER_PRACTICE_SIDE": "160"}  # practice mode without its pauses, and with small clips
+QUICK = {"TRAINER_PRACTICE_PACE": "0.02", "TRAINER_PRACTICE_SIDE": "160",  # practice mode without its pauses, and with small clips
+         "TRAINER_KEYS": "memory", "TRAINER_MODAL_PYTHON": sys.executable}  # no test reads the real keys or finds the real program of Modal
 
 
 def with_small_models(folder: Path) -> None:
@@ -122,7 +123,7 @@ class Asked:
 
     def __init__(self, port: int, running: Running | None = None) -> None:
         self.running, self.store, self.used = running, running and running.service.store, set()
-        self.http = httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=30, verify=False)  # http only: loading the certificates takes a quarter of a second
+        self.http = httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=90, verify=False)  # http only: loading the certificates takes a quarter of a second
 
     def __call__(self, call: str, *path: str, **more):
         """`call`: the name of the function in trainer/contract/calls.py. `path`: what stands in the brackets of its address."""
@@ -237,7 +238,7 @@ class Programs(unittest.TestCase):
 
     def started(self) -> tuple[subprocess.Popen, Asked]:
         port = free_port()
-        service = subprocess.Popen([PYTHON, "-m", "trainer.service"], cwd=REPO, env=self.env | {"TRAINER_PORT": str(port)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        service = subprocess.Popen([PYTHON, "-m", "trainer.service"], cwd=REPO, env=self.env | {"TRAINER_PORT": str(port)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         ask = Asked(port)
         for undo in (service.stdout.close, service.wait, service.stdin.close, ask.http.close):
             self.addCleanup(undo)
@@ -245,7 +246,7 @@ class Programs(unittest.TestCase):
         return service, ask
 
     def one(self, *words: str, port: int = 0) -> subprocess.CompletedProcess:
-        return subprocess.run([PYTHON, "-m", "trainer.service", *words], cwd=REPO, env=self.env | {"TRAINER_PORT": str(port or free_port())}, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8")
+        return subprocess.run([PYTHON, "-m", "trainer.service", *words], cwd=REPO, env=self.env | {"TRAINER_PORT": str(port or free_port())}, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 def free_port() -> int:

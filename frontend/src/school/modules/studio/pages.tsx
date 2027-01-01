@@ -3,14 +3,16 @@ import { call, Refused, upload, useCall } from "../../kit/api";
 import type { Me, Page, Role } from "../../kit/pages";
 import { go, link, newTab } from "../../kit/router";
 import { subjectName, useTexts } from "../../kit/texts";
+import { LANGUAGES as ALL } from "../../kit/texts-core";
 import { Busy, Button, Card, Check, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pill, Progress, Select, Table, TextInput, Wrong } from "../../kit/ui";
-import { AWAY, fileOf, forget, RUNNING, useAgain, useAvatar, useFile, type Detail, type Example, type From, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
+import { AWAY, clipName, forget, RUNNING, useAgain, useAvatar, useFile, type Detail, type Example, type From, type Made, type Mine, type Shelf, type State, type Upload } from "./api";
 import { Clip } from "./Clip";
+import { FilmForm } from "./Leads";
 import "./studio.css";
 
 /** The studio (module 19): UAvatar's own people and teachers make avatars from pictures and see only the own ones. Module 1 makes them; these pages talk only to the school's service. */
 const MAKERS: Role[] = ["teacher", "platform_admin"];
-const LANGUAGES = ["en", "he", "ar"] as const;
+const LANGUAGES = ALL.map((l) => l.code);
 const PLACES_ALL = ["head_front", "head_neutral", "head_speaking", "head_listening", "head_looking_up", "head_45_left", "head_45_right", "head_90_left", "head_90_right", "head_135_left", "head_135_right", "head_back",
   "body_front", "body_45_left", "body_45_right", "body_90_left", "body_90_right", "body_135_left", "body_135_right", "body_back",
   "board_explaining", "board_writing", "board_looking_back", "board_pointing", "board_listening", "board_closeup", "hand_with_stylus"];
@@ -274,7 +276,7 @@ function ExamplePage() {
           {e.clips.length > 0 && (
             <Card title={t("studio.example.passed")}>
               <ul className="sd-clips">
-                {e.clips.map((m) => <li key={m.id}><Clip avatar={e.id} item={m} label={own(t, `studio.clip.${m.id}`, m.name)} from="example" /></li>)}
+                {e.clips.map((m) => <li key={m.id}><Clip avatar={e.id} item={m} label={clipName(t, m)} from="example" /></li>)}
               </ul>
             </Card>
           )}
@@ -785,22 +787,7 @@ function Privacy({ a }: { a: Detail }) {
   );
 }
 
-/* ---------- UAvatar's admin: requests for a rented GPU ---------- */
-interface Queued {
-  id: string;
-  school: string;
-  avatar: string;
-  person: string;
-  place: string;
-  asked_at: string;
-  who: "ai" | "real";
-  consent_at: string | null;
-  rented: boolean;
-  form: boolean;
-  photos: { id: string; place: string; file: string }[];
-  /** False: the Avatar Trainer does not run, so the pictures cannot be looked at now and nothing can be answered. */
-  trainer: boolean;
-}
+/* ---------- UAvatar's admin: every avatar, for a person who withdraws the consent. The requests are answered at /um/avatar/asked (Asked.tsx) ---------- */
 interface Everyone {
   id: string;
   school: string;
@@ -809,71 +796,6 @@ interface Everyone {
   who: "ai" | "real";
   state: State;
   made_at: string;
-}
-
-function Seen({ id, path, alt }: { id: string; path: string; alt: string }) {
-  const url = useFile(id, path, "queue");
-  return <div className="sd-face sd-face--big">{url ? <img src={url} alt={alt} /> : <Icon name="user" size={48} />}</div>;
-}
-
-/** One request: what the maker declared, every picture and the signed form; a yes only after the admin's own look, a no deletes everything. */
-function Asked({ q, again }: { q: Queued; again: () => void }) {
-  const { t, date } = useTexts();
-  const [checked, setChecked] = useState(false);
-  const [say, setSay] = useState("");
-  const [no, setNo] = useState(false);
-  const [wrong, setWrong] = useState<Refused>();
-  const [going, setGoing] = useState(false);
-  const answer = (yes: boolean) => {
-    setGoing(true);
-    setWrong(undefined);
-    return call("POST", `/studio/queue/${q.id}`, { yes, checked, say }).then(() => (forget(q.id), again()), setWrong).finally(() => (setGoing(false), setNo(false)));
-  };
-  const form = () => fileOf(q.id, "form", "queue").then((url) => window.open(url, "_blank", "noopener"), () => setWrong(new Refused(404, { say: "This file does not exist.", do: "", code: "no_file" })));
-  return (
-    <Card title={q.avatar}>
-      <div className="ks-row">
-        <Pill>{t(q.who === "real" ? "studio.queue.real" : "studio.queue.ai")}</Pill>
-        <Pill>{t("studio.queue.adult")}</Pill>
-        <Pill>{t(`studio.place_gpu.${q.place}`)}</Pill>
-      </div>
-      <p className="sd-small">{t("studio.queue.asked_by", { person: q.person, school: q.school, at: date(q.asked_at) })}</p>
-      {q.who === "real" && (
-        <p className="ks-row">
-          {q.form ? <Button small icon="browser" onClick={form}>{t("studio.queue.form")}</Button> : <Pill kind="bad">{t("studio.queue.no_form")}</Pill>}
-          <span className="sd-small">{t(q.rented ? "studio.privacy.rented" : "studio.privacy.not_rented")}</span>
-        </p>
-      )}
-      {q.photos.length ? (
-        <ul className="sd-gallery" aria-label={t("studio.pictures.yours", { n: q.photos.length })}>
-          {q.photos.map((p, i) => {
-            const name = p.place ? t(`studio.place.${p.place}`) : t("studio.queue.picture", { n: i + 1 });
-            return <li key={p.id}><Seen id={q.id} path={p.file} alt={name} /><span>{name}</span></li>;
-          })}
-        </ul>
-      ) : (
-        <Notice kind="warning" title={t(q.trainer ? "studio.pictures.none" : "studio.queue.away")}>{!q.trainer && t("studio.queue.away.text")}</Notice>
-      )}
-      {q.trainer && (
-        <>
-          <Check label={<><b>{t("studio.queue.checked")}</b> {t(q.who === "real" ? "studio.queue.checked.real" : "studio.queue.checked.ai")}</>} checked={checked} onChange={(e) => setChecked(e.currentTarget.checked)} />
-          <TextInput label={t("studio.queue.say")} value={say} onChange={(e) => setSay(e.currentTarget.value)} maxLength={300} optional />
-          <Wrong error={wrong} />
-          <div className="sd-foot">
-            <Button kind="danger" disabled={going} onClick={() => setNo(true)}>{t("studio.queue.no")}</Button>
-            <Button kind="primary" disabled={!checked || going} onClick={() => answer(true)}>{t("studio.queue.yes")}</Button>
-          </div>
-        </>
-      )}
-      <Dialog open={no} title={t("studio.queue.no.title", { name: q.avatar })} busy={going} onClose={() => setNo(false)}>
-        <p>{t(q.who === "real" ? "studio.queue.no.text_real" : "studio.queue.no.text")}</p>
-        <div className="sd-foot">
-          <Button disabled={going} onClick={() => setNo(false)}>{t("kit.cancel")}</Button>
-          <Button kind="danger" onClick={() => answer(false)}>{t(going ? "studio.delete.busy" : "studio.queue.no.yes")}</Button>
-        </div>
-      </Dialog>
-    </Card>
-  );
 }
 
 function EraseOne({ a, done }: { a: Everyone; done: () => void }) {
@@ -907,17 +829,12 @@ function EraseOne({ a, done }: { a: Everyone; done: () => void }) {
 
 function Queue() {
   const { t, date } = useTexts();
-  const { data, error, again } = useCall<Queued[]>("/studio/queue");
+  const waits = useCall<{ id: string }[]>("/studio/queue");
   const all = useCall<Everyone[]>("/studio/everyone");
-  useAgain(data?.some((q) => !q.trainer), again, AWAY);
   return (
     <>
       <PageHead title={t("studio.queue.title")} text={t("studio.queue.about")} />
-      <Notice title={t("studio.queue.yes_means")} />
-      <Wrong error={error} again={again} />
-      {!data && !error && <Busy />}
-      {data && !data.length && <Empty title={t("studio.queue.none")} />}
-      {data?.map((q) => <Asked key={q.id} q={q} again={() => (again(), all.again())} />)}
+      <Notice kind={waits.data?.length ? "warning" : undefined} title={t(waits.data?.length ? "studio.queue.some" : "studio.queue.none")}><a className="uav-btn uav-btn--primary" href={link("/um/avatar/asked")}>{t("studio.run.title")}</a></Notice>
       <Card title={t("studio.everyone.title")}>
         <p className="sd-small">{t("studio.everyone.about")}</p>
         <Wrong error={all.error} again={all.again} />
@@ -932,7 +849,7 @@ function Queue() {
               { title: t("studio.queue.person"), cell: (a) => a.maker },
               { title: t("studio.everyone.state"), cell: (a) => t(`studio.state.${a.state}`) },
               { title: t("studio.everyone.made"), cell: (a) => date(a.made_at) },
-              { title: t("studio.delete"), cell: (a) => <EraseOne a={a} done={() => (all.again(), again())} /> },
+              { title: t("studio.delete"), cell: (a) => <EraseOne a={a} done={() => (all.again(), waits.again())} /> },
             ]}
           />
         )}
@@ -945,6 +862,7 @@ export const pages: Page[] = [
   { path: "/studio", title: "studio.title", roles: MAKERS, menu: { order: 190, icon: "sparkle" }, view: List },
   { path: "/studio/new", title: "studio.new.title", roles: MAKERS, view: New },
   { path: "/studio/example", title: "studio.example.title", roles: MAKERS, view: ExamplePage },
+  { path: "/studio/film-form", title: "studio.film_form.title", roles: ["platform_admin"], bare: true, view: FilmForm },
   { path: "/studio/consent-form", title: "studio.form.title", roles: MAKERS, bare: true, view: ConsentForm },
   { path: "/studio/avatar/:id", title: "studio.one.title", roles: MAKERS, view: One },
   { path: "/studio/queue", title: "studio.queue.title", roles: ["platform_admin"], menu: { order: 191, icon: "shield" }, view: Queue },

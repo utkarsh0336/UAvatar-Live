@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { call, useCall, type Refused } from "../../kit/api";
+import { Offered } from "../../kit/offers";
 import { go } from "../../kit/router";
-import { Badge, Btn, Cards, Faces, Fold, Go, Ic, Line, Lines, None, Note, OneFold, Page, Quiet, Sheet, Stage, Tile, type IcName } from "../../kit/simple";
+import { Badge, Btn, Cards, Chips, Faces, Fold, Go, Ic, Line, Lines, None, Note, OneFold, Page, Quiet, Sheet, Stage, Tile, type IcName } from "../../kit/simple";
 import { useStart } from "../../kit/start";
 import { subjectName, useTexts } from "../../kit/texts";
 import { LANGUAGES } from "../../kit/texts-core";
@@ -12,6 +13,7 @@ import { bigScreen, Finished, runs, useAsked, useDay, type Ahead, type Group, ty
 /** A lesson before it is given (GET /classroom/lessons/:id). */
 interface Plan {
   id: string;
+  languages: { language: string }[];
   title: string;
   language: string;
   subject: string;
@@ -37,7 +39,7 @@ export function Setup() {
   const { t } = useTexts(), asked = useAsked(), day = useDay();
   const now = useCall<Today>("/classroom/today"), ahead = useCall<Ahead>("/classroom/ahead?days=14"), written = useCall<Written[]>("/lessons"), school = useStart().data;
   const [klass, setKlass] = useState(asked.get("class") ?? "");
-  const [lesson, setLesson] = useState("");
+  const [lesson, setLesson] = useState(""), [avatar, setAvatar] = useState(""), [language, setLanguage] = useState("");
   const [step, setStep] = useState<Step>(klass ? "topic" : "class");
   const [made, setMade] = useState<Session>();
   const [when, setWhen] = useState("");
@@ -47,11 +49,14 @@ export function Setup() {
   // an idea of the AI names a topic: the approved lesson about it is chosen already
   const topic = asked.get("topic"), about = topic && written.data && now.data ? written.data.find((w) => w.topic === topic && now.data!.lessons.some((l) => l.id === w.id))?.id : undefined;
   useEffect(() => void (about && (setLesson(about), setStep("when"))), [about]);
+  useEffect(() => setLanguage(""), [lesson]); // another lesson begins in its own language
   const error = now.error ?? ahead.error;
   if (error) return <Wrong error={error} again={() => (now.again(), ahead.again())} />;
   if (!now.data || !ahead.data || !school) return <Busy />;
   const { classes, lessons, avatars } = now.data, { slots, faces, taught } = ahead.data, today = school.today;
-  const group = classes.find((k) => k.id === klass), about_ = lessons.find((l) => l.id === lesson), name = avatars[0]?.name ?? t("kit.ai_teacher");
+  const group = classes.find((k) => k.id === klass) as (Group & { avatar_id?: string | null }) | undefined, about_ = lessons.find((l) => l.id === lesson);
+  // who teaches: the one chosen here, else the one that the School Master chose for the grade. As long as that is not known, no name is said, never a wrong one.
+  const who = avatars.find((a) => a.id === (avatar || group?.avatar_id)) ?? (avatars.length === 1 ? avatars[0] : undefined), name = made?.avatar_name || who?.name || t("kit.ai_teacher");
   const mine = slots.filter((s) => s.class_id === klass), free = mine.filter((s) => !s.session_id || s.session_id === asked.get("instead"));
   const hour = asked.get("at"), first = free.find((s) => s.day === asked.get("day") && s.at === hour), two = [...(first ? [first] : []), ...free.filter((s) => s !== first)].slice(0, 2);
   const at = ORDER.indexOf(step), running = now.data.sessions.find((s) => s.class_id === klass && runs(s));
@@ -63,7 +68,7 @@ export function Setup() {
     try {
       const old = asked.get("instead");
       if (old && !made) await call("POST", `/classroom/sessions/${old}/do`, { what: "end" });
-      const session = await call<Session>("POST", "/classroom/sessions", { class_id: klass, lesson_id: lesson, ...later });
+      const session = await call<Session>("POST", "/classroom/sessions", { class_id: klass, lesson_id: lesson, ...(avatar && { avatar_id: avatar }), ...(language && { language }), ...later });
       setOpen("");
       if (!later) return tab?.show(session.id), go(`/te/live?id=${session.id}`);
       setMade(session);
@@ -82,12 +87,12 @@ export function Setup() {
       <Wrong error={wrong} />
       {step === "class" && (
         <>
-          <h2 className="te-ask">{t("te.setup.which")}</h2>
+          <Question>{t("te.setup.which")}</Question>
           <Cards n={Math.min(3, Math.max(2, classes.length))} gap={20} grow least={300}>
             {classes.map((k: Group) => {
               const next = slots.find((s) => s.class_id === k.id), names = faces.find((f) => f.class_id === k.id)?.names ?? [];
               return (
-                <Tile key={k.id} mid onClick={() => (setKlass(k.id), setStep("topic"))} className="te-pick">
+                <Tile key={k.id} mid onClick={() => (setKlass(k.id), setAvatar(""), setStep("topic"))} className="te-pick">
                   <b dir="auto">{k.name}</b>
                   {next && <span className="sf-quiet">{t("te.setup.next", { when: `${day(next.day, today)}, ${next.at}` })}</span>}
                   <Faces names={[...names, ...Array(Math.max(0, k.students - names.length)).fill("")]} />
@@ -107,13 +112,13 @@ export function Setup() {
       )}
       {step === "when" && (
         <>
-          <h2 className="te-ask">{t("te.setup.when")}</h2>
+          <Question>{t("te.setup.when")}</Question>
           <Cards n={4} grow least={230}>
             <Pick green icon={running ? "live" : "play"} name={t(running ? "te.setup.runs" : "te.start_now")} sub={t(running ? "te.setup.runs_sub" : "te.setup.now_sub")} onClick={() => (running ? go(`/te/live?id=${running.id}`) : void make())} />
             {two.map((s) => <Pick key={s.day + s.at} icon="calendar" name={day(s.day, today)} sub={s.at} onClick={() => void make({ day: s.day, at: s.at })} />)}
             <Pick icon="clock" name={t("te.setup.another")} sub={t("te.setup.another_sub")} onClick={() => setOpen("day")} />
           </Cards>
-          <Tile><Line icon="gear" name={t("te.setup.rest")} sub={chosen ? `${LANGUAGES.find((l) => l.code === chosen.language)?.name ?? chosen.language}, ${t("te.minutes", { n: Math.max(1, Math.round(chosen.minutes)) })}` : undefined} right={<Btn small onClick={() => setOpen("rest")}>{t("te.setup.look")}</Btn>} /></Tile>
+          <Tile><Line icon="gear" name={t("te.setup.rest")} sub={chosen ? `${LANGUAGES.find((l) => l.code === (language || chosen.language))?.name ?? chosen.language}, ${t("te.minutes", { n: Math.max(1, Math.round(chosen.minutes)) })}` : undefined} right={<Btn small onClick={() => setOpen("rest")}>{t("te.setup.look")}</Btn>} /></Tile>
         </>
       )}
       {step === "done" && made && (
@@ -134,10 +139,19 @@ export function Setup() {
       </Sheet>
       <Another open={open === "day"} today={today} first={mine[0]?.at ?? "09:00"} error={open === "day" ? wrong : undefined} onClose={() => (setOpen(""), setWrong(undefined))} plan={(d, h) => make({ day: d, at: h })} />
       <Sheet open={open === "rest"} title={t("te.setup.how", { name })} sub={about_?.name} onClose={() => setOpen("")} foot={<Btn kind="primary" onClick={() => setOpen("")}>{t("te.done")}</Btn>}>
-        {chosen && <Rest plan={chosen} from={written.data?.find((w) => w.id === chosen.id)} name={name} />}
+        {avatars.length > 1 && <div className="sf-col"><b>{t("te.setup.teaches")}</b><Chips label={t("te.setup.teaches")} value={avatar || who?.id} options={avatars.map((a) => ({ value: a.id, label: a.name }))} set={setAvatar} /></div>}
+        {chosen && <Offered name="languages.LessonLanguage" languages={chosen.languages} value={language || chosen.language} set={setLanguage} />}
+        {chosen && <Rest plan={language ? { ...chosen, language } : chosen} from={written.data?.find((w) => w.id === chosen.id)} name={name} />}
       </Sheet>
     </Page>
   );
+}
+
+/** The question of this step. The button that led here is gone: the new question has the focus, and a screen reader reads it. */
+function Question({ children }: { children: ReactNode }) {
+  const own = useRef<HTMLHeadingElement>(null);
+  useEffect(() => void (document.activeElement === document.body && own.current?.focus({ preventScroll: true })), []);
+  return <h2 className="te-ask" ref={own} tabIndex={-1}>{children}</h2>;
 }
 
 /** 1 Class, 2 Topic, 3 When. What is answered shows its answer, and a press asks it again. */
@@ -167,7 +181,7 @@ function Topics({ lessons, grade, last, today, waiting, choose, open }: { lesson
   const sorted = [...lessons].sort((a, b) => rank(a) - rank(b)), shown = all ? sorted : sorted.slice(0, SHOWN);
   return (
     <>
-      <h2 className="te-ask">{t("te.setup.what")}</h2>
+      <Question>{t("te.setup.what")}</Question>
       <Cards n={Math.min(3, Math.max(2, shown.length))} grow least={190}>
         {shown.map((l) => {
           const was = last(l.id);

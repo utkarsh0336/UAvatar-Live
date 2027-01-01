@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { call, useCall } from "../../kit/api";
 import { Btn, Fold, Line, Lines, Need, Note, Page, Quiet, Say, Sheet, type IcName, type Kind } from "../../kit/simple";
 import { useTexts } from "../../kit/texts";
@@ -7,13 +7,17 @@ import { Doors } from "../safety/offers";
 import { useDo } from "./bits";
 
 interface Thing { what: string; group: string; state: "works" | "slow" | "down" | "off" | "not_set_up" | "not_checked"; practice: boolean; numbers: Record<string, unknown> }
-interface State { checked_at: string; things: Thing[]; availability: { what: string; checks: number; good: number; days: number; share: number }[]; alarms: { open: number } }
+interface State { checked_at: string; things: Thing[]; availability: { what: string; checks: number; good: number; days: number; share: number }[]; alarms: { open: number }; answers: { n: number; middle: number; slow: number; most: number } }
 interface School { id: string; name: string; rooms: number; rooms_here: number }
+interface Copies {
+  keeper: boolean; last: { at: string; seconds: number; bytes: number } | null; proof: { at: string; until_back: number } | null; days: number; night: string;
+  place: "other_disk" | "same_disk" | "away" | "unknown"; running: { what: "copy" | "proof" } | null; failed: string; state: "good" | "look" | "bad";
+}
 const KIND: Record<Thing["state"], Kind> = { works: "good", slow: "warn", down: "bad", off: "off", not_set_up: "off", not_checked: "off" };
 
 /** Canvas "UmHealth": is everything all right? Only what this computer has really measured; what nobody measures yet is called so. */
 export function Health() {
-  const { t, language, date } = useTexts(), state = useCall<State>("/machines/state"), schools = useCall<School[]>("/um/schools"), list = useCall<{ total: number; counts: { works: number } }>("/acceptance/lines"), [open, setOpen] = useState(""), { busy, no, run } = useDo();
+  const { t, language, date } = useTexts(), state = useCall<State>("/machines/state"), schools = useCall<School[]>("/um/schools"), list = useCall<{ total: number; counts: { works: number } }>("/acceptance/lines"), copies = useCall<Copies>("/safety/copies"), [open, setOpen] = useState(""), { busy, no, run } = useDo();
   const error = [state, schools].find((x) => x.error && !x.data);
   if (error) return <Wrong error={error.error} again={error.again} />;
   if (!state.data || !schools.data) return <Busy />;
@@ -34,14 +38,19 @@ export function Health() {
         { key: "fast", icon: "speed", name: t("um.health.answers"), sub: ms === null ? t("um.health.not_measured") : t("um.health.pages_after", { n: ms }), foot: ms === null ? say("off", "unknown") : say(ms < 1000 ? "good" : "warn", ms < 1000 ? "fast" : "slow"), open: () => setOpen("fast") },
         { key: "up", icon: "pulse", name: t("um.health.up"), sub: share === null ? t("um.health.not_measured") : t("um.health.up_share", { share: percent.format(share) }), foot: share === null ? say("off", "unknown") : say(share >= 0.99 ? "good" : "warn", share >= 0.99 ? "good" : "look"), open: () => setOpen("up") },
         { key: "pcs", icon: "server", kind: off || broken.length ? "warn" : "acc", name: t("um.health.pcs"), sub: off ? t("um.health.rooms_off", { n: off }) : t("um.health.all_on"), foot: say(off || broken.length ? "warn" : "good", off || broken.length ? "look" : "good"), open: () => setOpen("pcs") },
-        { key: "copy", icon: "shield", kind: "warn", name: t("um.health.copy"), sub: t("um.health.no_copy"), foot: say("warn", "missing"), open: () => setOpen("copy") },
+        { key: "copy", icon: "shield", kind: copies.data?.state === "good" ? "acc" : "warn", name: t("um.health.copy"),
+          sub: !copies.data ? "…" : copies.data.last ? t("um.copies.at", { at: date(copies.data.last.at, WHEN) }) : t("um.copies.none"),
+          foot: !copies.data ? say("off", "unknown") : copies.data.running ? <Say kind="wait">{t("um.copies.working")}</Say> : copies.data.state === "good" ? <Say>{t("um.copies.safe")}</Say>
+            : !copies.data.last ? say("warn", "missing") : <Say kind={copies.data.state === "bad" ? "bad" : "warn"}>{t(copies.data.state === "look" && copies.data.place === "same_disk" ? "um.copies.same" : "um.copies.late")}</Say>,
+          open: () => setOpen("copy") },
       ]} />
       {list.data && <Need icon="target" kind="acc" text={t("um.health.list", { n: list.data.counts.works, of: list.data.total })} act={t("um.health.look")} href="/acceptance" />}
       {open === "fast" && (
         <Sheet title={t("um.health.answers")} sub={t("um.health.answers_sub")} onClose={() => setOpen("")} foot={close}>
           <Lines label={t("um.health.answers")}>
             {ours.filter((x) => typeof x.numbers.ms === "number").map((x) => <Line key={x.what} icon="ok" name={t(`machines.what.${x.what}`)} right={<b className="sf-big">{t("um.health.ms", { n: x.numbers.ms as number })}</b>} />)}
-            <Line icon="face" name={t("um.health.ai_answer")} sub={t("um.health.ai_answer_why")} right={<Say kind="off">{t("um.health.not_measured")}</Say>} />
+            <Line icon="face" name={t("um.health.ai_answer")} sub={s.answers.n ? t("um.health.ai_answer_of", { n: s.answers.n, slow: (s.answers.slow / 1000).toFixed(1) }) : t("um.health.ai_answer_why")}
+              right={s.answers.n ? <b className="sf-big">{t("um.health.seconds", { n: (s.answers.middle / 1000).toFixed(1) })}</b> : <Say kind="off">{t("um.health.not_measured")}</Say>} />
             {s.things.filter((x) => x.group === "module1").map((x) => <Line key={x.what} icon="chip" name={t(`machines.what.${x.what}`)} right={<Say kind={KIND[x.state]}>{t(`um.health.state.${x.state}`)}</Say>} />)}
           </Lines>
         </Sheet>
@@ -53,13 +62,39 @@ export function Health() {
         </Sheet>
       )}
       {open === "pcs" && <Computers schools={schools.data} things={s.things} at={date(s.checked_at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} close={close} onClose={() => setOpen("")} />}
-      {open === "copy" && (
-        <Sheet title={t("um.health.copy")} onClose={() => setOpen("")} foot={close}>
-          <Note kind="warn" title={t("um.health.no_copy_title")}>{t("um.health.no_copy_why")}</Note>
-          <Quiet>{t("um.health.no_copy_what")}</Quiet>
-        </Sheet>
-      )}
+      {open === "copy" && <Backup copies={copies} close={close} onClose={() => setOpen("")} />}
     </Page>
+  );
+}
+
+const WHEN = { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
+/** The sealed copies for an emergency: the last one, whether it came back when it was tried, and where it lies. The work is done by the keeper beside the service, so the page asks again until it is done. */
+function Backup({ copies, close, onClose }: { copies: ReturnType<typeof useCall<Copies>>; close: ReactNode; onClose: () => void }) {
+  const { t, date, language } = useTexts(), { busy, no, run } = useDo(), c = copies.data, going = c?.running, again = copies.again;
+  useEffect(() => {
+    if (!going) return;
+    const clock = setInterval(again, 2000);
+    return () => clearInterval(clock);
+  }, [going, again]);
+  const size = (bytes: number) => new Intl.NumberFormat(language, { style: "unit", unit: bytes < 1e9 ? "megabyte" : "gigabyte", maximumFractionDigits: 1 }).format(bytes / (bytes < 1e9 ? 1e6 : 1e9));
+  const time = (s: number) => (s < 90 ? t("um.copies.seconds", { n: Math.max(1, Math.round(s)) }) : t("um.copies.minutes", { n: Math.round(s / 60) }));
+  const ask = (what: "copy" | "proof") => run(() => call("POST", "/safety/copies", { what }), t("um.copies.asked")).then(again);
+  return (
+    <Sheet title={t("um.health.copy")} sub={t("um.copies.sub")} onClose={onClose}
+      foot={<>{close}{c?.last && <Btn busy={busy || going?.what === "proof"} onClick={() => ask("proof")}>{t("um.copies.try")}</Btn>}<Btn icon="shield" busy={busy || going?.what === "copy"} onClick={() => ask("copy")}>{t("um.copies.now")}</Btn></>}>
+      <Wrong error={no ?? copies.error} />
+      {!c ? <Busy /> : (
+        <>
+          {c.failed ? <Note kind="bad" title={t(c.last ? "um.copies.failed" : "um.copies.failed_none")}><span dir="auto">{c.failed}</span></Note> : !c.keeper && <Note kind="warn" title={t("um.copies.no_keeper")} />}
+          <Lines label={t("um.health.copy")}>
+            <Line icon={c.last ? "ok" : "alert"} name={t("um.copies.last")} sub={c.last ? t("um.copies.what", { size: size(c.last.bytes), time: time(c.last.seconds) }) : undefined} right={going?.what === "copy" ? <Say kind="wait">{t("um.copies.working")}</Say> : <b>{c.last ? date(c.last.at, WHEN) : t("um.copies.none")}</b>} />
+            <Line icon={c.proof ? "ok" : "alert"} name={t("um.copies.proof")} sub={c.proof ? t("um.copies.proof_yes", { time: time(c.proof.until_back), at: date(c.proof.at, WHEN) }) : t("um.copies.proof_no")} right={going?.what === "proof" ? <Say kind="wait">{t("um.copies.working")}</Say> : undefined} />
+            <Line icon={c.place === "other_disk" ? "ok" : "alert"} name={t("um.copies.place")} sub={t(`um.copies.place.${c.place}`)} />
+            <Line icon="calendar" name={t("um.copies.night")} sub={c.night ? t("um.copies.night_at", { at: c.night, n: c.days }) : t("um.copies.night_no")} />
+          </Lines>
+        </>
+      )}
+    </Sheet>
   );
 }
 

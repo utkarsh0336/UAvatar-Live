@@ -15,14 +15,16 @@ from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
 from school import db, events, rights
+from school.languages import Language
 from school.people import Person, need
 from school.problems import Refused
 
-from . import build, count, excel, ideas
+from . import build, compare, count, evening, excel, ideas, plan
 
-router = APIRouter()
+router = APIRouter(lifespan=evening.start)
+for part in (plan, compare, evening):
+    router.include_router(part.router)
 READERS = ("student", "guardian", "teacher", "school_admin")
-Language = Literal["en", "he", "ar"]  # the names of subjects and topics in the language of the page
 Kind = Literal["student", "class", "subject", "school", "trustee", "day"]
 Level = Literal["teacher", "class", "school", "trustee"]
 
@@ -115,14 +117,14 @@ def send(sent: Sent, language: Language = "en", me: Person = need("teacher", "sc
         if not build.day(c, me, sent.on, sent.level)["totals"]["lessons"]:
             raise Refused(422, "There was no lesson on this day.", "Choose a day with lessons.", code="no_lessons")
         c.execute("""insert into reports.sent (school_id, day, level, person_id, note) values (%s, %s, %s, %s, %s)
-                     on conflict (school_id, day, level, person_id) do update set note = excluded.note, at = now()""",
+                     on conflict (school_id, day, level, person_id) do update set note = excluded.note, at = now(), by_itself = false""",
                   (me.school_id, sent.on, sent.level, me.id, sent.note.strip() if sent.level != "school" else ""))
         events.audit(c, me, "report.sent", f"{sent.level} {sent.on.isoformat()}")
         return build.day(c, me, sent.on, sent.level)
 
 
 class Decided(BaseModel):
-    kind: Literal["explain", "practise", "catch_up", "go_on"]
+    kind: Literal["explain", "practise", "catch_up", "go_on", "revise"]
     class_id: UUID
     topic: str = Field("", max_length=100)
     decided: Literal["do", "away"]
@@ -134,19 +136,25 @@ class Decided(BaseModel):
 def the_ideas(language: Language = "en", me: Person = need("teacher")) -> dict:
     """What the answers of his classes say about the next lesson (ideas.py): counted, each with its numbers. The teacher decides."""
     with db.school(me) as c, count.speaking(language):
-        return ideas.ideas(c, me)
+        found = ideas.ideas(c, me)
+        if any(i["names"] for i in found["ideas"]):
+            build.looked(c, me, "ideas", "ideas")
+        return found
 
 
 @router.post("/ideas")
 def decide(what: Decided, language: Language = "en", me: Person = need("teacher")) -> dict:
-    """He does it, or puts it away. Decided again: the new word replaces the old one."""
+    """He does it, or puts it away. Decided again: the new word replaces the old one. His yes to a revision gives it, in the same step: {"given": the quiz}."""
     with db.school(me) as c, count.speaking(language):
         rights.sees_class(c, me, what.class_id)
+        given = ideas.give_revision(c, me, str(what.class_id)) if what.kind == "revise" and what.decided == "do" else None
+        if what.kind == "revise" and what.decided == "do" and not given:
+            raise Refused(409, "There is nothing to give to these students now.", "No approved questions, or the day is full.", code="nothing_for_them")
         c.execute("""insert into reports.idea (school_id, person_id, kind, class_id, topic, decided, reason, note) values (%s, %s, %s, %s, %s, %s, %s, %s)
                      on conflict (school_id, person_id, kind, class_id, topic) do update
                      set decided = excluded.decided, reason = excluded.reason, note = excluded.note, at = clock_timestamp()""",
                   (me.school_id, me.id, what.kind, what.class_id, what.topic, what.decided, what.reason, what.note.strip()))
-        return ideas.ideas(c, me)
+        return ideas.ideas(c, me) | ({"given": given} if given else {})
 
 
 @router.delete("/ideas")
@@ -186,7 +194,7 @@ def write_note(id: UUID, new: Note, me: Person = need("teacher")) -> Note:
 
 @router.get("/excel/{kind}")
 def to_excel(kind: Kind, id: UUID | None = None, on: date | None = None, level: Level = "teacher", since: date | None = None, until: date | None = None,
-             language: Literal["en", "he", "ar"] = "en", me: Person = need(*READERS)) -> Response:
+             language: Language = "en", me: Person = need(*READERS)) -> Response:
     """The same report as on the page, as a file for Excel in the language of the page. Each file goes into the audit log."""
     _period(since, until)
     if kind in ("student", "class", "subject") and id is None:

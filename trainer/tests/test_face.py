@@ -20,7 +20,7 @@ from PIL import Image, ImageChops
 
 from .. import store
 from ..checks import lips
-from ..contract import Lesson, examples
+from ..contract import Job, Lesson, examples
 from ..contract.models import Clip, Head, Result, Sound
 from ..lists import load
 from ..live import face, faces, head, session, speech
@@ -29,7 +29,7 @@ from ..settings import REPO
 from ..steps import face as step
 from ..steps import voice as own
 from ..video import write_clip
-from .helper import KIT, MODELS, Folder
+from .helper import KIT, MODELS, Folder, with_small_models
 
 LESSON = load("sample_lesson")
 CHEERFUL = {e["id"] for e in load("expressions")["expressions"] if not e["serious_lesson"]}
@@ -474,6 +474,75 @@ class Film(Folder):
         for rate in (16000, 48000):  # the face hears 16 kHz, the film has the full sound. Two voices may speak with different rates
             with wave.open(io.BytesIO(step.joined([wav(48000, 1.0), wav(24000, 0.5)], rate))) as w:
                 self.assertEqual((w.getframerate(), round(w.getnframes() / rate, 2)), (rate, 2.1))
+
+
+class TheJob(Folder):
+    """face.film, the last job before "ready" at a real place: the program of the face is drawn here, everything around it is real."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        with_small_models(self.data)
+        self.given, self.out, self.asked = self.data / "in", self.data / "out", []
+        self.given.mkdir()
+        self.out.mkdir()
+        (self.given / "voice.wav").write_bytes(b"the voice that I chose")
+        for name in ("first.png", "front.png"):
+            Image.open(KIT / "photos/head_front.png").save(self.given / name) if FACE_HERE else GREY.save(self.given / name)
+        self.job = Job(id="a.face.lips.1", avatar="a", place="modal", kind="face.film", step="face", item="lips", name="Lips and voice", attempt=1, memory_gb=24, minutes=2,
+                       inputs={"voice": "voice.wav", "addon": "addon.safetensors", "first": "first.png", "front": "front.png"}, settings={"say": ["Hello, class.", "What is five?"], "names": ["Noa"]})
+
+    def ask(self, question: dict) -> dict:
+        self.asked.append(question)
+        luck = np.random.default_rng(len(self.asked))
+        begins = np.cumsum(luck.uniform(0.25, 0.5, 9))
+        with io.BytesIO() as out:
+            with wave.open(out, "wb") as w:
+                w.setparams((1, 2, 16000, 0, "NONE", ""))
+                w.writeframes(voice(5, *((b, b + luck.uniform(0.08, 0.2)) for b in begins)))
+            return {"wav": base64.b64encode(out.getvalue()).decode(), "seconds": 5.0, "words": [], "understood": 1.0, "missing": [], "heard": ""}
+
+    def made(self, film) -> tuple[dict, dict]:
+        with mock.patch.object(own, "ask", self.ask), mock.patch.object(step, "film", film), mock.patch.object(step.HAND, "put_down") as down:
+            files, checks = step.make(self.job, self.given, self.out)
+        self.assertEqual(down.call_count, 1, "the voice leaves the card before the face comes")
+        for name in files.values():
+            self.assertTrue((self.out / name).stat().st_size > 0, name)
+        return files, {c.name: c for c in checks}
+
+    @needs_a_face
+    def test_the_film_is_checked_for_words_face_and_lips(self):
+        def film(late: float):
+            def drawn(sounds, picture, out):
+                f = face.PracticeFace(320)
+                f.start({"neutral": Image.open(picture)})
+                with wave.open(io.BytesIO(step.joined(sounds, 16000))) as w:
+                    sound = w.readframes(w.getnframes())
+                write_clip(out.with_name("raw.mp4"), [np.asarray(Image.open(io.BytesIO(p.jpeg))) for p in f.speak(sound)], (320, 320), 25)
+                (out.parent / "voice.raw").write_bytes(sound)
+                subprocess.run([lips.imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-itsoffset", str(late), "-i", out.with_name("raw.mp4"), "-f", "s16le", "-ar", "16000", "-ac", "1",
+                                "-i", out.parent / "voice.raw", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", out], check=True)
+                return {}
+            return drawn
+        files, checks = self.made(film(0))
+        self.assertEqual(files, {"clip": "lips.mp4", "preview": "lips.webp"})
+        self.assertEqual({name: c.ok for name, c in checks.items()}, {"understood words": True, "same face": True, "with the voice": True}, checks)
+        self.assertEqual(({q["like"] for q in self.asked}, len(self.asked)), ({str(self.given / "voice.wav")}, 2))
+        self.assertIs(self.made(film(0.3))[1]["with the voice"].ok, False, "lips that come 0.3 seconds late are not good")
+        with mock.patch.object(step, "SURE", 2):
+            loose = self.made(film(0))[1]["with the voice"]
+        self.assertEqual((loose.ok, loose.value), (None, None), "what cannot be measured is never called good")
+
+    @needs_a_face
+    def test_a_film_without_a_face_is_no_result(self):
+        def grey(sounds, picture, out):
+            write_clip(out, [np.full((320, 320, 3), 150, np.uint8)] * 40, (320, 320), 25)
+        with self.assertRaisesRegex(Exception, "No face is seen"):
+            self.made(grey)
+
+    def test_without_the_program_the_job_says_it_in_a_sentence(self):
+        with mock.patch.object(own, "ask", self.ask), mock.patch.object(step.HAND, "put_down"), mock.patch.object(store, "there", return_value=False):
+            with self.assertRaisesRegex(step.Ended, "The live face is not on this PC yet"):
+                step.make(self.job, self.given, self.out)
 
 
 class TheModel(unittest.TestCase):

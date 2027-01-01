@@ -10,7 +10,7 @@
       "what": {"en": "Requests for a training", "he": "בקשות לאימון", "ar": "طلبات التدريب"},
       "group": "teacher_media", "where": "this_pc", "keep": "with_avatar",
       "self": {"en": "Everything about the avatar goes at once when its maker deletes it or takes his consent back.", "he": "הכול נמחק מיד כשהיוצר מוחק את האווטר או לוקח את הסכמתו בחזרה.", "ar": "يُحذف كل شيء فورًا عندما يحذف الصانع الأفاتار أو يسحب موافقته."},
-      "columns": {"id": "key", "school_id": "key", "studio_id": "key", "asked_by": "key", "place": "setting", "state": "setting", "asked_at": "time", "answered_at": "time", "changed_at": "time", "answer": "content"}
+      "columns": {"id": "key", "school_id": "key", "studio_id": "key", "asked_by": "key", "place": "setting", "state": "setting", "asked_at": "time", "answered_at": "time", "changed_at": "time", "answer": "content", "limit_inr": "setting", "began_at": "time", "ended_at": "time"}
     },
     "studio.ours": {
       "what": {"en": "Avatars made by UAvatar's own people", "he": "אווטרים שיצרו אנשי UAvatar", "ar": "أفاتارات صنعها فريق UAvatar"},
@@ -26,7 +26,7 @@
       "where": "this_pc",
       "keep": "with_avatar",
       "self": {"en": "Everything about the avatar goes at once when its maker deletes it or takes his consent back.", "he": "הכול נמחק מיד כשהיוצר מוחק את האווטר או לוקח את הסכמתו בחזרה.", "ar": "يُحذف كل شيء فورًا عندما يحذف الصانع الأفاتار أو يسحب موافقته."},
-      "columns": {"id": "key", "studio_id": "key", "asked_by": "key", "place": "setting", "state": "setting", "asked_at": "time", "answered_at": "time", "changed_at": "time", "answer": "content"}
+      "columns": {"id": "key", "studio_id": "key", "asked_by": "key", "place": "setting", "state": "setting", "asked_at": "time", "answered_at": "time", "changed_at": "time", "answer": "content", "limit_inr": "setting", "began_at": "time", "ended_at": "time"}
     }
   },
   "files": {

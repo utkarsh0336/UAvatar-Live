@@ -81,7 +81,7 @@
   "problem.wrong_password": "Your password now is not right.",
   "problem.no_password": "You have no password of your own yet. The school office gives you a card.",
   "problem.no_person": "This person does not exist.",
-  "problem.password_short": "This password is too short. Take at least 12 signs, for example four words.",
+  "problem.password_short": "This password is too short. Take at least 12 signs, or more if your school asks for more, for example four or five words.",
   "problem.password_long": "This password is too long. Take at most 200 signs.",
   "problem.password_common": "Many people use this password. Choose one that only you know.",
   "problem.password_simple": "This password is too easy to guess. Take words instead of rows of keys or letters.",
@@ -139,5 +139,13 @@
   "people.class": "Class {name}",
   "people.voice": "My voice and my face",
   "people.voice_never": "never kept",
-  "people.voice_more": "Your voice becomes text, then it is gone. No picture of you is kept."
+  "people.voice_more": "Your voice becomes text, then it is gone. No picture of you is kept.",
+  "people.notice": "Read your page",
+  "people.stop": "Stop",
+  "people.stop_title": "Stop the sign-in of {name}?",
+  "people.stop_text": "For a stolen phone or a password that somebody saw. It ends everywhere at once, and the old password no longer works. Then give a new card.",
+  "people.stop_yes": "Stop it now",
+  "problem.own_account": "This is your own account. Use “Sign out everywhere” there, or ask another administrator.",
+  "problem.no_letter": "Nobody has written down an answer of these parents yet. First write down the letter of the school.",
+  "problem.attention_not_here": "Your school is in the EU or the EEA. The rules there for AI that watches students are strict, so nobody is asked for this."
 }

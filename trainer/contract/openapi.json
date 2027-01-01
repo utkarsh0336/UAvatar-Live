@@ -156,7 +156,7 @@
    },
    "patch": {
     "summary": "Change",
-    "description": "A new name. Until the training also the rest. What is left out stays as it is.",
+    "description": "A new name, and another one of his voices. Until the training also the rest. What is left out stays as it is.",
     "operationId": "change",
     "parameters": [
      {
@@ -960,6 +960,151 @@
     }
    }
   },
+  "/leads": {
+   "get": {
+    "summary": "Leads",
+    "description": "The large movements, and which of them have the film of a real adult to follow.",
+    "operationId": "leads",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Leads"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "summary": "Add Lead",
+    "description": "A film of this one movement, 1 to 8 seconds, and the form signed by the person in it. It takes the place of the one before, and leads only after it was switched on.",
+    "operationId": "add_lead",
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_add_lead"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Lead"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/leads/{movement}": {
+   "patch": {
+    "summary": "Use Lead",
+    "description": "Whether the next clips of this movement follow the film.",
+    "operationId": "use_lead",
+    "parameters": [
+     {
+      "name": "movement",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UseLead"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Lead"
+        }
+       }
+      }
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "summary": "Delete Lead",
+    "description": "The points and the form go, for example because the person takes the consent back.",
+    "operationId": "delete_lead",
+    "parameters": [
+     {
+      "name": "movement",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "4XX": {
+      "description": "One plain sentence, and what helps.",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/places": {
    "get": {
     "summary": "Places",
@@ -1224,6 +1369,24 @@
       "description": "My own words about the voice.",
       "default": ""
      },
+     "clothes": {
+      "type": "string",
+      "description": "What he wears: a piece and a colour of trainer/data/picture_texts.json, for example \"shirt navy\". Empty: what he wears on my photos.",
+      "default": ""
+     },
+     "short": {
+      "type": "boolean",
+      "description": "Only what a class with the one fixed camera cannot do without (18 of the 80 movements, and the calm face). He is ready with these; the others can follow with a later run.",
+      "default": false
+     },
+     "without": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "description": "Movements and faces that did not succeed, and that I left out: he is ready without them, and the lesson does something else there.",
+      "default": []
+     },
      "voice": {
       "type": "string",
       "description": "The voice that I chose.",
@@ -1364,6 +1527,9 @@
      "created",
      "version",
      "voice_words",
+     "clothes",
+     "short",
+     "without",
      "voice",
      "consent",
      "yes",
@@ -1401,6 +1567,35 @@
      "type"
     ],
     "type": "object"
+   },
+   "Body_add_lead": {
+    "properties": {
+     "movement": {
+      "type": "string",
+      "maxLength": 30
+     },
+     "film": {
+      "type": "string",
+      "format": "binary",
+      "contentMediaType": "application/octet-stream"
+     },
+     "consent": {
+      "type": "string",
+      "format": "binary",
+      "contentMediaType": "application/octet-stream"
+     },
+     "adult": {
+      "type": "boolean",
+      "description": "The person in the film is an adult."
+     }
+    },
+    "type": "object",
+    "required": [
+     "movement",
+     "film",
+     "consent",
+     "adult"
+    ]
    },
    "Body_change": {
     "properties": {
@@ -1456,6 +1651,41 @@
       ],
       "description": "Words about the voice."
      },
+     "clothes": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 30
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "A piece and a colour of trainer/data/picture_texts.json, for example `shirt navy`; `own`: what he wears on my photos."
+     },
+     "voice": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 40
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Another one of his four voices. What was made with the one before waits to be made again."
+     },
+     "short": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Only the movements that a class cannot do without. It can be changed before every run."
+     },
      "rented": {
       "anyOf": [
        {
@@ -1510,6 +1740,12 @@
       "type": "string",
       "maxLength": 80,
       "description": "Words about the voice.",
+      "default": ""
+     },
+     "clothes": {
+      "type": "string",
+      "maxLength": 30,
+      "description": "A piece and a colour of trainer/data/picture_texts.json, for example `shirt navy`; `own`: what he wears on my photos.",
       "default": ""
      },
      "rented": {
@@ -2324,6 +2560,11 @@
         "type": "null"
        }
       ]
+     },
+     "leave_out": {
+      "type": "boolean",
+      "description": "After a training that broke off because some movements or faces did not succeed: without them.",
+      "default": false
      }
     },
     "additionalProperties": false,
@@ -2558,6 +2799,75 @@
     "type": "object"
    },
    "JsonValue": {},
+   "Lead": {
+    "properties": {
+     "movement": {
+      "type": "string",
+      "description": "As in trainer/service/leads.py, for example \"to_board\"."
+     },
+     "name": {
+      "type": "string"
+     },
+     "clips": {
+      "type": "integer",
+      "description": "So many of his movements follow it."
+     },
+     "there": {
+      "type": "boolean"
+     },
+     "on": {
+      "type": "boolean",
+      "description": "It leads at a real place. Never tried with the real model yet, so nothing switches it on by itself."
+     },
+     "at": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Time"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "seconds": {
+      "type": "number",
+      "default": 0.0
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "movement",
+     "name",
+     "clips",
+     "there",
+     "on",
+     "at",
+     "seconds"
+    ],
+    "description": "One large movement, and the film of a real adult that leads it. The film is not kept: only the points of the joints, and the signed form."
+   },
+   "Leads": {
+    "properties": {
+     "leads": {
+      "items": {
+       "$ref": "#/components/schemas/Lead"
+      },
+      "type": "array"
+     },
+     "missing": {
+      "type": "string",
+      "description": "Why no film can lead yet: the video model for it is not at the rented place. \"\": nothing is missing.",
+      "default": ""
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "leads",
+     "missing"
+    ]
+   },
    "Lesson": {
     "additionalProperties": false,
     "description": "A lesson: a list of small steps. The timeline gives every sentence, stroke and pose its time.",
@@ -3386,6 +3696,17 @@
       "type": "array",
       "description": "For 1, 2, 3 ... GPUs.",
       "default": []
+     },
+     "training_short": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Estimate"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The same for one GPU, with `short`. null: nothing of it is open."
      }
     },
     "additionalProperties": false,
@@ -3403,7 +3724,8 @@
      "needs_limit",
      "running",
      "checking",
-     "training"
+     "training",
+     "training_short"
     ],
     "description": "Where jobs can run."
    },
@@ -4114,6 +4436,18 @@
      "problem"
     ],
     "description": "What became of one file that I sent."
+   },
+   "UseLead": {
+    "properties": {
+     "on": {
+      "type": "boolean"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "on"
+    ]
    },
    "Verdict": {
     "properties": {

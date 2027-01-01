@@ -1,0 +1,9 @@
+{
+  "tables": {
+    "languages.lesson": {
+      "what": {"en": "The words of a lesson in another language, and who has read them", "he": "המילים של שיעור בשפה אחרת, ומי קרא אותן", "ar": "كلمات الدرس بلغة أخرى، ومن قرأها"},
+      "group": "material", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "lesson_id": "key", "language": "setting", "title": "content", "body": "content", "of_words": "key", "written_by": "setting", "read_by": "key", "read_name": "name", "read_at": "time", "remark": "content", "made_at": "time", "changed_at": "time"}
+    }
+  }
+}

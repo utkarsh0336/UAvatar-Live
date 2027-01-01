@@ -238,3 +238,6 @@ html[data-compact] .sf-head__do > .te-globe { flex: none; }
 
 /* a name or a sentence in English stays on the side where the page begins */
 [class*="te-"] [dir="auto"], [class*="te-"][dir="auto"] { text-align: -webkit-match-parent; text-align: match-parent; }
+/* the state of the line has a row of its own here: over the picture it would cover the words "AI teacher" */
+.te-line:not(:has([data-mode])) { display: none; }
+.te-line .box-class { position: static; max-inline-size: none; inline-size: auto; border-radius: 16px; }

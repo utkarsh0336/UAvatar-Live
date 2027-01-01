@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .settings import REPO, data
 
-NAMES = ("checks", "choice_rules", "costs", "expressions", "models", "movements", "picture_texts", "poses", "sample_lesson", "spoken", "voice")
+NAMES = ("aloud_examples", "checks", "choice_rules", "costs", "expressions", "languages", "models", "movements", "picture_texts", "poses", "sample_lesson", "spoken", "test_sentences", "voice")
 
 
 class WrongList(ValueError):
@@ -51,6 +51,10 @@ def _mistakes(lists: dict[str, dict], practice: Path) -> Iterator[str]:
     if set(ids["picture_texts"]) != set(names.PICTURES):
         yield f"picture_texts.json and trainer/names.py do not name the same pictures: {', '.join(set(ids['picture_texts']) ^ set(names.PICTURES))}."
 
+    for piece, text in lists["picture_texts"]["clothes"].items():
+        if "{colour}" not in text or " " in piece:
+            yield f"picture_texts.json: the clothes “{piece}” need one word as their name and a place for the colour."
+
     # Movements: the right number in every group, and a way between all poses of the board view.
     moves, groups = entries["movements"], lists["movements"]["groups"]
     for m in moves:
@@ -75,6 +79,8 @@ def _mistakes(lists: dict[str, dict], practice: Path) -> Iterator[str]:
             yield f"movements.json: no movements lead from the pose “{start}” to “{missing[0]}”."
     if strange := set(lists["movements"]["first_test"]) - set(ids["movements"]):
         yield f"movements.json: the first test names “{strange.pop()}”, which does not exist."
+    if strange := set(lists["movements"]["short"]) - set(ids["movements"]):
+        yield f"movements.json: the short set names “{strange.pop()}”, which does not exist."
 
     # Rules: every movement and every expression that they name exists.
     known = ids["movements"] + ids["expressions"]

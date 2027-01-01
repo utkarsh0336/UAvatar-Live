@@ -23,7 +23,7 @@ html[data-mod] .uav-btn.lib-dots { position: absolute; inset-block-start: 6px; i
 @media (min-width: 1181px) { .sf-cards--grow:has(> .lib-cell):not(:has(> :nth-child(5))) { flex: 0 1 360px; } } /* one row alone is not drawn out over the whole page */
 html[data-compact] .sf-cards--grow:has(> .lib-cell) { flex: none; }
 html[data-compact] .lib-cell .sf-card { min-height: 164px; padding: 18px 10px 14px; gap: 10px; }
-html[data-compact] .lib-cell .sf-card .sf-name { font-size: 0.9375rem; }
+html[data-compact] .lib-cell .sf-card .sf-name { font-size: 0.9375rem; -webkit-line-clamp: 5; }
 .lib-drop { grid-column-end: span var(--span, 1); }
 .lib-drop > button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 72px; border: 1.5px dashed var(--sf-line2); border-radius: var(--sf-r); background: none; color: var(--sf-ink2); font: 600 1rem / 1.3 var(--uav-font); cursor: pointer; }
 .lib-drop > button:hover, .lib-drop[data-over="true"] > button { border-color: var(--sf-acc); background: var(--sf-wash); color: var(--sf-deep); }

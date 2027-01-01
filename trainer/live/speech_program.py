@@ -1,7 +1,7 @@
 """Listens and speaks, in the Python that has faster-whisper and Kokoro (envs/speech), never in the service. One JSON line in, one out:
 
     {"speak": "Three x plus five.", "speed": 1.0, "shown": "3x + 5."}     → {"wav": base64, "seconds": 1.2, "words": [["3x", 0.0, 0.3], ...]}     "voice": another one of Kokoro
-    {"hear": base64 of 16 bit, 16,000 a second, "hint": "words of the lesson"}   → {"text": "What does three x mean?"}
+    {"hear": base64 of 16 bit, 16,000 a second, "hint": "words of the lesson", "language": "en"}   → {"text": "What does three x mean?"}
 
 Nothing is written to a disk: the speech of students is not stored. Taken over from backend/uav_backend/speech.py: English, int8, a second and larger
 model hears again what the first is unsure of, and the hint is only used for longer questions. Kokoro speaks when an answer is waited for, so nobody hears it
@@ -26,11 +26,10 @@ UNSURE, HOPELESS = -0.4, -1.0
 def main(models: Path, voice: str) -> None:
     from kokoro_onnx import Kokoro
     ear = Ear(models)
-    small, larger = ear.models[0], ear.models[1] if len(ear.models) > 1 else None
     kokoro = Kokoro(str(models / "kokoro/kokoro-v1.0.onnx"), str(models / "kokoro/voices-v1.0.bin"))
 
-    def heard(model, sound: np.ndarray, hint: str) -> tuple[str, float]:
-        parts, _ = model.transcribe(sound, language="en", beam_size=5, vad_filter=True, condition_on_previous_text=False, without_timestamps=True, temperature=0.0,
+    def heard(model, sound: np.ndarray, hint: str, language: str) -> tuple[str, float]:
+        parts, _ = model.transcribe(sound, language=language, beam_size=5, vad_filter=True, condition_on_previous_text=False, without_timestamps=True, temperature=0.0,
                                     initial_prompt=hint if hint and len(sound) > 1.6 * 16000 else None)
         parts = [p for p in parts if p.no_speech_prob < 0.8 and p.compression_ratio < 2.4]
         if not parts:
@@ -38,11 +37,15 @@ def main(models: Path, voice: str) -> None:
         many = [max(1, len(p.tokens)) for p in parts]
         return " ".join(p.text.strip() for p in parts), sum(p.avg_logprob * n for p, n in zip(parts, many)) / sum(many)
 
-    def hear(data: bytes, hint: str) -> dict:
+    def hear(data: bytes, hint: str, language: str = "en") -> dict:
+        models = ear.of(language)  # loaded when this language is heard for the first time
+        if not models:
+            return {"problem": "no ear for this language"}
+        small, larger = models[0], models[1] if len(models) > 1 else None
         sound = np.frombuffer(data[:len(data) // 2 * 2], "<i2").astype(np.float32) / 32768
-        text, sure = heard(small, sound, hint)
+        text, sure = heard(small, sound, hint, language)
         if text and sure < UNSURE and larger is not None:
-            text, sure = max((text, sure), heard(larger, sound, hint), key=lambda t: t[1])
+            text, sure = max((text, sure), heard(larger, sound, hint, language), key=lambda t: t[1])
         return {"text": text if sure > HOPELESS else ""}
 
     def speak(text: str, speed: float, shown: str, who: str = "") -> dict:
@@ -56,7 +59,7 @@ def main(models: Path, voice: str) -> None:
     for line in sys.stdin:
         try:
             m = json.loads(line)
-            out = speak(m["speak"], float(m.get("speed", 1)), m.get("shown", ""), m.get("voice", "")) if "speak" in m else hear(base64.b64decode(m["hear"]), m.get("hint", ""))
+            out = speak(m["speak"], float(m.get("speed", 1)), m.get("shown", ""), m.get("voice", "")) if "speak" in m else hear(base64.b64decode(m["hear"]), m.get("hint", ""), m.get("language", "en"))
         except Exception as e:  # one bad line must not end the lesson
             out = {"problem": type(e).__name__}
         print(json.dumps(out), flush=True)

@@ -1,4 +1,4 @@
-import { settled, type Counted } from "./counting.ts";
+import { settled, type Counted, type Numbers } from "./counting.ts";
 
 /**
  * One count of a class, from the click to the closed camera. Everything outside comes in as `ways`, so run.test.ts can try it without a camera, a service or a clock.
@@ -15,11 +15,10 @@ export interface Lesson {
 export interface Run {
   run: string;
   lesson: Lesson;
+  /** The heads that are turned to the front may be counted too. Said anew with every sign of life. */
+  front?: boolean;
 }
-export interface Numbers {
-  people: number;
-  hands: number;
-}
+export type { Numbers };
 export interface Now {
   step: "loading" | "opening" | "on";
   lesson?: Lesson;
@@ -43,7 +42,7 @@ export interface Ways<P extends Picture> {
   /** `opened`: a camera was open. The log of the school does not say that it counted when none was. */
   end(run: string, opened: boolean): void;
   camera(): Promise<Eye<P>>;
-  count(picture: P): Promise<Counted>;
+  count(picture: P, front: boolean): Promise<Counted>;
   tell(now: Now): void;
   over(why: Why): void;
 }
@@ -65,7 +64,7 @@ export function within<T>(work: Promise<T>, ms: number, code: string): Promise<T
 const said = (e: unknown): Exclude<Why, string | undefined> | undefined => (e && typeof e === "object" && "problem" in e && "status" in e ? (e as Exclude<Why, string | undefined>) : undefined);
 
 export function counting<P extends Picture>(ways: Ways<P>) {
-  let over = false, run = "", lesson: Lesson | undefined, eye: Eye<P> | undefined;
+  let over = false, run = "", front = false, lesson: Lesson | undefined, eye: Eye<P> | undefined;
   let heard = 0, sent = 0, waiting = 0, newest: { seen: Numbers; at: number } | undefined, told: Numbers | undefined;
   let rest: { until: number; done: () => void } | undefined;
   let limit: { at: number; why: Why } | undefined;
@@ -88,6 +87,7 @@ export function counting<P extends Picture>(ways: Ways<P>) {
     try {
       const answer = await ways.life(run, seen);
       lesson = answer.lesson;
+      front = !!answer.front;
       heard = Math.max(heard, at); // the moment it was sent: the service has heard it then or later
     } catch (e) {
       const no = said(e);
@@ -110,7 +110,7 @@ export function counting<P extends Picture>(ways: Ways<P>) {
     if (limit && now >= limit.at) return finish(limit.why);
     if (!run) return;
     if (now - heard >= PATIENCE) return finish("camera_silent");
-    const news = !!newest && (newest.seen.people !== told?.people || newest.seen.hands !== told?.hands);
+    const news = !!newest && (newest.seen.people !== told?.people || newest.seen.hands !== told?.hands || newest.seen.front !== told?.front || newest.seen.aside !== told?.aside);
     if (now - sent >= BEAT || (news && !waiting && now - sent >= SOON)) void life();
   };
 
@@ -124,6 +124,7 @@ export function counting<P extends Picture>(ways: Ways<P>) {
     if (over) return ways.end(begun.run, false);
     until();
     ({ run, lesson } = begun);
+    front = !!begun.front;
     heard = sent = ways.now();
     ways.tell({ step: "opening", lesson });
     const opened = await ways.camera();
@@ -134,10 +135,10 @@ export function counting<P extends Picture>(ways: Ways<P>) {
       until(ONE, newest ? "camera_stuck" : "camera_loading");
       const began = ways.now(), picture = await eye.picture();
       if (over) return picture.close();
-      const counted = await ways.count(picture); // the picture is gone after this
+      const counted = await ways.count(picture, front); // the picture is gone after this
       if (over) return;
       until();
-      last.push({ people: counted.people, hands: counted.hands });
+      last.push({ people: counted.people, hands: counted.hands, ...(front && counted.front !== undefined && { front: counted.front, aside: counted.aside }) });
       if (last.length > 3) last.shift();
       newest = { seen: settled(last), at: ways.now() };
       ways.tell({ step: "on", lesson, seen: newest.seen });

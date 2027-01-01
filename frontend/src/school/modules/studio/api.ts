@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { call, Refused, standIn } from "../../kit/api";
+import type { Language } from "../../kit/texts-core";
 
 /** What the service of the studio gives (school/modules/studio/api.py). The pictures, voices and clips lie in module 1 and come through the school. */
 export type State = "draft" | "checking" | "first_yes" | "training" | "second_yes" | "ready" | "stopped" | "failed";
-export type Language = "en" | "he" | "ar";
+export type { Language };
 export interface Mine {
   id: string;
   name: string;
@@ -55,6 +56,7 @@ export interface Detail extends Mine {
   /** Only for an avatar of UAvatar itself: its name in the knowledge admin (module 4), to attach lessons to it. */
   known_as: string;
   voice_words: string;
+  clothes: string;
   voice: string;
   first_yes: boolean;
   consent_at: string | null;
@@ -73,10 +75,11 @@ export interface Detail extends Mine {
   sound: string;
   parts: { id: string; word: string; state: string }[];
   lessons: { name: string; subject: string; grade: number | null; language: string; version: string }[];
-  request: { id: string; place: string; state: "waiting" | "yes" | "no" | "withdrawn"; asked_at: string; answer: string } | null;
+  request: { id: string; place: string; state: "waiting" | "yes" | "no" | "withdrawn"; asked_at: string; answer: string; open: boolean; used_up: boolean } | null;
   stand_in: boolean;
   /** Can a class or a lesson choose it? */
   in_use: boolean;
+  may_use: boolean;
 }
 export interface Upload {
   file: string;
@@ -170,3 +173,7 @@ export interface Example {
   passed: number;
   again: number;
 }
+
+/** Module 1's names are English. One clip stands for its group, and that need not be the first of it: "listen_3" is called as "listen_1" is. */
+export const clipName = (t: (key: string) => string, clip: Made) =>
+  [clip.id, clip.id.replace(/_\d+$/, "_1")].map((id) => [`studio.clip.${id}`, t(`studio.clip.${id}`)]).find(([key, said]) => key !== said)?.[1] ?? clip.name;

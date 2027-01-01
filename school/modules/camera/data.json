@@ -6,6 +6,11 @@
       "group": "school", "where": "this_pc", "keep": "while_customer",
       "columns": {"id": "key", "school_id": "key", "class_id": "key", "person_id": "key", "is_on": "setting", "why": "content", "at": "time", "changed_at": "time"}
     },
+    "camera.attention_yes": {
+      "what": {"en": "The school's yes that it may be noticed whether somebody looks at the lesson, for each class", "he": "אישור בית הספר לשים לב אם מסתכלים על השיעור, לכל כיתה", "ar": "موافقة المدرسة على ملاحظة من ينظر إلى الدرس، لكل صف"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "class_id": "key", "person_id": "key", "is_on": "setting", "why": "content", "at": "time", "changed_at": "time"}
+    },
     "camera.run": {
       "what": {"en": "Where a camera runs now", "he": "היכן מצלמה פועלת עכשיו", "ar": "أين تعمل كاميرا الآن"},
       "self": {"en": "It is deleted as soon as the camera is switched off.", "he": "זה נמחק מיד כשהמצלמה נכבית.", "ar": "يُحذف فور إطفاء الكاميرا."},
@@ -20,6 +25,13 @@
       "keep": "technical",
       "what": {"en": "The pictures of the classroom camera, while hands are counted. No face is recognised.", "he": "תמונות מצלמת הכיתה בזמן ספירת ידיים. לא מזוהים פנים.", "ar": "صور كاميرا الصف أثناء عدّ الأيدي. لا يُتعرَّف على أي وجه."},
       "self": {"en": "They never leave the browser of the class's computer and are never written down.", "he": "הן לעולם לא יוצאות מהדפדפן של מחשב הכיתה ולא נשמרות.", "ar": "لا تغادر متصفح حاسوب الصف أبدًا ولا تُحفظ."}
+    },
+    "camera_attention": {
+      "group": "lessons",
+      "where": "memory",
+      "keep": "technical",
+      "what": {"en": "Whether a student looks at the lesson now, and how often the AI teacher said \"please look here\" in this lesson. Only where the school and the parents said yes.", "he": "האם תלמיד מסתכל עכשיו על השיעור, וכמה פעמים המורה הדיגיטלי ביקש להסתכל בשיעור הזה. רק אם בית הספר וההורים אישרו.", "ar": "هل ينظر الطالب الآن إلى الدرس، وكم مرة طلب المعلم الآلي النظر إليه في هذا الدرس. فقط إذا وافقت المدرسة والأهل."},
+      "self": {"en": "It is in the memory of the service only and is gone after the lesson. It is in no report and in no mark.", "he": "זה נמצא רק בזיכרון של השירות ונעלם אחרי השיעור. זה לא מופיע בשום דוח ובשום ציון.", "ar": "يبقى في ذاكرة الخدمة فقط ويزول بعد الدرس. لا يظهر في أي تقرير ولا في أي علامة."}
     }
   }
 }

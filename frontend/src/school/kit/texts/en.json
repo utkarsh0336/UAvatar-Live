@@ -60,6 +60,7 @@
   "kit.bell_none": "Nothing waits for you.",
   "kit.account": "My account",
   "kit.guide": "Guide",
+  "kit.help": "Help from UAvatar",
   "kit.change_to": "Change to {to}",
   "kit.mod.um": "UMaster",
   "kit.mod.sm": "School Master",
@@ -150,5 +151,7 @@
   "kit.tab.fa.home.short": "Start",
   "kit.tab.fa.reports.short": "Reports",
   "kit.tab.fa.stored.short": "Stored",
-  "kit.tab.fa.help.short": "Help"
+  "kit.tab.fa.help.short": "Help",
+  "kit.waits_n.one": "{n} waits for you",
+  "kit.waits_n.other": "{n} wait for you"
 }

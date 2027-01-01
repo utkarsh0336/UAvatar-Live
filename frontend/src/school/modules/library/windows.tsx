@@ -98,7 +98,7 @@ const useYesBy = ({ yes_by }: Choices) => {
   return t(`library.yes_by.${yes_by.join("_") || "nobody"}`);
 };
 
-const KINDS = [".pdf", ".docx", ".pptx", ".txt", ".png", ".jpg", ".jpeg", ".webp"];
+const KINDS = [".pdf", ".docx", ".pptx", ".epub", ".imscc", ".zip", ".txt", ".png", ".jpg", ".jpeg", ".webp"];
 interface Way {
   file: File;
   about: string;

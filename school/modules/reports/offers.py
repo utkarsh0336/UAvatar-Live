@@ -1,9 +1,13 @@
 """What module 6 does for the others (docs/school/CONTRACTS.md).
 
     ask("reports.levels", c, student_id, stand_in={})       the level of each topic, for quizzes (module 5) and the knowledge of the teacher (module 4)
+    ask("reports.teach", c, student_id, lesson_id, stand_in={})  how to explain to him: keyword arguments for knowledge.answer (level, grade, subject_id, before, style)
     ask("reports.pdf", html, landscape=False, stand_in=None)  a PDF, A4, through the Chrome or Edge of this PC; None: the browser prints
     ask("reports.trustee_classes", c, since, until=None, stand_in={})  the trustee's counts per class, from the days as first kept (the start page, module 17)
     ask("reports.export_person", c, person_id, stand_in={})  the notes of teachers about a student, for the copy a family asks for (module 14)
+    ask("reports.explanation", c, class_id, topic, language, stand_in=None)  the other explanation of a topic that the teacher approved for this class
+    ask("reports.signs", c, stand_in=[])                    what the office may want to look at, class by class (the start page, module 17)
+    ask("reports.plans_due", c, me, stand_in=0)             how many learning plans this teacher wanted to look at again by today (the bell, module 17)
     ask("reports.ideas", c, me, stand_in=0)                 how many ideas wait for this teacher (the bell and the start page, module 17)
 """
 from __future__ import annotations
@@ -18,8 +22,9 @@ import psycopg
 
 from school.people import Person
 
-from . import build, count
+from . import build, compare, count, plan
 from . import ideas as found
+from . import teach as teaching
 
 
 def trustee_classes(c: psycopg.Connection, since: object, until: object = None) -> dict:
@@ -35,18 +40,43 @@ def ideas(c: psycopg.Connection, me: Person) -> int:
     return len(found.ideas(c, me)["ideas"])
 
 
+def explanation(c: psycopg.Connection, class_id: object, topic: str, language: str = "en") -> dict | None:
+    """{"text", "source": ["Solving equations, page 4"], "teacher", "at"}, or None. Out of an approved book, read and approved by a teacher of this class."""
+    return plan.explanation(c, class_id, topic, language)
+
+
+def signs(c: psycopg.Connection) -> list[dict]:
+    """compare.signs for every class of this school: only counts of classes, no student. `c` is the office's connection."""
+    return compare.signs(c, [r["id"] for r in c.execute("select id::text as id from core.class").fetchall()])
+
+
+def plans_due(c: psycopg.Connection, me: Person) -> int:
+    from school import rights
+
+    return len(plan.due_plans(c, me, rights.classes(c, me)))
+
+
 def export_person(c: psycopg.Connection, person_id: object) -> dict:
     """What teachers wrote down about this student. Only the office gets it, for the copy a family has asked for; the report itself is counted each time and kept nowhere."""
     c.execute("select set_config('app.family_copy', %s, true)", (str(person_id),))  # opens the wall of reports.note for this one student, to read (migrations/2026-12-31_2310)
     rows = c.execute("select text, at from reports.note where person_id = %s and author_id <> core.this_person() order by at", (str(person_id),)).fetchall()
     c.execute("select set_config('app.family_copy', '', true)")
-    return {"notes": [{"text": r["text"], "at": str(r["at"])} for r in rows]} if rows else {}
+    plans = c.execute("""select s.name as subject, p.steps, p.look_at, p.at from reports.plan p join core.subject s on s.id = p.subject_id where p.person_id = %s order by s.name""", (str(person_id),)).fetchall()
+    return {**({"notes": [{"text": r["text"], "at": str(r["at"])} for r in rows]} if rows else {}),
+            **({"learning_plans": [{"subject": p["subject"], "steps": p["steps"], "look_at": str(p["look_at"]), "at": str(p["at"])} for p in plans]} if plans else {})}
 
 
 def levels(c: psycopg.Connection, student_id: object) -> dict:
     """{topic code: {"level": 0 to 1, "answers": n}}; a topic with fewer than five marked answers is missing. `c` is the caller's connection:
     the caller has asked `rights.sees_student` before, if a person asks."""
     return count.levels(c, str(student_id))
+
+
+def teach(c: psycopg.Connection, person_id: object, lesson_id: object = None) -> dict:
+    """How the AI teacher explains to this student, as keyword arguments for `knowledge.answer`: {"level": 0 to 1, "grade", "subject_id", "before": his last questions in
+    this subject (only with the family's yes "history"), "style": {"words": "simple" | "normal", "sentences": n, "age": "12-14"}}. {} for somebody who sits in no class.
+    Only for the answer itself: never show the level to anybody, and never keep `before`."""
+    return teaching.teach(c, person_id, lesson_id)
 
 
 def browser() -> str | None:

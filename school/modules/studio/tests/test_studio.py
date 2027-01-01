@@ -226,7 +226,7 @@ def test_a_rented_gpu_waits_for_the_yes_of_uavatar(client, as_, make):
     assert client.request("DELETE", f"/studio/avatars/{a['id']}/request", headers=me).json()["code"] == "no_request"
     client.post(f"/studio/avatars/{a['id']}/request", headers=me, json={"place": "modal"})
     asked = next(q for q in client.get("/studio/queue", headers=as_("platform@uavatar")).json() if q["avatar"] == "Ms Rivka")
-    said = client.post(f"/studio/queue/{asked['id']}", headers=as_("platform@uavatar"), json={"yes": True, "checked": True, "say": "Fine."})
+    said = client.post(f"/studio/queue/{asked['id']}", headers=as_("platform@uavatar"), json={"yes": True, "checked": True, "limit_inr": 500, "place": "practice", "say": "Fine."})
     assert said.status_code == 200
     assert client.get(f"/studio/avatars/{a['id']}", headers=me).json()["request"]["state"] == "yes"
 
@@ -374,7 +374,7 @@ def test_a_page_that_only_opens_never_gets_a_503(client, as_, make, nobody):
     assert time.monotonic() - began < 6, "a page does not wait for a port where nobody listens"
     c = client.patch(f"/studio/avatars/{a['id']}", headers=me, json={"name": "Ms Rivka", "language": "ar", "speed": 0.9})
     assert c.status_code == 200 and (c.json()["language"], c.json()["speed"]) == ("ar", 0.9), "the language and the speed belong to the school"
-    for method, path, body in (("PATCH", "", {"name": "Ms Other"}), ("POST", "/train", None), ("POST", "/practice-photos", None), ("DELETE", "", {"name": "Ms Rivka"})):
+    for method, path, body in (("PATCH", "", {"name": "Ms Other"}), ("POST", "/train", None), ("POST", "/finish", None), ("DELETE", "", {"name": "Ms Rivka"})):
         no = client.request(method, f"/studio/avatars/{a['id']}{path}", headers=me, json=body)
         assert no.status_code == 503 and no.json()["code"] == "no_trainer", (method, path)
     assert client.get(f"/studio/avatars/{a['id']}", headers=me).json()["name"] == "Ms Rivka", "a click that was refused changed nothing"
@@ -388,7 +388,7 @@ def test_uavatar_answers_no_request_while_the_pictures_cannot_be_seen(client, as
     asked = next(q for q in client.get("/studio/queue", headers=admin).json() if q["avatar"] == "Ms Rivka")
     nobody()
     for yes in (True, False):
-        no = client.post(f"/studio/queue/{asked['id']}", headers=admin, json={"yes": yes, "checked": True})
+        no = client.post(f"/studio/queue/{asked['id']}", headers=admin, json={"yes": yes, "checked": True, "limit_inr": 500})
         assert no.status_code == 503 and no.json()["code"] == "no_trainer"
         assert client.get(f"/studio/avatars/{a['id']}", headers=me).json()["request"]["state"] == "waiting", "it goes on waiting"
 

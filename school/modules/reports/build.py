@@ -26,7 +26,7 @@ from datetime import date, timedelta
 import psycopg
 from psycopg.types.json import Jsonb
 
-from school import rights
+from school import events, rights
 from school.offers import ask
 from school.people import Person
 from school.problems import Refused
@@ -62,6 +62,13 @@ def stamp(c: psycopg.Connection, since: date | None, until: date | None) -> dict
     gap = row["gap"]  # minutes ahead of UTC, from the database: no time zone files needed on this computer
     offset = f"UTC{'+' if gap >= 0 else '-'}{abs(gap) // 60}" + (f":{abs(gap) % 60:02d}" if gap % 60 else "")
     return {"zone": zone, "offset": offset, "made": row["at"].isoformat(), "made_local": row["local"], "since": since.isoformat() if since else None, "until": until.isoformat() if until else None}
+
+
+def looked(c: psycopg.Connection, me: Person, target: str, kind: str) -> None:
+    """Who looked at what belongs to students goes into the log (point of the data protection page), once in ten minutes for the same page."""
+    if not c.execute("""select 1 from core.audit where person_id = %s and what = 'report.read' and target = %s and detail->>'kind' = %s and at > clock_timestamp() - interval '10 minutes' limit 1""",
+                     (me.id, target, kind)).fetchone():
+        events.audit(c, me, "report.read", target, kind=kind)
 
 
 def is_trustee(me: Person) -> bool:
@@ -108,6 +115,7 @@ def student(c: psycopg.Connection, me: Person, student_id: str, since: date | No
     did = count.doings(c, [student_id], since, until)[student_id]
     if not did["homework"] and not count.homework_given(c, classes, since, until):
         did["homework"] = None  # nothing was given: no number
+    given = ask("learning.homework", c, [student_id], since, until, stand_in={}).get(student_id)  # of the quizzes at home: "3 of 4 done"
     subject_names, topic_names = count.subjects(c), count.topic_names(c, {r["subject"] for r in rows})
     by_subject: dict[str | None, list[dict]] = defaultdict(list)
     for r in rows:
@@ -129,7 +137,7 @@ def student(c: psycopg.Connection, me: Person, student_id: str, since: date | No
     own = tally([r for r in rows if r["class"] is None])  # practice he does for himself: only here, and named
     return {"practice": practice(), "rules": RULES, "period": stamp(c, since, until), "home": count.at_home(rows), "own": own,
             "student": {"id": row["id"], "uid": row["uid"], "name": _name(row), "classes": names, "left_on": row["left_on"].isoformat() if row["left_on"] else None},
-            "totals": {**tally(rows), "held": len(found), "present": present, **did},
+            "totals": {**tally(rows), "held": len(found), "present": present, **did, "homework_given": given["given"] if given else None, "homework_done": given["done"] if given else None},
             "subjects": sorted(subjects, key=lambda s: s["name"]), "lessons": lessons[::-1], "weeks": count.weeks(rows)}
 
 
@@ -452,7 +460,7 @@ def day(c: psycopg.Connection, me: Person, on: date | None, level: str) -> dict:
     did = defaultdict(lambda: {"hands": 0, "questions": 0})
     for r in c.execute("""select session_id::text as session, kind, count(*) as n from core.event where kind in ('hand.raised', 'question.asked') and session_id = any(%s::uuid[])
                           group by 1, 2""", (sorted(ids),)).fetchall():
-        did[r["session"]]["hands" if r["kind"] == "hand.raised" else "questions"] = r["n"]
+        did[r["session"]]["questions" if r["kind"].startswith("question") else "hands"] = r["n"]
     subject_names, topic_names = count.subjects(c), count.topic_names(c, {r["subject"] for r in rows})
     by_session = defaultdict(list)
     for r in rows:
@@ -498,7 +506,7 @@ def _minutes(s: dict) -> int:
 def _sent(c: psycopg.Connection, me: Person, on: date, level: str, lessons: list[dict]) -> dict:
     """Who has sent his report of this day one level up, and who not yet: for the class in charge the teachers of the lessons, for the principal
     the class teachers in charge of the classes that had lessons. The trustee sees only that and when the principal sent, never a note."""
-    rows = c.execute("""select r.level, r.person_id::text as person, coalesce(p.shown_name, '') as name, r.note, r.at from reports.sent r left join core.person p on p.id = r.person_id
+    rows = c.execute("""select r.level, r.person_id::text as person, coalesce(p.shown_name, '') as name, r.note, r.at, r.by_itself from reports.sent r left join core.person p on p.id = r.person_id
                         where r.day = %s order by r.at""", (on,)).fetchall()
     mine = next((r for r in rows if r["level"] == level and r["person"] == me.id), None)
     sent_by = lambda at_level: {r["person"] for r in rows if r["level"] == at_level}  # noqa: E731
@@ -517,5 +525,5 @@ def _sent(c: psycopg.Connection, me: Person, on: date, level: str, lessons: list
     elif level == "trustee":
         below = [r for r in rows if r["level"] == "school"]
     show_notes = level in ("class", "school")
-    return {"mine": {"at": mine["at"].isoformat(), "note": mine["note"]} if mine else None,
-            "below": [{"name": r["name"], "at": r["at"].isoformat(), **({"note": r["note"]} if show_notes else {})} for r in below], "waiting_for": waiting}
+    return {"mine": {"at": mine["at"].isoformat(), "note": mine["note"], "by_itself": mine["by_itself"]} if mine else None,
+            "below": [{"name": r["name"], "at": r["at"].isoformat(), **({"by_itself": True} if r["by_itself"] else {}), **({"note": r["note"]} if show_notes else {})} for r in below], "waiting_for": waiting}

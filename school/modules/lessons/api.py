@@ -18,12 +18,13 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 
 from school import db, events
+from school.offers import ask, there
 from school.people import Person, need
 from school.problems import Refused
 from school.settings import practice
 from trainer.live import timeline
 
-from . import book, checks, maker, sources, teacher
+from . import book, checks, maker, shown, sources, teacher
 from .sample import class8
 
 router = APIRouter()
@@ -77,13 +78,19 @@ class Verdict(BaseModel):
 LIMITS = {"say": 300, "write": 80, "target": 80, "title": 120}
 
 
+def _pictures_fit(c: psycopg.Connection, avatar_id: object, body: dict) -> None:
+    """A lesson shows only pictures that are approved now and stand in a set of its avatar."""
+    if (wanted := shown.pictures(body)) and set(wanted) - {str(p["id"]) for p in sources.pictures(c, str(avatar_id))}:
+        raise Refused(409, "A picture of this lesson is not among the approved ones.", "Choose another picture, or ask who looks after the knowledge.", code="picture_gone")
+
+
 def _steps_fit(steps: list[dict]) -> None:
     """What the page allows, the service allows: words of a step at most 300 letters, a line of the board 80, a wait of 2 to 30 seconds."""
     for n, step in enumerate(steps, 1):
         if not isinstance(step, dict) or not isinstance(step.get("event"), str):
             raise Refused(422, f"Step {n} cannot be read.", code="wrong_lesson")
         for key in ("say", "target"):
-            if not isinstance(step.get(key, ""), str) or len(step.get(key, "")) > LIMITS[key]:
+            if not isinstance(step.get(key, ""), str) or len(step.get(key, "")) > (shown.MOST if key == "target" and step["event"] == shown.STEP else LIMITS[key]):
                 raise Refused(422, f"Step {n}: “{key}” is too long.", code="wrong_lesson")
         wait = step.get("wait", 4)
         if step["event"] == "ask.class" and (not isinstance(wait, (int, float)) or not 2 <= wait <= 30):
@@ -246,6 +253,19 @@ def chapters(book_id: str, avatar_id: UUID | None = None, me: Person = need(*STA
         return sources.sections(c, book_id, str(avatar_id) if avatar_id else None)
 
 
+class Shelf(BaseModel):
+    id: UUID
+    title: str
+    words: str
+
+
+@router.get("/pictures")
+def pictures(avatar_id: UUID, me: Person = need("teacher")) -> list[Shelf]:
+    """The approved pictures that this avatar may show in a lesson."""
+    with db.school(me) as c:
+        return sources.pictures(c, str(avatar_id))
+
+
 @router.get("")
 def lessons(me: Person = need(*STAFF)) -> list[Row]:
     with db.school(me) as c:
@@ -273,13 +293,25 @@ def for_review(me: Person = need("teacher", "school_admin")) -> list[dict]:
         return [_detail(r, _book_of(c, r, kept)) | {"review": said.get(str(r["id"]))} for r in rows]
 
 
+def _shown_words(r: dict) -> dict[str, str]:
+    """What every picture and drawing shows, in words: {"s07": "A number line from −3 to 5."}"""
+    out = {}
+    for s in r["body"].get("steps", []):
+        if s.get("event") == shown.STEP:
+            try:
+                out[s["id"]] = shown.words(shown.read(s.get("target", "")), r["language"])
+            except ValueError:
+                out[s["id"]] = ""
+    return out
+
+
 def _detail(r: dict, here: dict | None) -> dict:
     """`here`: the book as module 4 gives it now (with its licence), None when it was taken away. The licence of this module's own sections
     of the first edition is that of book.py; module 4 gives the same."""
     ours = _ours(r)
     facts = [{"n": i + 1, "page": book.printed(p) if r["book_id"] == book.BOOK["id"] else p, "quote": q, "steps": [s for s, n in r["links"].items() if n == i]}
              for i, (p, q) in enumerate(r["plan"].get("facts", []))]
-    return {**_row(r, here), "body": r["body"], "goals": r["plan"].get("goals", []), "facts": facts, "checks": r["checks"],
+    return {**_row(r, here), "body": r["body"], "goals": r["plan"].get("goals", []), "facts": facts, "checks": r["checks"], "shown": _shown_words(r),
             "source": r["source"] or _credit(r["book"], _pages(r), here),
             "version": r["version"], "approved_by": r["approved_by"], "approved_at": r["approved_at"], "made_by": r["made_by_name"] or "",
             "book_name": f"{book.BOOK['title']} ({book.BOOK['publisher']}, {book.BOOK['edition']})" if ours else r["book"],
@@ -373,6 +405,7 @@ def change(id: UUID, changed: Changed, me: Person = need("teacher")) -> dict:
             body, links = maker.build(plan)
         except (ValueError, KeyError, TypeError, IndexError) as e:
             raise Refused(422, f"The lesson cannot be read: {e}", code="wrong_lesson") from None
+        _pictures_fit(c, r["avatar_id"], body)
         found = checks.run(body, plan.get("facts"), links, _pages_of(c, r), set(r["seen"] or []))
         c.execute("update core.lesson set title = %s, body = %s, state = %s, approved_by = null, approved_at = null where id = %s",
                   (changed.title, Jsonb(body), "checked" if checks.passed(found) else "draft", str(id)))
@@ -391,13 +424,16 @@ def approve(id: UUID, me: Person = need("teacher")) -> dict:
         r = _one(c, id)
         _gone(c, r)
         if r["reviewed"] == "no":
-            raise Refused(409, "A maths teacher said no to this lesson.", "Read the remark, change the lesson, then approve it.", code="said_no")
+            raise Refused(409, "A teacher said no to this lesson.", "Read the remark, change the lesson, then approve it.", code="said_no")
         if (wrong := next((x for x in r["checks"] if x["ok"] is False and x["name"] != "words"), None)) or len(r["checks"]) != len(checks.NAMES):
             say = f"{wrong['name']}. {wrong['say']}" if wrong else "the lesson was checked before the last checks came"
             raise Refused(409, f"A check is not passed yet: {say}", "Change the lesson, then approve it.", code="not_checked")
         if any(x["name"] == "words" and x["ok"] is False for x in r["checks"]):
-            raise Refused(409, "Some sentences are not in the book: a maths teacher looks at them first.", code="needs_maths_teacher")
+            raise Refused(409, "Some sentences are not in the book: a teacher of the subject looks at them first.", code="needs_maths_teacher")
+        _pictures_fit(c, r["avatar_id"], r["body"])
         c.execute("update core.lesson set state = 'approved', approved_by = %s, approved_at = now() where id = %s", (me.id, str(id)))
+        if there("classroom.speak"):  # his voice for this lesson is made now, not when the class waits
+            ask("classroom.speak", c, str(id), stand_in=None)
         events.audit(c, me, "lesson.approved", str(id), version=r["version"])
         return _shown(c, id)
 
@@ -413,14 +449,14 @@ def withdraw(id: UUID, me: Person = need("teacher")) -> dict:
 
 @router.post("/{id}/review", status_code=201)
 def review(id: UUID, said: Verdict, me: Person = need("teacher")) -> dict:
-    """The maths teacher's yes or no to this version. Only a teacher who teaches maths in this school. A no needs a remark. A yes makes every
+    """A teacher's yes or no to this version. Only one who teaches the subject of the lesson in this school. A no needs a remark. A yes makes every
     sentence of this version one he has seen; a later change of a sentence needs his look again."""
     if said.verdict == "no" and not said.remark.strip():
         raise Refused(422, "Write what has to change.", code="remark_needed")
     with db.school(me) as c:
-        if not c.execute("select 1 from core.teaches t join core.subject s on s.id = t.subject_id where t.person_id = %s and s.code = 'maths' limit 1", (me.id,)).fetchone():
-            raise Refused(403, "Only a teacher of maths says yes or no here.", code="not_maths_teacher")
         r = _one(c, id)
+        if not c.execute("select 1 from core.teaches t join core.lesson l on l.subject_id = t.subject_id where t.person_id = %s and l.id = %s limit 1", (me.id, str(id))).fetchone():
+            raise Refused(403, "Only a teacher of this subject says yes or no here.", code="not_maths_teacher")
         c.execute("insert into lessons.review (school_id, lesson_id, person_id, verdict, remark, looked, version) values (%s, %s, %s, %s, %s, %s, %s)",
                   (me.school_id, str(id), me.id, said.verdict, said.remark.strip(), Jsonb(said.looked), r["version"]))
         if said.verdict == "yes":
@@ -452,7 +488,7 @@ def board(id: UUID, me: Person = need(*STAFF)) -> dict:
     return {"lesson": r["body"], "cues": [x.model_dump(mode="json") for x in cues], "length": timeline.length(cues), "avatar": str(r["avatar_id"]),
             "avatar_name": avatar["name"], "stage": (found or {}).get("stage") or checks.stage(), "teacher": found, "why": why, "state": r["state"],
             "book_here": here is not None, "book_name": d["book_name"], "section": d["section"], "pages": d["pages"], "licence": d["licence"], "book_url": d["book_url"],
-            "language": r["language"]}
+            "language": r["language"], "shown": d["shown"]}
 
 
 @router.get("/board/{avatar_id}/{pose}")

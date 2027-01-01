@@ -807,8 +807,8 @@ class AtTheDesktop(Quick):
         a = ask.avatar(id)
         never = {job.item for job in jobs if not Desktop.can(job.kind)}
         self.assertEqual({r.id for r in (*a.poses, *a.movements, *a.expressions, *a.others) if (r.state, r.problem) == ("failed", NOT_YET)}, never)
-        self.assertEqual(({p.state for p in a.poses}, {m.state for m in a.movements}, "look" in never), ({"waiting"}, {"waiting"}, True))
-        self.assertEqual([say for say in told() if "cannot be made there yet" in say], [f"{len(never)} parts cannot be made there yet. The others are made now."])
+        self.assertEqual(({p.state for p in a.poses}, {m.state for m in a.movements}, "look" in never), ({"waiting"}, {"waiting"}, False))  # the look add-on is not asked for at a real place (names.OPTIONAL)
+        self.assertEqual([say for say in told() if "cannot be made there yet" in say], [f"{len(never)} part{'s' * (len(never) > 1)} cannot be made there yet. The others are made now."])
         self.assertEqual({s.state for s in a.steps if s.id in ("movements", "voice", "face", "teach")}, {"waiting"})  # that is no problem
         self.assertEqual(ask("stop", id)["state"], "stopped")
         with ask.store.edit(id) as (a, _):  # as if everything were made that it can make

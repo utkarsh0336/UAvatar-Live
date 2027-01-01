@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,6 +16,9 @@ APP = Path(cloud.APP)
 WALLS = {"month": 38.0, "steps": {"a": 2.0, "b": 10.0, "c": 12.0, "d": 8.0, "e": 6.0, "f": 2.0}, "up_to": {"a": 2.0, "b": 12.0, "c": 24.0, "d": 32.0, "e": 38.0},
          "practice": 2.0}
 _WALLS_ROOM = None
+_FOLDER = mock.Mock()
+_FOLDER_PATCH = mock.patch.object(cloud, "folder", _FOLDER)
+DAY = f"{cloud.datetime.now():%Y%m%d}"
 
 
 def setUpModule() -> None:
@@ -25,10 +29,13 @@ def setUpModule() -> None:
     file = Path(_WALLS_ROOM.name) / "walls.json"
     file.write_text(json.dumps(WALLS), "utf-8")
     os.environ["TRAINER_MODAL_WALLS"] = str(file)
+    _FOLDER.return_value = Path(_WALLS_ROOM.name) / "modal"  # no test ever reads or writes the book in the private folder, also one that forgets to patch it
+    _FOLDER_PATCH.start()
 
 
 def tearDownModule() -> None:
     os.environ.pop("TRAINER_MODAL_WALLS", None)
+    _FOLDER_PATCH.stop()
     _WALLS_ROOM.cleanup()
 
 
@@ -55,7 +62,7 @@ class TheCodeHasItsNets(unittest.TestCase):
                     self.assertIn(None, words, f"{name}: **LIMITS")  # max_containers=1, scaledown_window=2, retries=0
                     self.assertFalse(words & {"min_containers", "buffer_containers", "region", "keep_warm"}, name)
                     made += 1
-        self.assertEqual(made, 8)  # fill, jobs, speaking, late, measure, fast, idle, Live
+        self.assertEqual(made, 11)  # fill, jobs, voices, card, voice_card, speaking, late, measure, fast, idle, Live
 
     def test_every_processor_has_a_limit(self) -> None:
         """A plain number is a request only: Modal then allows 16 cores more and bills what is used (modal/_resources.py)."""
@@ -194,7 +201,7 @@ class Walls(unittest.TestCase):
                 mock.patch.object(cloud, "run_app", side_effect=lambda word, order, *a, **k: seen.update(order) or {"result": {}}):
             cloud._save(self.book(month=f"{cloud.datetime.now():%Y-%m}", steps=steps))
             self.assertGreater(cloud.wall("f", 1.5, cloud.ledger()), 25)
-            cloud.gpu_step("f", "jobs", {"run": "f-voice"}, lambda _: None)
+            cloud.gpu_step("f", "voices", {"run": "f-voice"}, lambda _: None)
         self.assertEqual(seen["deadline"], cloud.LONGEST * cloud.ESTIMATE["f"])  # twice its estimate, not the 25 dollars of the month
 
     def test_c_never_starts_before_b_even_with_its_wall(self) -> None:
@@ -383,12 +390,27 @@ class Storage(unittest.TestCase):
         fill = {"word": "fill", "began": "2026-12-27 01:00:00", "dollars": 0.0}
         return {"month": "2026-12", "start": 0.0, "steps": [], "practice": [fill], "judged": {"c": "good"}} | more
 
-    def test_wan_until_after_d_and_the_rest_until_the_end_of_december(self) -> None:
+    def test_what_stays_is_kept_for_until_the_end_of_the_month(self) -> None:
         now = cloud.datetime(2026, 12, 27, 13, 0)
         st = cloud.storage(self.book(), 0.09, now)
         a_day = 0.09 / cloud.A_MONTH_DAYS
         self.assertAlmostEqual(st["so_far"], 143.0 * a_day * 0.5, places=2)
-        self.assertAlmostEqual(st["to_come"], 117.5 * a_day * 11 / 24 + 25.5 * a_day * (4 + 11 / 24), places=2)
+        self.assertAlmostEqual(st["to_come"], 143.0 * a_day * (4 + 11 / 24), places=2)  # until 1 January: nobody deletes it any more
+
+    def test_in_the_next_month_only_the_days_of_that_month_count(self) -> None:
+        a_day = 0.09 / cloud.A_MONTH_DAYS
+        st = cloud.storage(self.book(month="2027-01"), 0.09, cloud.datetime(2027, 1, 2, 12, 0))  # filled in December
+        self.assertAlmostEqual(st["so_far"], 143.0 * a_day * 1.5, places=2)
+        self.assertAlmostEqual(st["to_come"], 143.0 * a_day * 29.5, places=2)
+
+    def test_a_bill_that_says_nothing_yet_counts_as_the_month_before_ended(self) -> None:
+        rates, silent = {"storage": 0.09}, {"all": 0.0, "volumes": 0.0, "volumes_given_back": 0.0}
+        self.assertGreater(cloud.stored_dollars(self.book(), rates, silent), 0)
+        free = self.book(storage_free=True)
+        self.assertEqual(cloud.stored_dollars(free, rates, silent), 0.0)
+        self.assertGreaterEqual(cloud.stored_dollars(free, rates, silent | {"volumes": 1.2}), 1.2)  # as soon as the bill shows a cost that it keeps, that counts
+        with mock.patch.object(cloud, "walls", return_value=cloud.walls() | {"STORAGE_FREE": True}):
+            self.assertEqual(cloud.stored_dollars(self.book(), rates, silent), 0.0)
 
     def test_deleted_parts_cost_no_more_and_late_ones_a_day_more(self) -> None:
         now = cloud.datetime(2026, 12, 29, 12, 0)
@@ -659,7 +681,7 @@ class Steps(unittest.TestCase):
                 mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as started:
             prompt14.step("a", lambda _: None, clip_only=True)
         started.assert_called_once()
-        self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("a", "jobs", {"run": "a-clip"}), {}))  # no dollars given: the wall of a decides
+        self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("a", "jobs", {"run": f"a-clip-{DAY}"}), {}))  # no dollars given: the wall of a decides
         live.assert_not_called(), avatar_up.assert_not_called()
 
     def test_the_film_shows_only_clips_that_passed_and_were_accepted(self) -> None:
@@ -714,8 +736,9 @@ class Steps(unittest.TestCase):
     def test_what_the_judges_saw_as_made_goes_back_through_the_trainers_own_word(self) -> None:
         from trainer.gpu import prompt14
 
-        with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(id="eitan"), Path("."))), mock.patch("trainer.service.store.Store") as store, \
-                mock.patch("trainer.service.avatars.Service.look", autospec=True) as look:
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(id="eitan"), Path(room))), \
+                mock.patch("trainer.service.store.Store") as store, mock.patch("trainer.service.avatars.Service.look", autospec=True) as look:
+            (Path(room) / "avatar.json").write_text('{"movements": [{"id": "back_2"}, {"id": "ask_1"}]}', "utf-8")
             said = prompt14.send_back({"back_2": "forward, then exactly backwards", "ask_1": "mittens"})
         self.assertEqual(said, {"back_2": "again", "ask_1": "again"})
         words = [(c.args[1], c.args[2].item, c.args[2].word, c.args[2].wrong) for c in look.call_args_list]
@@ -811,13 +834,13 @@ class Steps(unittest.TestCase):
             with mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0, "d_pictures": 2.0}}):
                 prompt14.step("d", lambda _: None, pictures=["talk_open", "ask_1"])
                 self.assertRaisesRegex(prompt14.cloud.Refused, "needs the clips", prompt14.step, "d", lambda _: None)  # as before
-        self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("d", "pictures", {"run": "d-pictures"}), {"dollars": 2.0}))
-        book["steps"].append({"step": "d", "word": "pictures", "dollars": 0.2, "open": False})
+        self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("d", "pictures", {"run": f"d-pictures-{DAY}", "clips": ["talk_open", "ask_1"]}), {"dollars": 2.0}))
+        book["steps"].append({"step": "d", "word": "pictures", "run": f"d-pictures-{DAY}", "dollars": 0.2, "open": False, "answer": {"result": {"01-talk_open": "done in 9 s"}}})
         with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(), Path("."))), mock.patch.object(prompt14, "middle_jobs"), mock.patch.object(prompt14, "upload_jobs"), \
                 mock.patch.object(prompt14.cloud, "ledger", return_value=book), mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0, "d_pictures": 2.0}}), \
                 mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as again:
             prompt14.step("d", lambda _: None, pictures=["up_2"])
-        self.assertEqual(again.call_args.args[2], {"run": "d-pictures2"})  # the first candidates stay where they are
+        self.assertEqual(again.call_args.args[2], {"run": f"d-pictures-{DAY}-2", "clips": ["up_2"]})  # the first candidates stay where they are
         book["steps"].pop()
         jobs.assert_called_once()
         book["steps"].append({"step": "d", "word": "pictures", "dollars": 0.5, "open": False})
@@ -843,18 +866,18 @@ class Steps(unittest.TestCase):
             brought.assert_not_called()
             with mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0, "d_talk": 0.5}}):
                 prompt14.step("d", lambda _: None, talk=True)
-        self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("d", "talk", {"run": "d-talk", "minutes": 0, "only": "talk"}), {"dollars": 0.5}))
-        book["steps"].append({"step": "d", "word": "talk", "dollars": 0.5, "open": False})
+        self.assertEqual((started.call_args.args[:3], started.call_args.kwargs), (("d", "talk", {"run": f"d-talk-{DAY}", "minutes": 0, "only": "talk"}), {"dollars": 0.5}))
+        book["steps"].append({"step": "d", "word": "talk", "run": f"d-talk-{DAY}", "dollars": 0.5, "open": False})
         with mock.patch.object(prompt14, "avatar", return_value=(mock.Mock(), Path("."))), mock.patch.object(prompt14, "upload_avatar"), \
                 mock.patch.object(prompt14.cloud, "ledger", return_value=book), mock.patch.object(prompt14.cloud, "gpu_step", return_value={"ok": True}) as started, \
                 mock.patch.object(prompt14.cloud, "walls", return_value={"STEPS": {"d": 8.0, "d_talk": 0.5}}):
             prompt14.step("d", lambda _: None, talk=True)
-        self.assertEqual(started.call_args.args[2]["run"], "d-talk2", "a folder of its own: the recordings that were judged stay as they are")
+        self.assertEqual(started.call_args.args[2]["run"], f"d-talk-{DAY}-2", "a folder of its own: the recordings that were judged stay as they are")
         with mock.patch.object(cloud, "walls", return_value={"MONTH": 38.0, "STEPS": {"a": 2, "b": 10, "c": 12, "d": 8, "e": 6, "f": 2}, "PRACTICE": 2.0}):
             self.assertGreater(cloud.wall("d", 1.5, book, word="jobs"), 0)  # not one of the two rounds
         call = next(n for n in ast.parse(APP.read_text("utf-8")).body if isinstance(n, ast.FunctionDef) and n.name == "_call")  # Modal itself is not installed here
         on_the_card = mock.Mock()
-        parts = {"jobs": mock.Mock(), "speaking": mock.Mock(), "late": mock.Mock(), "fast": mock.Mock(), "measure": on_the_card, "GPU": "g", "CPU": 4, "MEMORY": 32, "SAFE": 60}
+        parts = {"jobs": mock.Mock(), "speaking": mock.Mock(), "late": mock.Mock(), "fast": mock.Mock(), "voices": mock.Mock(), "card": mock.Mock(), "voice_card": mock.Mock(), "os": os, "measure": on_the_card, "GPU": "g", "CPU": 4, "MEMORY": 32, "SAFE": 60}
         exec(compile(ast.Module([call], []), "modal_app", "exec"), parts)
         parts["_call"]("talk", {"run": "d-talk", "deadline": 700, "gpu": True, "minutes": 0, "only": "talk"})
         options = on_the_card.with_options.call_args.kwargs

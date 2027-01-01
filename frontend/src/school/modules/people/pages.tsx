@@ -36,6 +36,8 @@ function Accounts() {
   const [kind, setKind] = useState("");
   const [made, setMade] = useState<Made>();
   const [wrong, setWrong] = useState<Refused>();
+  const [ends, setEnds] = useState<Row>();
+  const stop = (row: Row) => call("POST", `/people/accounts/${row.id}/stop`).then(() => (setWrong(undefined), again()), setWrong).finally(() => setEnds(undefined));
   const give = (row: Row) => call<Made>("POST", `/people/accounts/${row.id}/start`).then((m) => (setWrong(undefined), setMade(m), again()), setWrong);
   const shown = (data ?? []).filter((r) => (!kind || r.kind === kind) && (!find || `${r.name} ${r.uid} ${r.login}`.toLowerCase().includes(find.toLowerCase())));
   const state = (r: Row) =>
@@ -63,11 +65,18 @@ function Accounts() {
               { title: t("people.login"), cell: (r) => <Login text={r.kind === "student" ? r.uid : r.login} /> },
               { title: t("people.state"), cell: state },
               { title: t("people.last_sign_in"), cell: (r) => (r.signed_in_at ? date(r.signed_in_at) : t("people.never")) },
-              { title: t("people.do"), cell: (r) => <Button small onClick={() => give(r)}>{r.kind === "student" ? t("people.give_card") : t("people.give_invitation")}</Button> },
+              { title: t("people.do"), cell: (r) => <div className="ks-row"><Button small onClick={() => give(r)}>{r.kind === "student" ? t("people.give_card") : t("people.give_invitation")}</Button>{r.password && <Button small onClick={() => setEnds(r)}>{t("people.stop")}</Button>}</div> },
             ]}
           />
         </Card>
       )}
+      <Dialog open={!!ends} title={t("people.stop_title", { name: ends?.name ?? "" })} onClose={() => setEnds(undefined)}>
+        <p>{t("people.stop_text")}</p>
+        <div className="ks-row">
+          <Button kind="primary" onClick={() => ends && stop(ends)}>{t("people.stop_yes")}</Button>
+          <Button onClick={() => setEnds(undefined)}>{t("kit.close")}</Button>
+        </div>
+      </Dialog>
       <Dialog open={!!made} title={made?.kind === "student" ? t("people.card_title") : t("people.invitation_title")} onClose={() => setMade(undefined)}>
         {made && <StartCard made={made} close={() => setMade(undefined)} />}
       </Dialog>

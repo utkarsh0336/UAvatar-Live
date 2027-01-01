@@ -6,6 +6,7 @@ import { LevelMeter } from "../components/LevelMeter";
 import { audioConstraints, describeMediaError, stopStream, type MediaProblem } from "../media/media";
 import { captionTail, TablePanel } from "../screens/CallRoom";
 import { ProblemAlert } from "../screens/PreCall";
+import { SeeingPart, useSeeing } from "../seeing/SeeingParts";
 import type { AnswerTable } from "../session/answerTable";
 import { createSession } from "../session/createSession";
 import type { Cues } from "../session/cues";
@@ -167,7 +168,7 @@ export function VisitRoom({ avatar, others, calls, video, onCall, onLeave }: Pro
     return () => void (document.title = before);
   }, [title]);
 
-  if (phase.at === "call" && stream) return <Call avatar={avatar} video={video} stream={stream} micGone={micGone} onMic={() => void askMic()} callS={calls.call_s} onConnected={connected} onOver={over} />;
+  if (phase.at === "call" && stream) return <Call avatar={avatar} video={video} stream={stream} micGone={micGone} onMic={() => void askMic()} callS={calls.call_s} sees={!!calls.sees} onConnected={connected} onOver={over} />;
   if (phase.at === "over" || phase.at === "refused") {
     return <After key={phase.at} avatar={avatar} others={others} calls={calls} why={phase.at === "refused" ? phase.why : null} reason={phase.at === "over" ? phase.reason : ""} onCall={onCall} onLeave={onLeave} />;
   }
@@ -205,7 +206,7 @@ export function VisitRoom({ avatar, others, calls, video, onCall, onLeave }: Pro
   );
 }
 
-function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOver }: { avatar: AvatarProfile; video: boolean; stream: MediaStream; micGone: boolean; onMic: () => void; callS: number; onConnected: () => void; onOver: (reason: string) => void }) {
+function Call({ avatar, video, stream, micGone, onMic, callS, sees, onConnected, onOver }: { avatar: AvatarProfile; video: boolean; stream: MediaStream; micGone: boolean; onMic: () => void; callS: number; sees: boolean; onConnected: () => void; onOver: (reason: string) => void }) {
   const [state, setState] = useState<CallState>("idle");
   const [until, setUntil] = useState<number | null>(null);
   const [bye, setBye] = useState(false);
@@ -302,7 +303,7 @@ function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOve
     session.current?.setMicrophoneEnabled(!micOn);
     setMicOn(!micOn);
   };
-  const camera = useCamera((text) => setNotice(text));
+  const camera = useCamera((text) => setNotice(text), sees), seeing = useSeeing(camera.stream, session, sees, setNotice);
   const waiting = preparing || failed;
   const together = !waiting && (state === "listening" || state === "thinking" || state === "speaking");
   useEffect(() => session.current?.setRoomSound?.(room && together), [room, together]);
@@ -333,6 +334,7 @@ function Call({ avatar, video, stream, micGone, onMic, callS, onConnected, onOve
             )}
           </div>
           {table && <TablePanel key={table.turnId} table={table} onClose={() => setTable(null)} />}
+          <SeeingPart name={avatar.name} seeing={seeing} />
           <div className="vs-call__you" data-camera={camera.stream ? "on" : "off"}>
             {camera.stream ? <SelfPicture stream={camera.stream} /> : <Icon name="user" size={32} />}
             <p className="vs-call__me">{!hears && <Icon name="micOff" size={14} />}<b>You</b>{camera.stream && <small>Only you see this</small>}</p>
@@ -372,8 +374,9 @@ function RoundButton({ name, icon, pressed, look = "", onClick }: { name: string
   );
 }
 
-/** The caller's own camera, off until they turn it on. Its picture stays in this page: no line of the call gets it. */
-function useCamera(onProblem: (text: string) => void) {
+/** The caller's own camera, off until they turn it on. Its picture stays in this page: no line of the call gets it. After a yes of its own this browser looks at it too
+ *  (seeing/SeeingParts.tsx), and only words such as "nod" go to the avatar. */
+function useCamera(onProblem: (text: string) => void, fine: boolean) {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const now = useRef<MediaStream | null>(null);
   const asking = useRef(false);
@@ -397,7 +400,7 @@ function useCamera(onProblem: (text: string) => void) {
     }
     asking.current = true;
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: "user" } });
+      const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: fine ? 1280 : 640 }, height: { ideal: fine ? 720 : 360 }, facingMode: "user" } }); // a smile is two points wide in the small one
       if (!here.current) return stopStream(s);
       now.current = s;
       s.getVideoTracks()[0]?.addEventListener("ended", () => now.current === s && (stop(), setStream(null))); // unplugged, or taken back in the browser

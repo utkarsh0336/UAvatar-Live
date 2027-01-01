@@ -1,0 +1,17 @@
+# Only what the image needs. What is private on a PC never reaches the builder, even if it lies in the folder of the repository.
+*
+!school
+!trainer
+!docs
+!frontend
+!deploy/school/headers.py
+**/__pycache__
+**/tests
+**/node_modules
+**/.env
+**/.env.*
+**/*.env
+frontend/dist*
+frontend/verify-out
+frontend/public/local-media
+trainer/gpu/face_server

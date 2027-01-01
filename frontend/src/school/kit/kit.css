@@ -114,6 +114,17 @@ main:focus-visible { box-shadow: none; } /* it gets the focus after every new pa
 /* Windows high contrast takes the colours away: what is chosen keeps a filled field */
 @media (forced-colors: active) {
   :is(.ks-tab[aria-selected="true"], .ks-pager button[aria-current], :is(.sf-side, .sf-nav, .sf-more) a[aria-current]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  /* the same for every button that is pressed, and a line around what is only a field of colour: a switch, a bar, the parts of a quiz */
+  html[data-mod] button[aria-pressed="true"]:not(.st-round), html[data-mod] .st-round[aria-pressed="true"] > span { background: Highlight; color: HighlightText; border-color: Highlight; }
+  html[data-mod] .sf-views button, html[data-mod] .st-round > span { border: 1px solid ButtonText; }
+  html .sf-switch > span { border: 1px solid ButtonText; padding: 2px; }
+  html .sf-switch > span::before { background: ButtonText; }
+  html .sf-switch[aria-checked="true"] > span { background: Highlight; }
+  html .sf-switch[aria-checked="true"] > span::before { background: HighlightText; }
+  html :is(.sf-bar__track, .te-bar, .ks-progress__track, .st-blocks i, .si-way span) { border: 1px solid CanvasText; }
+  html :is(.sf-bar__track > span, .te-bar > span, .ks-progress__bar, .st-blocks i[data-done], .si-way span[data-on]) { background: Highlight; }
+  html .st-blocks i[data-now] { border: 3px solid CanvasText; }
+  html :is(.sf-card, .sf-sheet, .sf-drop, .ks-message) { border: 1px solid CanvasText; }
 }
 
 /* Tabs, as the pills of the website: white with a line, the chosen one dark. They wrap, so nothing is hidden on a phone. */

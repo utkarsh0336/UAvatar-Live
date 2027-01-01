@@ -8,18 +8,19 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import store
-from .settings import REPO, data
+from .settings import REPO, data, no_window
 
 
 @dataclass(frozen=True)
 class Tool:
-    models: tuple[str, ...]  # in trainer/store.py; the program gets their folders, and the first one brings the Python
+    models: tuple[str, ...]  # in trainer/store.py; the program gets their folders, and the first one brings the Python. None: a stand-in, in this Python
     program: str
     free_gb: float  # so much graphics memory has to be free before it starts
     kinds: tuple[str, ...] = ()  # the jobs that it does
@@ -34,6 +35,10 @@ TOOLS = {
 }
 if os.environ.get("TRAINER_CLIPS") == "full":  # a large rented card (Modal): the whole model in 16 bit, 20 steps with guidance. The owner's decision of 27 December 2026
     TOOLS["clips"] = Tool(("clips-full",), "trainer/steps/clips_full_program.py", 80.0, ("clip.make",))
+    TOOLS["clips-led"] = Tool(("clips-led", "clips-full"), "trainer/steps/clips_led_program.py", 88.0)  # clips.py asks for it when a film leads. Never tried with the real model
+if os.environ.get("TRAINER_CLIPS_STAND_IN") == "1":  # practice without a card: the three networks of the finishing need half an hour for a clip there, this needs seconds
+    TOOLS["finish"] = Tool((), "trainer/steps/finish_stand_in.py", 0.0, small=True)
+    TOOLS["clips-led"] = Tool(("clips-full", "clips-full"), "trainer/steps/clips_led_program.py", 0.0)  # its tiny model needs only the list of words and the scheduler
 
 
 class Ended(Exception):
@@ -80,8 +85,8 @@ class Hand:
         for model in tool.models:
             if not store.there(model):
                 raise Ended(f"The model is not on this PC yet. This loads it: “python -m trainer.store get {model}”")
-        self.name, self.process = name, subprocess.Popen([store.python(store.MODELS[tool.models[0]].python), "-X", "utf8", REPO / tool.program, *map(store.folder, tool.models)],
-                                                         cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+        self.name, self.process = name, subprocess.Popen([store.python(store.MODELS[tool.models[0]].python) if tool.models else sys.executable, "-X", "utf8", REPO / tool.program, *map(store.folder, tool.models)],
+                                                         cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8", creationflags=no_window())
         self.gpu = self._say("").get("gpu", "")
 
     def _say(self, line: str) -> dict:
@@ -112,7 +117,7 @@ HAND = Hand()
 
 def _smi(*question: str) -> list[str]:
     try:
-        return subprocess.run(["nvidia-smi", *question, "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=10, check=True,
+        return subprocess.run(["nvidia-smi", *question, "--format=csv,noheader,nounits"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, check=True,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip().splitlines()
     except (OSError, subprocess.SubprocessError):
         return []

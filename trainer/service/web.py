@@ -22,7 +22,7 @@ from starlette.exceptions import HTTPException
 
 from ..contract import calls, schema
 from ..settings import data, settings
-from . import docs
+from . import docs, lessons
 from .avatars import Service
 from .problems import Refused
 from .store import GONE, NO_ROOM
@@ -48,6 +48,10 @@ def application(service: Service, port: int, log: logging.Handler) -> FastAPI:
     app.add_exception_handler(Exception, _failed)
     app.add_middleware(Door, log=log, most=(service.limits.photos * service.limits.photo_mb + 10) * MB,
                        origins={f"http://{host}:{p}" for host in (HOST, "localhost") for p in (settings().page, port)})
+    mine = len(app.routes)
+    lessons.add(app, service)  # what the school asks for: a lesson in his voice, and his place in a class
+    for route in app.routes[mine:]:  # between the school and this service only: the contract with the pages, and /docs, do not have them
+        route.include_in_schema = False
     return app
 
 
@@ -166,7 +170,10 @@ class Running:
             self.server.run(sockets=[self.socket])
         finally:
             self.log.close()
-            self.service.close()
+            try:
+                self.service.school.close()
+            finally:
+                self.service.close()
 
     def end(self) -> None:
         self.server.should_exit = True

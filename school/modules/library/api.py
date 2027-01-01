@@ -27,7 +27,8 @@ from fastapi.responses import Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from school import db, events, rights
+from school import db, events, rights, vault
+from school.languages import CODES
 from school.limits import takes_files
 from school.modules.knowledge import offers as knowledge
 from school.people import Person, need
@@ -38,7 +39,7 @@ router = APIRouter()
 MOST_MB, MOST_DEEP, MOST_ROWS, BIN_DAYS = 60, 12, 500, 30
 SUBJECTS = [{"code": c, "name": n} for c, n in (("maths", "Mathematics"), ("science", "Science"), ("english", "English"), ("history", "History"))]  # UAvatar's own, as Cedar Hill has them
 WHY = {"name": "A student's name is on it.", "copy": "We may not copy it.", "class": "Not right for this class.", "wrong": "Something is wrong."}
-Language = Literal["", "en", "he", "ar"]
+Language = Literal["", *CODES]
 
 
 def _allowed(me: Person = need("teacher", "school_admin", "platform_admin")) -> Person:
@@ -153,8 +154,8 @@ def _folder_of_files(school_id: str) -> Path:
 
 def _content(school_id: str, file_hash: str) -> bytes:
     try:
-        return (_folder_of_files(school_id) / file_hash).read_bytes()
-    except OSError:
+        return vault.read(_folder_of_files(school_id) / file_hash)
+    except (OSError, vault.Locked):
         raise Refused(404, "The file is not there any more.", code="no_file") from None
 
 
@@ -496,7 +497,7 @@ def _send(school_id: str, r: dict) -> Response:
     if r["kind"] != "file":
         raise Refused(404, "There is no file here.", code="no_file")
     content = _content(school_id, r["file_hash"])
-    kind = {"pdf": "application/pdf", "text": "text/plain; charset=utf-8"}.get(r["format"], "application/octet-stream")
+    kind = {"pdf": "application/pdf", "text": "application/octet-stream" if content.startswith(b"PK") else "text/plain; charset=utf-8"}.get(r["format"], "application/octet-stream")
     if r["format"] == "picture":
         kind = "image/png" if content.startswith(b"\x89PNG") else "image/jpeg" if content.startswith(b"\xff\xd8") else "image/webp" if content[8:12] == b"WEBP" else "image/gif"
     show = "attachment" if kind == "application/octet-stream" else "inline"
@@ -561,17 +562,21 @@ def _keep(me: Person, at: str, content: bytes, name: str, subject: str, grade: i
                  file_name=name, file_hash=file_hash, size=len(content), reading="reading")
         path = _folder_of_files(me.school_id) / file_hash
         if not path.exists():
-            path.write_bytes(content)
+            vault.write(path, content)  # sealed on the disk
     job = threading.Thread(target=_read, args=(me.school_id, r["id"], kind, content, about), name=f"library-read-{r['id']}", daemon=True)
     job.start()
     job.join(wait)
     return r["id"]
 
 
+AT_ONCE = threading.Semaphore(2)  # files that are read at the same time: fifty large ones from one click must not take the whole computer
+
+
 def _read(school_id: str, id: UUID, kind: str, content: bytes, about: str) -> None:
     """What an avatar would find in it. A picture says only what somebody wrote about it: no model on this PC reads pictures yet."""
     try:
-        seen = knowledge.look_into(kind, content, about)
+        with AT_ONCE:
+            seen = knowledge.look_into(kind, content, about)
     except Refused:
         seen = {"pages": 0, "begins": "", "outline": [], "empty": []}
     except Exception:  # noqa: BLE001 - a strange file must not stay "is being read" for ever

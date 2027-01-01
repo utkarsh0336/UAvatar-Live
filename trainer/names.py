@@ -55,6 +55,7 @@ OTHERS = {
     "lips": ("face", "Lips and voice", "face/lips"),
     "lesson": ("teach", "The sample lesson", "lesson"),
 }
+OPTIONAL = ("look",)  # good to have, and an avatar is ready without it: 27 pictures and 8 poses passed every check in December 2026 without the look add-on, and no tool makes it yet
 LESSON = "lesson.json"  # the file of the sample lesson, in the form of contract.Lesson
 STARTS = "start.png"  # beside the clip of an expression: its best picture, where the live face begins
 TIMELINE = "timeline.json"  # beside it: its timeline, worked out by the service each time (trainer/live/timeline.py)

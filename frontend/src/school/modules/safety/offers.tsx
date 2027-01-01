@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Refused, call, standIn } from "../../kit/api";
 import { Badge, Btn, Cards, Chips, Go, None, Tall, Tile, useCompact, type IcName, type Kind } from "../../kit/simple";
 import { useTexts } from "../../kit/texts";
+import { LANGUAGES } from "../../kit/texts-core";
 import { Busy, Wrong } from "../../kit/ui";
 import "./safety.css";
 
@@ -39,9 +40,26 @@ export function Doors({ n, least = 200, label, doors }: { n: number; least?: num
   );
 }
 
-/** Saves a file of the service on this computer. */
-export async function fetchFile(path: string) {
-  const answer = await fetch(`/school-api${path}`, { credentials: "same-origin", headers: standIn.get() ? { "X-Stand-In": standIn.get() } : {} }).catch(() => {
+/** Prints one sheet, and only that: it is written into an empty frame of its own, so the page around it is not on the paper. */
+export function printPage(language: string, title: string, points: string[]) {
+  const safe = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const frame = Object.assign(document.createElement("iframe"), {
+    title,
+    srcdoc: `<!doctype html><html lang="${language}" dir="${LANGUAGES.find((l) => l.code === language)?.dir ?? "ltr"}"><meta charset="utf-8"><title>${safe(title)}</title><style>
+      body { font: 13pt/1.55 system-ui, sans-serif; margin: 0 6mm; } h1 { font-size: 20pt; line-height: 1.25; } li { margin-block: 3mm; }
+    </style><h1>${safe(title)}</h1><ul>${points.map((p) => `<li dir="auto">${safe(p)}</li>`).join("")}</ul></html>`,
+  });
+  frame.className = "ks-safety-paper";
+  frame.onload = () => (frame.contentWindow?.print(), setTimeout(() => frame.remove(), 60_000));
+  document.body.append(frame);
+}
+
+/** Saves a file of the service on this computer. With `body` it is asked for with a POST: a password never stands in an address. */
+export async function fetchFile(path: string, body?: unknown) {
+  const answer = await fetch(`/school-api${path}`, {
+    method: body === undefined ? "GET" : "POST", body: body === undefined ? undefined : JSON.stringify(body), credentials: "same-origin",
+    headers: { ...(body !== undefined && { "Content-Type": "application/json" }), ...(standIn.get() && { "X-Stand-In": standIn.get() }) },
+  }).catch(() => {
     throw new Refused(0, { say: "There is no connection.", do: "", code: "no_line" });
   });
   if (!answer.ok) throw new Refused(answer.status, await answer.json().catch(() => ({ say: `The service answers ${answer.status}.`, do: "", code: "mistake" })));

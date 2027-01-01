@@ -11,11 +11,13 @@ Wrong tries are slowed down for the person and for the address, and a wrong name
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from uuid import UUID
 
 import psycopg
+from anyio import CapacityLimiter, to_thread
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
@@ -111,8 +113,11 @@ def by_cookie(request: Request) -> Person | None:
     if not token or len(token) > 100:
         return None
     with db.door() as c:
-        s = c.execute("""select person_id, school_id, factors, started, seen < now() - interval '1 minute' as old from people.session
-                         where token = %s and step = 'in' and ends > now() and seen > now() - %s""", (guard.token_hash(token), IDLE)).fetchone()
+        # A school may let a session end sooner (um.sign_rule). In the same question, because every call of everybody asks it.
+        s = c.execute("""select s.person_id, s.school_id, s.factors, s.started, s.seen < now() - interval '1 minute' as old
+                         from people.session s left join um.sign_rule r on r.school_id = s.school_id
+                         where s.token = %s and s.step = 'in' and s.ends > now() and s.seen > now() - least(%s, make_interval(mins => r.idle_minutes))
+                           and (r.id is null or s.started > now() - make_interval(hours => r.longest_hours))""", (guard.token_hash(token), IDLE)).fetchone()
         if not s:
             return None
         a = account(c, str(s["person_id"]), str(s["school_id"] or ""))
@@ -169,6 +174,12 @@ def logged(me: Person, what: str | tuple[str, ...], whom: str, **detail) -> None
     with db.school(me) if me.school_id else db.platform() as c:
         for one in (what,) if isinstance(what, str) else what:
             events.audit(c, me, one, whom, **detail)
+
+
+def _shortest(a: Account) -> int:
+    """How long a new password has to be in this school: our rule, or more when its office asks for more (module 12, um/duties.py)."""
+    rule = ask("um.sign_rule", a.school_id, stand_in=None) if a.school_id else None
+    return max(guard.SHORTEST, (rule or {}).get("shortest") or 0)
 
 
 def about(a: Account) -> tuple[str, ...]:
@@ -290,8 +301,15 @@ def ways() -> Ways:
     return Ways(practice=practice(), shortest=guard.SHORTEST, factor_for=sorted(FACTOR_ROLES), idle_hours=IDLE // timedelta(hours=1), longest_hours=LIFE["in"] // timedelta(hours=1), people=practising())
 
 
+AT_ONCE = CapacityLimiter(min(4, max(2, (os.cpu_count() or 4) // 2)))  # one password costs 134 MB and a processor for about 0.4 s. A class that signs in together waits here, in no thread, and the lessons go on
+
+
 @router.post("/sign-in", openapi_extra=OPEN)
-def sign_in(typed: SignIn, request: Request, answer: Response) -> Step:
+async def sign_in(typed: SignIn, request: Request, answer: Response) -> Step:
+    return await to_thread.run_sync(check_in, typed, request, answer, limiter=AT_ONCE)
+
+
+def check_in(typed: SignIn, request: Request, answer: Response) -> Step:
     address, login = where_from(request), login_key(typed.login)
     with db.door() as c:
         named = accounts(c, typed.login)
@@ -373,8 +391,12 @@ def enrol(typed: Code, request: Request, answer: Response) -> Step:
 
 
 @router.post("/start", openapi_extra=OPEN)
-def start(typed: Start, request: Request, answer: Response) -> Step:
+async def start(typed: Start, request: Request, answer: Response) -> Step:
     """The first time, or after a new card: the start code from the office and a password of one's own. It works once."""
+    return await to_thread.run_sync(first_password, typed, request, answer, limiter=AT_ONCE)
+
+
+def first_password(typed: Start, request: Request, answer: Response) -> Step:
     address, login = where_from(request), login_key(typed.login)
     code = guard.tidy_code(typed.code)
     with db.door() as c:
@@ -383,7 +405,7 @@ def start(typed: Start, request: Request, answer: Response) -> Step:
             raise slowed(seconds)
         found = [a for a in named if a.secret.get("start_code") and datetime.fromisoformat(a.secret["start_until"]) > datetime.now().astimezone()]
         right = next((a for a in found if guard.keyed("start", a.id, code) == a.secret["start_code"]), None)
-    problem = right and guard.password_problem(typed.password, *about(right))
+    problem = right and guard.password_problem(typed.password, *about(right), shortest=_shortest(right))
     if not right:
         note(login, address, "start", False, found[0] if len(found) == 1 else None, "people.sign_in_failed")
         raise Refused(401, "The name or the start code is not right.", "Check both. A start code works once and for 14 days; the office of your school gives you a new one.", code="wrong_start")
@@ -393,6 +415,8 @@ def start(typed: Start, request: Request, answer: Response) -> Step:
         if not c.execute(f"""update {right.table} set password = %s, password_at = now(), start_code = '', start_until = null, factor = '', factor_on = false, factor_step = 0, spare = '{{}}'
                              where {right.key} = %s and start_code = %s""", (guard.hash_password(typed.password), right.id, right.secret["start_code"])).rowcount:
             raise Refused(401, "The name or the start code is not right.", code="wrong_start")  # used a moment ago by another call
+        if right.table == "people.secret":  # the office gave him a new card: what it had stopped is open again
+            c.execute("update people.secret set stopped_at = null where person_id = %s", (right.id,))
         c.execute("delete from people.session where person_id = %s", (right.id,))  # every other device is signed out
         right.secret |= {"factor_on": False}
         step = begin(c, right, address, answer)
@@ -459,7 +483,7 @@ def password(typed: NewPassword, request: Request, answer: Response, me: Person 
     if not guard.check_password(typed.old, a.secret["password"]):
         note(login, address, "password", False, a, "people.sign_in_failed")
         raise Refused(401, "The old password is not right.", code="wrong_password")
-    if problem := guard.password_problem(typed.new, *about(a)):
+    if problem := guard.password_problem(typed.new, *about(a), shortest=_shortest(a)):
         raise Refused(422, "This password is not safe enough.", code=problem)
     with db.door() as c:
         c.execute(f"update {a.table} set password = %s, password_at = now() where {a.key} = %s", (guard.hash_password(typed.new), a.id))
@@ -467,6 +491,31 @@ def password(typed: NewPassword, request: Request, answer: Response, me: Person 
         if request.cookies.get(cookie()):  # signed in with a cookie, not a practice stand-in: this device stays in
             session(c, a, "in", me.factors, address, answer)
     logged(me, "people.password_changed", a.uid)
+
+
+def slow(request: Request, what: str, wrong: bool) -> None:
+    """Wrong tries at a door without a person, such as the code of a classroom box (offers.py). They count for the address, together with those of the sign-in."""
+    address = where_from(request)
+    if wrong:
+        return note(guard.keyed(what, address), address, what, False)
+    with db.door() as c:
+        if seconds := wait(c, "", address):  # only the rule for an address: nobody has a name here
+            raise slowed(seconds)
+
+
+def sure(me: Person, typed: str, request: Request) -> None:
+    """The own password once more before something that cannot be taken back (offers.py)."""
+    a, address, login = me_account(me), where_from(request), guard.keyed("password", me.id)
+    with db.door() as c:
+        if seconds := wait(c, login, address):
+            raise slowed(seconds)
+    if not a.secret.get("password"):
+        if practice():
+            return  # a person of the practice list, who never signed in
+        raise Refused(409, "You have no password of your own yet.", "The office of your school gives you a card with a start code.", code="no_password")
+    if not guard.check_password(typed, a.secret["password"]):
+        note(login, address, "password", False, a, "people.sign_in_failed")
+        raise Refused(401, "The password is not right.", code="wrong_password")
 
 
 @router.post("/sign-out-everywhere", status_code=204)
@@ -559,6 +608,27 @@ def unlock(id: UUID, me: Person = need("school_admin")) -> None:
             raise Refused(404, "There is no such person.", code="no_person")
         c.execute("delete from people.attempt where not ok and at > now() - interval '15 minutes' and (person_id = %s or login = any(%s))", (a.id, _keys(a)))
     logged(me, "people.unlocked", a.uid)
+
+
+@router.post("/accounts/{id}/stop", status_code=204)
+def stop(id: UUID, me: Person = need("school_admin")) -> None:
+    """A telephone was stolen, a password was seen, or somebody else sits in the account: it ends everywhere at once and the old password opens nothing any more.
+    The person comes back with a new card or invitation, and staff then set up the second factor anew."""
+    if str(id) == me.id:
+        raise Refused(409, "This is your own account.", "Use \"Sign out everywhere\" in your account, or ask another administrator.", code="own_account")
+    with db.door() as c:
+        a = account(c, str(id), me.school_id)
+        if not a or a.school_id != me.school_id:
+            raise Refused(404, "There is no such person.", code="no_person")
+        c.execute("update people.secret set password = '', password_at = null, start_code = '', start_until = null, stopped_at = now() where person_id = %s", (a.id,))
+        n = c.execute("delete from people.session where person_id = %s", (a.id,)).rowcount
+    logged(me, "people.stopped", a.uid, number=n)
+
+
+def stop_all() -> int:
+    """After a leaked SCHOOL_KEY or a stolen database: nobody is signed in any more, in no school. The passwords stay. `python -m school.modules.people stop-all`."""
+    with db.door() as c:
+        return c.execute("delete from people.session").rowcount
 
 
 class Card(BaseModel):

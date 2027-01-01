@@ -104,3 +104,18 @@ export async function leaving(): Promise<void> {
   window.dispatchEvent(new CustomEvent("uav-leaving", { detail: waits }));
   await Promise.allSettled(waits);
 }
+
+/** Many calls for the same list at once (thirty hands in a class): one load at a time, and one more after the last call. */
+export function oneByOne(load: () => Promise<unknown>): () => void {
+  let busy = false, again = false;
+  const go = async () => {
+    if (busy) return void (again = true);
+    busy = true;
+    do {
+      again = false;
+      await load().catch(() => undefined);
+    } while (again);
+    busy = false;
+  };
+  return () => void go();
+}

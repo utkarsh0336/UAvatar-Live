@@ -4,14 +4,14 @@ import type { Me } from "../../kit/pages";
 import { Ask, Badge, Btn, Cards, Chips, Face, Fold, Lines, Link, Many, None, Note, OneFold, Page, Quiet, Say, Sheet, Tall, Tile, useCompact } from "../../kit/simple";
 import { useTexts } from "../../kit/texts";
 import { Busy, Select, TextInput, Wrong, tell } from "../../kit/ui";
-import { THINGS, fullName, useDo, useRoomName, type Klass, type Pupil, type Room, type Thing } from "./office";
+import { THINGS, fullName, useClasses, useDo, useRoomName, type Klass, type Pupil, type Room, type Thing } from "./office";
 
 const isOff = (r: Room) => !r.on && !r.blocked && !r.waiting && !!r.last_seen;
 
 /** Canvas "SmRooms": every classroom and whether it works. */
 export function Rooms({ me }: { me: Me }) {
   const { t, date } = useTexts(), small = useCompact(), roomName = useRoomName();
-  const rooms = useCall<Room[]>("/masters/rooms"), classes = useCall<Klass[]>("/masters/classes"), [open, setOpen] = useState(""), [code, setCode] = useState<Made>();
+  const rooms = useCall<Room[]>("/masters/rooms"), classes = useClasses(), [open, setOpen] = useState(""), [code, setCode] = useState<Made>();
   const error = [rooms, classes].find((x) => x.error && !x.data)?.error, again = () => (rooms.again(), classes.again());
   if (error) return <Wrong error={error} again={again} />;
   if (!rooms.data || !classes.data) return <Busy />;

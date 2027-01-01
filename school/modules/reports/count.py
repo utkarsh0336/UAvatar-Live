@@ -117,11 +117,11 @@ def word(value: float | None) -> str:
     return "sure" if value >= SURE else "on_the_way" if value >= HELP else "more_practice"
 
 
-def levels(c: psycopg.Connection, student_id: str) -> dict:
-    """The offer reports.levels: {topic code: {"level": 0 to 1, "answers": n}}; a topic with fewer than five marked answers is missing."""
+def levels(c: psycopg.Connection, student_id: str, subject: str | None = None) -> dict:
+    """The offer reports.levels: {topic code: {"level": 0 to 1, "answers": n}}; a topic with fewer than five marked answers is missing. With `subject` (an id) only its topics."""
     by_topic = defaultdict(list)
     for r in answers(c, [str(student_id)]):
-        if r["topic"]:
+        if r["topic"] and (subject is None or r["subject"] == subject):
             by_topic[r["topic"]].append(r)
     found = {}
     for topic, rows in sorted(by_topic.items()):

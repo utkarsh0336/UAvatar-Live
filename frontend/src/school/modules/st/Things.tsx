@@ -23,6 +23,7 @@ export function Things({ params, me }: { params: Record<string, string>; me: Me 
   const line = useLine(), lessons = useCall<Thing[]>("/st/things"), quizzes = useCall<Quiz[]>("/learning/quizzes");
   const [kind, setKind] = useState<"lessons" | "exercises">("lessons"), [kept, setKept] = useState(() => keptThings(me.uid)), [all, setAll] = useState(false);
   const cut = line.mode === "offline" || lessons.error?.status === 0, there = lessons.data ?? (cut ? kept : undefined), saved = (id: string) => kept.some((k) => k.id === id);
+  const here = (id: string) => saved(id) || (line.mode === "offline" && !!lessons.data); // module 19 loads the lessons in writing before, by itself
   useEffect(() => {
     if (!cut || !lessons.error) return;
     const i = setTimeout(() => (lessons.again(), quizzes.error && quizzes.again()), 5000); // when the line is back the rest comes by itself
@@ -38,14 +39,14 @@ export function Things({ params, me }: { params: Record<string, string>; me: Me 
         <Cards n={there.length === 3 ? 2 : Math.min(3, there.length + 1)} grow gap={18}>
           {there.slice(0, all ? undefined : FEW).map((x, i) => (
             <Tile key={x.id} none className="st-thing sf-view" href={`/st/things/${x.id}`}>
-              <span className="st-thing__view" data-dim={(cut && !saved(x.id)) || undefined}><Stage pose={POSES[i % 3]} lines={boardLines(x)} /></span>
-              <span className="st-thing__foot"><span><b dir="auto">{x.title}</b>{x.subject && <Subject name={x.subject} />}</span>{saved(x.id) ? <span className="st-word" data-good><Ic name="ok" size={17} weight={2.3} />{t("st.things.saved")}</span> : cut && <span className="st-word">{t("st.things.waits")}</span>}</span>
+              <span className="st-thing__view" aria-hidden="true" data-dim={(cut && !here(x.id)) || undefined}><Stage pose={POSES[i % 3]} lines={boardLines(x)} /></span>
+              <span className="st-thing__foot"><span><b dir="auto">{x.title}</b>{x.subject && <Subject name={x.subject} />}</span>{here(x.id) ? <span className="st-word" data-good><Ic name="ok" size={17} weight={2.3} />{t("st.things.saved")}</span> : cut && <span className="st-word">{t("st.things.waits")}</span>}</span>
               {there.length < 3 && <InShort thing={x} />}
             </Tile>
           ))}
           {there.length > FEW && !all ? <Tall top={<Badge icon="dots" size={56} />} name={t("st.all")} dash onClick={() => setAll(true)} />
-            : cut ? <Tall top={<Badge icon="wifioff" kind="info" size={56} />} name={t("st.things.offline")} sub={t("st.things.rest")} />
-            : rest.length ? <Tall top={<Badge icon="download" size={56} />} name={t("st.things.save_all")} sub={t("st.things.for_days")} dash onClick={() => rest.forEach(keep)} />
+            : cut && !there.every((x) => here(x.id)) ? <Tall top={<Badge icon="wifioff" kind="info" size={56} />} name={t("st.things.offline")} sub={t("st.things.rest")} />
+            : rest.length && !cut ? <Tall top={<Badge icon="download" size={56} />} name={t("st.things.save_all")} sub={t("st.things.for_days")} dash onClick={() => rest.forEach(keep)} />
               : <Tall top={<Badge icon="ok" kind="good" size={56} />} name={t("st.things.all_saved")} sub={t("st.things.for_days")} />}
         </Cards>
       )}

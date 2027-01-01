@@ -1,0 +1,8 @@
+[Unit]
+Description=Starts a copy of the school service again that does not answer (deploy/school/server.py mend)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/uavatar/deploy/school/server.py mend

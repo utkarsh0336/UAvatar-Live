@@ -1,18 +1,20 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { call, useCall, type Refused } from "../../kit/api";
+import { Offered } from "../../kit/offers";
+import type { Me } from "../../kit/pages";
 import { go } from "../../kit/router";
-import { Badge, Btn, Cards, Fold, Line, Lines, Need, None, Note, OneFold, Page, Sheet } from "../../kit/simple";
+import { Badge, Btn, Cards, Fold, Line, Lines, Need, None, Note, OneFold, Page, Sheet, Tag } from "../../kit/simple";
 import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, Wrong } from "../../kit/ui";
 import { Answered } from "./Answer";
 import { Blocks, Subject, useDay, waits, type Quiz } from "./parts";
 import { Art } from "./pictures";
-import type { Paper } from "./paper";
+import type { OwnQuiz, Paper } from "./paper";
 
 /** Canvas "StQuiz": what can be answered now, large; what the teacher reads and what is done, one line each. */
-export function Quizzes() {
+export function Quizzes({ me }: { me: Me }) {
   const { t } = useTexts();
-  const { data, error, again } = useCall<Quiz[]>("/learning/quizzes");
+  const { data, error, again } = useCall<OwnQuiz[]>("/learning/quizzes");
   const [open, setOpen] = useState<"" | "read" | "done">(""), [all, setAll] = useState(false);
   if (!data) return <Page title={t("st.quizzes.title")}>{error ? <Wrong error={error} again={again} /> : <Busy />}</Page>;
   const inClass = data.filter((q) => q.place === "class" && q.state === "open"), now = [...inClass, ...data.filter(waits)], read = data.filter((q) => q.sent && !q.released_at), done = data.filter((q) => q.released_at && q.points !== null);
@@ -31,6 +33,7 @@ export function Quizzes() {
           {done.length > 0 && <Need icon="ok" kind="good" text={t("st.quizzes.done", { n: done.length })} act={t("st.look.open")} onClick={() => setOpen("done")} />}
         </Cards>
       )}
+      <Offered name="box.Ahead" me={me} />
       {open === "read" && (
         <Sheet title={t("st.reads.title")} sub={t("st.reads.sub")} width={560} foot={<Btn onClick={() => setOpen("")}>{t("kit.close")}</Btn>} onClose={() => setOpen("")}>
           {read.length === 1 ? <><h3 className="st-h3" dir="auto">{read[0].title}</h3><Own quiz={read[0]} /></> : <OneFold><Lines>{read.map((q) => <Fold key={q.id} icon="pen" label={subjectName(t, q.subject)} value={q.title}><Own quiz={q} /></Fold>)}</Lines></OneFold>}
@@ -45,26 +48,28 @@ export function Quizzes() {
   );
 }
 
-function QuizCard({ quiz: q, main }: { quiz: Quiz; main: boolean }) {
-  const { t } = useTexts();
+function QuizCard({ quiz: q, main }: { quiz: OwnQuiz; main: boolean }) {
+  const { t, language } = useTexts(), why = q.why[0], id = useId();
   const day = useDay();
   const started = useCall<Paper>(q.started ? `/learning/quizzes/${q.id}/play` : ""), [wrong, setWrong] = useState<Refused>();
   const n = started.data ? Object.keys(started.data.answers).length : 0, today = new Date().toLocaleDateString("sv");
   const until = q.due_at ? `, ${t("st.until", { when: day(q.due_at, today) })}` : "", there = `/st/quizzes/${q.id}`;
   // with a time limit the page says so first; without one it begins at once
-  const begin = () => (q.started || q.place === "class" || q.minutes ? go(there) : void call("POST", `/learning/quizzes/${q.id}/start`).then(() => go(there), setWrong));
+  const begin = () => (q.started || q.place === "class" || q.minutes ? go(there) : void call("POST", `/learning/quizzes/${q.id}/start`).then(() => go(there), (no: Refused) => (no.status === 0 ? go(there) : setWrong(no)))); // without a line the first answer starts it in the school (module 19)
   return (
     <section className="sf-card sf-card--none st-quiz" aria-label={q.title}>
       <Art subject={q.subject} />
       <div className="st-quiz__in">
         <div>
           <Subject name={q.subject} />
-          <h2 dir="auto">{q.title}</h2>
+          <h2 dir="auto" id={id}>{q.title}</h2>
           <p className="sf-quiet">{q.place === "class" ? t("st.quizzes.in_class") : n ? t("st.quizzes.so_far", { a: n, b: q.questions }) : t("st.quizzes.questions", { n: q.questions })}{until}</p>
+          {why && <p className="sf-quiet">{t("st.level.why", { topic: why.names[language] || why.names.en, n: why.right, of: why.of })}</p>}
+          {q.reminded_at && !q.sent && <Tag kind="warn" icon="bell">{t("st.level.reminded")}</Tag>}
         </div>
         {q.place === "home" && <Blocks n={q.questions} done={n} now={n} label={t("st.quizzes.so_far", { a: n, b: q.questions })} />}
         <Wrong error={wrong} />
-        <Btn kind={main ? "primary" : "soft"} round large wide onClick={begin}>{t(n >= q.questions ? "st.play.hand_in" : q.started ? "st.go_on" : "st.start")}</Btn>
+        <Btn kind={main ? "primary" : "soft"} round large wide id={`${id}do`} aria-labelledby={`${id}do ${id}`} onClick={begin}>{t(n >= q.questions ? "st.play.hand_in" : q.started ? "st.go_on" : "st.start")}</Btn>
       </div>
     </section>
   );

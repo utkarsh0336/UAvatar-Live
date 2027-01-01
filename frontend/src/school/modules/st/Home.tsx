@@ -7,6 +7,7 @@ import { useStart, type StartPage, type TodayLesson } from "../../kit/start";
 import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, TextInput, tell, Wrong } from "../../kit/ui";
 import type { Script, Session } from "../classroom/offers";
+import type { OwnQuiz } from "./paper";
 import { endOf, Subject, useDay, waits, type Quiz } from "./parts";
 import type { Thing } from "./kept";
 import { boardOf, linesOf, Reading } from "./Written";
@@ -18,7 +19,7 @@ const LOOK = 15_000; // the button Join comes by itself when the teacher starts,
 /** Canvas "St": the class that runs now, and what comes next. */
 export function Home({ me }: { me: Me }) {
   const { t } = useTexts();
-  const start = useStart(), quizzes = useCall<Quiz[]>("/learning/quizzes"), things = useCall<Thing[]>("/st/things"), { data: calls, error, again } = useCall<Session[]>("/classroom/mine");
+  const start = useStart(), quizzes = useCall<OwnQuiz[]>("/learning/quizzes"), things = useCall<Thing[]>("/st/things"), { data: calls, error, again } = useCall<Session[]>("/classroom/mine");
   const [seen, setSeen] = useState<Planned>(), [code, setCode] = useState(false);
   const day = useDay();
   useEffect(() => {
@@ -47,7 +48,7 @@ export function Home({ me }: { me: Me }) {
             ))}
             {open.map((q) => (
               <Tile key={q.id} className="st-next" href={`/st/quizzes/${q.id}`}>
-                <span className="st-next__at">{q.due_at ? t("st.until", { when: day(q.due_at, page.today) }) : t("st.home.quiz")}{q.due_at && <Tag kind="live">{t("st.home.quiz")}</Tag>}</span>
+                <span className="st-next__at">{q.due_at ? t("st.until", { when: day(q.due_at, page.today) }) : t("st.home.quiz")}{q.reminded_at ? <Tag kind="warn" icon="bell">{t("st.level.reminded")}</Tag> : q.due_at && <Tag kind="live">{t("st.home.quiz")}</Tag>}</span>
                 <b dir="auto">{q.title}</b>
                 <Subject name={q.subject} />
               </Tile>

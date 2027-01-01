@@ -25,7 +25,7 @@ from pathlib import Path
 
 from .files import write
 from .lists import load
-from .settings import REPO, big, same_text
+from .settings import REPO, big, no_window, same_text
 
 PAGE = "https://huggingface.co/"
 SPARE = 20 * 2**30  # so much of the disk stays free
@@ -65,6 +65,10 @@ MODELS = {  # by the id in trainer/data/models.json
     # The whole model, in 32 bit as its makers give it (117.5 GB): only for a large rented card, in the Volume of Modal. steps/clips_full_program.py says how
     "clips-full": Model("Wan2.2-I2V-A14B-full", "Wan-AI/Wan2.2-I2V-A14B-Diffusers", "596658fd9ca6b7b71d5057529bbf319ecbc61d74",
                         ("transformer/*", "transformer_2/*", "text_encoder/*", "tokenizer/*", "vae/*", "scheduler/*", "model_index.json"), "apache-2.0", "clips", 3.0),
+    # A large movement that a real adult has shown in a film (69.4 GB): only its two halves, everything else comes from "clips-full". Written down on 1 January 2027, never loaded and
+    # never tried; its page says Apache 2.0. steps/clips_led_program.py says how
+    "clips-led": Model("Wan2.2-VACE-Fun-A14B", "alibaba-pai/Wan2.2-VACE-Fun-A14B", "4438caabbfdd7437bbb0283d86cb200d1b7223ba",
+                       ("high_noise_model/*", "low_noise_model/*"), "apache-2.0", "clips", 3.0, with_it=("clips-full",)),
     # The three small ones that finish a clip share one Python and one program (steps/finish_program.py)
     "cutout": Model("BiRefNet", "ZhengPeng7/BiRefNet", "ee8863f3d5a45cee9a24359528309b5b8b8ced06",
                     ("BiRefNet_config.py", "birefnet.py", "config.json", "model.safetensors"), "mit", "finish", 3.0),
@@ -209,15 +213,15 @@ def environment(name: str, say: str) -> None:
     wanted = REPO / f"trainer/requirements-{name}.txt"
     if not python(name).is_file():
         venv.create(big(f"envs/{name}"), with_pip=True)
-    subprocess.run([python(name), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", wanted], check=True)
+    subprocess.run([python(name), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", wanted], check=True, creationflags=no_window())
     if alone := re.findall(r"^# alone: (\S+)$", wanted.read_text("utf-8"), re.M):  # packages that ask for much more than what is used of them
-        subprocess.run([python(name), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-deps", *alone], check=True)
+        subprocess.run([python(name), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-deps", *alone], check=True, creationflags=no_window())
     (big(f"envs/{name}") / "packages.txt").write_bytes(wanted.read_bytes())
 
 
 # --- the program of a model ---
 def _git(*words: str, at: Path) -> str:
-    return subprocess.run(["git", "-C", at, *words], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+    return subprocess.run(["git", "-C", at, *words], capture_output=True, text=True, encoding="utf-8", check=True, creationflags=no_window()).stdout.strip()
 
 
 def _code_there(id: str) -> bool:
@@ -233,7 +237,7 @@ def _load_code(id: str) -> None:
     (address, version), to = MODELS[id].code, folder(id) / "code"
     try:
         if not (to / ".git").is_dir():
-            subprocess.run(["git", "init", "--quiet", to], check=True)
+            subprocess.run(["git", "init", "--quiet", to], check=True, creationflags=no_window())
         _git("fetch", "--quiet", "--depth", "1", address, version, at=to)
         _git("-c", "advice.detachedHead=false", "checkout", "--quiet", "--force", version, at=to)
     except (OSError, subprocess.CalledProcessError):

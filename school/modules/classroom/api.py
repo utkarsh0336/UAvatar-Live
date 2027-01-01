@@ -20,15 +20,18 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from school import db, events, rights
+from school.languages import FIRST, Language, direction
 from school.offers import ask
 from school.people import Person, need
 from school.problems import Refused
 
-from . import live, manner, teacher
+from . import answers, bridge, ear, helps, judge, live, manner, teacher, tongue, voice
+from .says import AGAIN, GREETING, HELLO, NOT_SURE, asked_by, wants_again
 from .teacher import Asked, Media, Reply
 
 router = APIRouter()
-router.include_router(manner.router)
+for part in (manner, answers, helps, ear):
+    router.include_router(part.router)
 
 State = Literal["planned", "running", "paused", "taken_over", "ended"]
 # Which change of state is possible. The human teacher may make all of them; the avatar and the line only stop a running lesson.
@@ -37,14 +40,6 @@ ALLOWED: dict[str, set[str]] = {"planned": {"running", "ended"}, "running": {"pa
 CODE_SIGNS = "23456789ABCDEFGHJKMNPQRSTVWXYZ"  # no 0, 1, I, L, O, U: a code is read from far away
 PICTURES = {"again": "Please say that again.", "example": "Can you show me an example?", "not_understood": "I did not understand that.",
             "slower": "Please speak more slowly.", "help": "I need help."}
-# What he says before an answer. With a name only when the student signed in or the teacher said yes (PDF 6.2); otherwise in a friendly form without a name.
-GREETING = {"en": ("Good question, {name}.", "Good question, thank you for asking."), "he": ("שאלה טובה, {name}.", "שאלה טובה, תודה ששאלת."),
-            "ar": ("سؤال جيد يا {name}.", "سؤال جيد، شكرًا لأنك سألت.")}
-AGAIN = {"en": "Of course, once more.", "he": "בטח, עוד פעם.", "ar": "بالتأكيد، مرة أخرى."}
-# What he says before an answer when he may not say a name: a sentence that he has a sound for. Without a sound: GREETING.
-HELLO = {"en": ("That is an important question.", "Let us look at that together.")}
-NOT_SURE = {"en": "I am not sure about that. I will pass your question on to your teacher.", "he": "אני לא בטוח בזה. אעביר את השאלה שלך למורה.",
-            "ar": "لست متأكدًا من ذلك. سأنقل سؤالك إلى معلمك."}
 
 
 # --- what goes out ---------------------------------------------------------------------------------------------------------------------------------------------
@@ -55,6 +50,8 @@ class Clock(BaseModel):
     playing: bool
     wait: float = 0
     """It runs again after so many seconds: he answers a question meanwhile."""
+    rate: float = 1
+    """So many seconds of the lesson go by in one second. 0.85: the teacher has asked him to go slower."""
 
 
 class Session(BaseModel):
@@ -76,6 +73,8 @@ class Session(BaseModel):
     approval: bool
     """His answers wait for the teacher's yes."""
     mode: str
+    language: str = FIRST
+    """In which he gives this lesson: the board, his words and his answers."""
     clock: Clock
     present: int
     students: int
@@ -94,6 +93,7 @@ class ClassChoice(Choice):
     grade: int
     students: int
     students_may_use: bool
+    avatar_id: UUID | None = None  # who teaches this class: what the School Master chose for its grade (manner.py); the teacher may take another one of the school
 
 
 class LessonChoice(Choice):
@@ -136,6 +136,8 @@ class LessonOut(BaseModel):
     """What he writes on the board, line by line."""
     questions: int
     """How many questions of students he has an answer ready for."""
+    languages: list[dict] = []
+    """In which he can give it, its own first: {"language", "title", "own", "read_by", "changed"}. read_by "": nobody who speaks it as a mother tongue has read it yet."""
 
 
 class Ahead(BaseModel):
@@ -178,7 +180,15 @@ class QuestionOut(BaseModel):
     proposal: list[str]
     note: str
     practice: str = ""
+    own: list[str] = []
+    """The answer for the page of this student in the own language, when that is not the language of the lesson."""
+    own_language: str = ""
     at: datetime
+
+
+class RoomOut(BaseModel):
+    without: int
+    """So many students of this class may not be heard: their parents have not said yes to the voice. A number and never a name, because this page is on the big screen."""
 
 
 class TicketOut(BaseModel):
@@ -195,6 +205,12 @@ class New(BaseModel):
     day: date | None = None
     """For later: the day and the hour at the school. Without them: now."""
     at: str = Field("", pattern=r"^(([01]\d|2[0-3]):[0-5]\d)?$")
+    language: Language | None = None
+    """In which he gives it: one that the lesson has. Without it: the lesson's own."""
+
+
+class InLanguage(BaseModel):
+    language: Language
 
 
 class HandOf(BaseModel):
@@ -202,7 +218,7 @@ class HandOf(BaseModel):
 
 
 class Do(BaseModel):
-    what: Literal["start", "stop", "go_on", "take_over", "give_back", "end", "back", "mute", "unmute", "approval_on", "approval_off", "skip"]
+    what: Literal["start", "stop", "go_on", "take_over", "give_back", "end", "back", "mute", "unmute", "approval_on", "approval_off", "skip", "slower", "usual"]
     step: str = Field("", max_length=40)
 
 
@@ -221,6 +237,8 @@ class Here(BaseModel):
 
 
 class Question(BaseModel):
+    person_id: UUID | None = None
+    """Only from the teacher's device: the student whom the teacher lets speak. He answers this student by the name."""
     way: Literal["text", "picture"]
     text: str = Field("", max_length=500)
     picture: Literal["", "again", "example", "not_understood", "slower", "help"] = ""
@@ -245,26 +263,34 @@ class TicketIn(BaseModel):
 
 # --- the session and its clock ---------------------------------------------------------------------------------------------------------------------------------
 
-READ = """select s.id, s.state, s.class_id, s.lesson_id, s.avatar_id, s.teacher_id, s.mode, s.planned_at, s.started_at, s.ended_at,
-                 k.name as class_name, k.grade, coalesce(l.title, '') as lesson_title, l.body, coalesce(a.name, '') as avatar_name, coalesce(a.trainer_id, '') as trainer_id,
+READ = """select s.id, s.school_id, s.state, s.class_id, s.lesson_id, s.avatar_id, s.teacher_id, s.mode, s.planned_at, s.started_at, s.ended_at,
+                 k.name as class_name, k.grade, coalesce(o.title, l.title, '') as lesson_title, coalesce(o.body, l.body) as body, coalesce(w.language, '') as chosen, coalesce(a.name, '') as avatar_name, coalesce(a.trainer_id, '') as trainer_id,
                  r.code, r.teacher, r.position, r.since, r.muted, r.approval, r.skipped,
+                 coalesce(w.spoken, '') as spoken, coalesce(w.rate, 1) as rate, coalesce(w.held, '') as held, coalesce(w.praised, '') as praised,
                  (select count(*) from classroom.participant p where p.session_id = s.id) as present,
                  (select count(*) from core.class_student x where x.class_id = s.class_id) as students
-          from core.session s join classroom.run r on r.session_id = s.id join core.class k on k.id = s.class_id
-          left join core.lesson l on l.id = s.lesson_id left join core.avatar a on a.id = s.avatar_id"""
+          from core.session s join classroom.run r on r.session_id = s.id left join classroom.talk w on w.session_id = s.id join core.class k on k.id = s.class_id
+          left join core.lesson l on l.id = s.lesson_id left join core.avatar a on a.id = s.avatar_id
+          left join languages.lesson o on o.lesson_id = s.lesson_id and o.language = nullif(w.language, '')"""  # the words in the language of this class (module 7)
 
 _scripts: dict[tuple, tuple[float, dict]] = {}
 
 
 def the_script(row: dict) -> dict:
     """The lesson as the screens play it, kept for a minute: reading his folder for every call would be slow."""
-    key = (str(row["id"]), tuple(row["skipped"] or ()))
+    key = (str(row["id"]), tuple(row["skipped"] or ()), row["spoken"], row["chosen"])
     now = datetime.now(UTC).timestamp()
     if key in _scripts and now - _scripts[key][0] < 60:
         return _scripts[key][1]
     media = Media(row["trainer_id"]) if row["trainer_id"] else None
     look = media.look() if media else {"clips": {}, "poses": {}, "lesson": "", "name": "", "ai": True, "own_voice": False, "found": False}
-    made = teacher.script(row["body"] or {}, look, media, list(row["skipped"] or ())) | {"look": look}
+    made = teacher.script(row["body"] or {}, look, media, list(row["skipped"] or ()), row["spoken"])
+    made["look"] = look | {"sayings": made["sayings"]}
+    for i, step in enumerate(made["steps"]):  # a question that a student can answer: with choices where the answer is a number. Which one is right is never sent
+        if step["event"] == "ask.class" and (want := judge.expected(made["steps"], i)):
+            step["answer"] = {"choices": want.choices}
+    for old in [k for k, (at, _) in list(_scripts.items()) if now - at >= 60]:  # else every lesson of the year stays in the memory
+        _scripts.pop(old, None)
     _scripts[key] = (now, made)
     return made
 
@@ -277,11 +303,11 @@ def clock(row: dict, at: datetime | None = None) -> Clock:
         gone = (at - row["since"]).total_seconds()
         playing = True
         if gone >= 0:
-            t += gone
+            t += gone * row["rate"]
         else:
             wait = -gone
     t = min(t, length)
-    return Clock(t=round(t, 3), playing=playing and t < length, wait=round(wait, 3))
+    return Clock(t=round(t, 3), playing=playing and t < length, wait=round(wait, 3), rate=row["rate"])
 
 
 def taken_up(row: dict, t: float) -> float:
@@ -313,7 +339,7 @@ def view(c, me: Person, row: dict) -> Session:
     joined = bool(c.execute("select 1 from classroom.participant where session_id = %s and person_id = %s", (row["id"], me.id)).fetchone())
     return Session(id=row["id"], state=row["state"], code=row["code"], class_id=row["class_id"], class_name=row["class_name"], grade=row["grade"], lesson_id=row["lesson_id"],
                    lesson_title=row["lesson_title"], avatar_name=row["avatar_name"], teacher=row["teacher"], mine=teaches, joined=joined, muted=row["muted"], approval=row["approval"],
-                   mode=row["mode"], clock=clock(row), present=row["present"], students=row["students"], students_may_use=rights.students_may_use(c, row["class_id"]),
+                   mode=row["mode"], language=(row["body"] or {}).get("language", FIRST), clock=clock(row), present=row["present"], students=row["students"], students_may_use=rights.students_may_use(c, row["class_id"]),
                    planned_at=row["planned_at"], started_at=row["started_at"], ended_at=row["ended_at"])
 
 
@@ -369,16 +395,18 @@ def today(me: Person = need("teacher")) -> Today:
         mine = list(rights.classes(c, me))
         classes = c.execute("""select k.id, k.name, k.grade, (select count(*) from core.class_student s where s.class_id = k.id) as students
                                from core.class k where k.id = any(%s::uuid[]) and (k.in_charge = %s or exists (select from core.teaches t where t.class_id = k.id and t.person_id = %s))
+                                 and (k.year_id = masters.this_year() or masters.this_year() is null)
                                order by k.name""", (mine, me.id, me.id)).fetchall()
         lessons = c.execute("""select l.id, l.title as name, l.grade, s.name as subject, l.language from core.lesson l join core.subject s on s.id = l.subject_id
                                where l.state = 'approved' order by l.title""").fetchall()
         avatars = c.execute("select id, name from core.avatar where active order by name").fetchall()
         rows = c.execute(f"""{READ} where s.class_id = any(%s::uuid[]) and (s.state <> 'ended' or s.ended_at > now() - interval '1 day') order by s.planned_at desc nulls last limit 20""",
                          ([str(k["id"]) for k in classes],)).fetchall()
-        return Today(classes=[ClassChoice(**k, students_may_use=rights.students_may_use(c, k["id"])) for k in classes], lessons=lessons, avatars=avatars,
+        return Today(classes=[ClassChoice(**k, students_may_use=rights.students_may_use(c, k["id"]), avatar_id=manner.of(c, k["id"])["avatar_id"]) for k in classes], lessons=lessons, avatars=avatars,
                      sessions=[view(c, me, r) for r in rows])
 
 
+SLOW = 0.85  # "slower": his voice stays as high as it is, the page plays it so (preservesPitch)
 AHEAD = 60  # days: a lesson is not planned for later than that
 
 
@@ -387,11 +415,12 @@ def ahead(days: int = Query(7, ge=1, le=14), me: Person = need("teacher")) -> Ah
     """My lessons of the next days from the timetable, first the next one, each with the lesson that is planned for it; and what is planned for an hour that is not in the timetable."""
     with db.school(me) as c:
         zone = c.execute("select time_zone from core.school").fetchone()["time_zone"]
-        slots = c.execute("""select d::date as day, to_char(t.starts, 'HH24:MI') as at, to_char(t.starts + t.minutes * interval '1 minute', 'HH24:MI') as until,
+        # as they really take place: moved and cancelled lessons, who stands in, holidays (masters.planned of module 18)
+        slots = c.execute("""select t.day, to_char(t.starts, 'HH24:MI') as at, to_char(t.starts + t.minutes * interval '1 minute', 'HH24:MI') as until,
                                     k.id as class_id, k.name as class_name, j.name as subject
-                             from generate_series((now() at time zone %(zone)s)::date, (now() at time zone %(zone)s)::date + %(days)s, interval '1 day') d
-                             join core.slot t on t.weekday = extract(isodow from d) join core.class k on k.id = t.class_id join core.subject j on j.id = t.subject_id
-                             where t.person_id = %(me)s and d::date + t.starts > now() at time zone %(zone)s order by 1, 2, k.name""", {"zone": zone, "days": days, "me": me.id}).fetchall()
+                             from masters.planned((now() at time zone %(zone)s)::date, (now() at time zone %(zone)s)::date + %(days)s) t
+                             join core.class k on k.id = t.class_id join core.subject j on j.id = t.subject_id
+                             where t.happens and t.person_id = %(me)s and t.day + t.starts > now() at time zone %(zone)s order by 1, 2, k.name""", {"zone": zone, "days": days, "me": me.id}).fetchall()
         planned = c.execute("""select s.id as session_id, (s.planned_at at time zone %(zone)s)::date as day, to_char(s.planned_at at time zone %(zone)s, 'HH24:MI') as at,
                                       s.class_id, k.name as class_name, j.name as subject, coalesce(l.title, '') as lesson_title
                                from core.session s join core.class k on k.id = s.class_id join core.subject j on j.id = s.subject_id left join core.lesson l on l.id = s.lesson_id
@@ -409,17 +438,35 @@ def ahead(days: int = Query(7, ge=1, le=14), me: Person = need("teacher")) -> Ah
 
 
 @router.get("/lessons/{id}")
-def approved_lesson(id: UUID, me: Person = need("teacher")) -> LessonOut:
-    """An approved lesson before it is given: how long it is and what he writes. Its text, facts and book are on the pages of module 21."""
+def approved_lesson(id: UUID, language: Language | None = None, me: Person = need("teacher")) -> LessonOut:
+    """An approved lesson before it is given: how long it is, what he writes, and in which languages he can give it. Its text, facts and book are on the pages of module 21."""
     with db.school(me) as c:
         row = c.execute("""select l.id, l.title, l.language, s.name as subject, l.body from core.lesson l join core.subject s on s.id = l.subject_id
                            where l.id = %s and l.state = 'approved'""", (id,)).fetchone()
+        has = ask("languages.of_lesson", c, str(id), stand_in=[]) if row else []
+        other = in_language(c, id, language, has) if row and language else ""
+        words = ask("languages.words_of", c, str(id), other or row["language"], stand_in=None) if row else None
     if not row:
         raise Refused(404, "There is no such approved lesson.", "Choose a lesson that is approved.", code="no_lesson")
     body = row.pop("body") or {}
+    if other:
+        body, row = words, row | {"title": words["title"], "language": other}
     made = teacher.script(body, {"clips": {}, "poses": {}, "lesson": ""}, None, [])
     lines = ["".join(p["write"] for p in s["parts"]).strip() for s in made["steps"]]
-    return LessonOut(**row, minutes=round(made["length"] / 60, 1), steps=len(made["steps"]), lines=[x for x in lines if x], questions=len(body.get("questions", [])))
+    return LessonOut(**row, minutes=round(made["length"] / 60, 1), steps=len(made["steps"]), lines=[x for x in lines if x], languages=has,
+                     questions=len(body.get("questions") or (words or {}).get("questions", [])))
+
+
+def in_language(c, lesson_id: object, language: str, has: list[dict] | None = None) -> str:
+    """What classroom.talk.language holds for this choice: "" for the lesson's own. Only a language in which this lesson has its words as they are now."""
+    has = ask("languages.of_lesson", c, str(lesson_id), stand_in=[]) if has is None else has
+    found = next((x for x in has if x["language"] == language), None)
+    if not found or found["changed"]:
+        own = c.execute("select language from core.lesson where id = %s", (lesson_id,)).fetchone()
+        if not found and own and own["language"] == language:
+            return ""
+        raise Refused(409, "This lesson has no words in this language.", "Choose another language.", code="no_words", field="language")
+    return "" if found["own"] else language
 
 
 def _when(c, new: New) -> datetime:
@@ -443,7 +490,7 @@ def plan(new: New, me: Person = need("teacher")) -> Session:
         lesson = c.execute("select id, subject_id from core.lesson where id = %s and state = 'approved'", (new.lesson_id,)).fetchone()
         if not lesson:
             raise Refused(404, "There is no such approved lesson.", "Choose a lesson that is approved.", code="no_lesson")
-        avatar = c.execute("select id, trainer_id from core.avatar where active and (%s::uuid is null or id = %s) order by id = %s desc nulls last, name limit 1",
+        avatar = c.execute("select id, trainer_id from core.avatar where active and (%s::uuid is null or id = %s) order by id = %s desc nulls last, id limit 1",
                            (new.avatar_id, new.avatar_id, manner.of(c, new.class_id)["avatar_id"])).fetchone()
         if not avatar:
             raise Refused(404, "This school has no such avatar.", code="no_avatar")
@@ -461,7 +508,67 @@ def plan(new: New, me: Person = need("teacher")) -> Session:
         # approval on: an answer to a student's question reaches the class only after the teacher's yes (PDF 2.2). The teacher may switch it off.
         c.execute("insert into classroom.run (school_id, session_id, code, teacher, approval) values (%s, %s, %s, %s, true)", (me.school_id, session, new_code(c), kind))
         events.audit(c, me, "session.planned", str(session))
-        return view(c, me, find(c, me, session, lead=True))
+        if new.language and (other := in_language(c, lesson["id"], new.language)):
+            talk(c, {"id": session}, language=other)
+        row = find(c, me, session, lead=True)
+        out = view(c, me, row)
+        pace = voice.pace_of(c, row["trainer_id"])
+    speaks(me, row, pace)
+    return out
+
+
+@router.put("/sessions/{id}/language")
+def in_which_language(id: UUID, what: InLanguage, me: Person = need("teacher")) -> Session:
+    """Before the lesson begins: he gives it in this language. The board and his words follow; the sums on the board are the same in every language."""
+    with db.school(me) as c:
+        row = find(c, me, id, lead=True)
+        if row["state"] != "planned":
+            raise Refused(409, "The language can be chosen before the lesson begins.", code="not_now")
+        other = in_language(c, row["lesson_id"], what.language)
+        if other != row["chosen"]:
+            talk(c, row, language=other, spoken="")
+            events.audit(c, me, "session.language", str(id), language=what.language)
+            live.send(c, row["id"], "script", {"voice": False})
+            row = find(c, me, id, lead=True)
+        out, pace = view(c, me, row), voice.pace_of(c, row["trainer_id"])
+    live.ring(str(id))
+    speaks(me, row, pace)
+    return out
+
+
+def talk(c, row: dict, **what) -> None:
+    """One or more words of classroom.talk for this class: spoken, rate, held, praised, language."""
+    names = list(what)
+    c.execute(f"""insert into classroom.talk (school_id, session_id, {', '.join(names)}) select school_id, session_id, {', '.join(['%s'] * len(names))} from classroom.run where session_id = %s
+                  on conflict (session_id) do update set {', '.join(f'{n} = excluded.{n}' for n in names)}""", (*what.values(), row["id"]))
+
+
+def speaks(me: Person, row: dict, pace: float) -> None:
+    """His service speaks this lesson beforehand, in the background. The class plays it from the moment it is ready; until then, and without that service, it has the words."""
+    if row["trainer_id"] and row["body"]:
+        def run() -> None:
+            if not voice.by_himself(row["trainer_id"], row["body"]):
+                voice.follow(row["trainer_id"], str(row["lesson_id"]), row["body"], pace, lambda told: spoken_now(me, str(row["id"]), told["folder"]))
+        afterwards(run)
+
+
+def spoken_now(me: Person, session: str, folder: str) -> None:
+    """The lesson is ready in his voice: all screens play it. In a class that runs he begins the sentence again, because the times of the lesson are now those of his voice."""
+    with db.school(me) as c:
+        c.execute("select 1 from classroom.run where session_id = %s for update", (session,))
+        row = c.execute(f"{READ} where s.id = %s", (session,)).fetchone()
+        if not row or row["state"] == "ended" or row["spoken"] == folder:
+            return
+        t = clock(row).t
+        step = next((s for s in reversed(the_script(row)["steps"]) if s["start"] <= t), None)
+        talk(c, row, spoken=folder)
+        row = c.execute(f"{READ} where s.id = %s", (session,)).fetchone()
+        again = next((s["start"] for s in the_script(row)["steps"] if step and s["id"] == step["id"]), 0.0)
+        # while he answers (the lesson goes on later by itself) the moment at which it goes on stays
+        c.execute("update classroom.run set position = %s, since = greatest(since, clock_timestamp()) where session_id = %s", (again if t > 0 else 0.0, session))
+        live.send(c, session, "script", {"voice": True})
+        live.send(c, session, "clock", clock(c.execute(f"{READ} where s.id = %s", (session,)).fetchone()).model_dump())
+    live.ring(session)
 
 
 @router.get("/sessions/{id}")
@@ -481,6 +588,15 @@ def do(id: UUID, what: Do, me: Person = need("teacher")) -> Session:
             # module 12: asked again before each start, not only when planning: the licence may have ended, or the hours of the month be used up, since then
             if not ask("licences.allows", c, me.school_id, "session", stand_in=True):
                 raise Refused(403, "The licence of the school does not allow a lesson with the avatar now.", "Ask the administrator of your school.", code="no_licence")
+            pace = voice.pace_of(c, row["trainer_id"])
+            # the words may have been changed since the lesson was planned: only what he says now counts
+            told = voice.ready(row["trainer_id"], str(row["lesson_id"]), row["body"], pace) if row["trainer_id"] and row["body"] else None
+            if (told["folder"] if told else "") != row["spoken"]:
+                talk(c, row, spoken=told["folder"] if told else "")
+                live.send(c, sid, "script", {"voice": bool(told)})
+                row = find(c, me, id, lead=True)
+            if not told:
+                speaks(me, row, pace)
             row = change(c, me, row, "running")
             later = (avatar.start, sid, row["body"] or {}, 0.0)
         elif act == "stop":
@@ -493,6 +609,7 @@ def do(id: UUID, what: Do, me: Person = need("teacher")) -> Session:
         elif act == "take_over":
             t = clock(row).t
             row = change(c, me, row, "taken_over")
+            helps.over(sid)
             later = (avatar.pause, sid, t)
         elif act == "give_back":
             row = change(c, me, row, "paused")
@@ -519,6 +636,14 @@ def do(id: UUID, what: Do, me: Person = need("teacher")) -> Session:
             c.execute("update classroom.run set position = %s, since = case when since is null then null else clock_timestamp() end where session_id = %s", (to, sid))
             live.send(c, sid, "clock", clock(find(c, me, id)).model_dump())
             later = (avatar.back, sid, to)
+        elif act in ("slower", "usual"):
+            if row["state"] == "ended":
+                raise Refused(409, "The lesson has ended.", code="not_now")
+            t, rate = clock(row).t, SLOW if act == "slower" else 1.0
+            c.execute("update classroom.run set position = %s, since = greatest(since, clock_timestamp()) where session_id = %s", (t, sid))
+            talk(c, row, rate=rate)
+            live.send(c, sid, "clock", clock(find(c, me, id)).model_dump())
+            later = None
         else:  # skip: the next step, or the one named. Skipping the step that plays now goes on with the following one.
             steps = the_script(row)["steps"]
             t = clock(row).t
@@ -538,21 +663,46 @@ def do(id: UUID, what: Do, me: Person = need("teacher")) -> Session:
     live.ring(sid)
     if later:
         afterwards(*later)
+    if act == "end":
+        bridge.over(sid)
+        helps.over(sid)
+    elif act in ("start", "go_on") and row["teacher"] == "module1":
+        afterwards(bridge.join, me, sid, row["trainer_id"])
     return out
 
 
 @router.post("/sessions/{id}/say")
 def say(id: UUID, said: Say, me: Person = need("teacher")) -> Session:
-    """A sentence that the teacher gives the avatar. It is shown as his caption; a voice for new sentences comes with module 1."""
+    """A sentence that the teacher gives the avatar: he says it to the class, now. The lesson waits meanwhile. Without a voice it is shown as his caption."""
     with db.school(me) as c:
         row = find(c, me, id, lead=True)
         if row["state"] == "ended":
             raise Refused(409, "The lesson has ended.", code="not_now")
-        live.send(c, row["id"], "say", {"text": said.text})
-        out = view(c, me, row)
+        pace = voice.pace_of(c, row["trainer_id"])
+    parts = spoken_live(row, [{"text": said.text, "audio": ""}], pace)
+    with db.school(me) as c:
+        row = find(c, me, id, lead=True)
+        if row["state"] == "ended":
+            raise Refused(409, "The lesson has ended.", code="not_now")
+        speak(c, row, parts, "teacher")
+        out = view(c, me, find(c, me, id))
     live.ring(str(id))
-    afterwards(teacher.by_kind(row["teacher"], row["trainer_id"] or "eitan").say, str(id), said.text)
     return out
+
+
+def spoken_live(row: dict, parts: list[dict], pace: float, patience: float = 6.0) -> list[dict]:
+    """These sentences with his voice, in the voice in which he gives this lesson. It waits for the first two, so that the class hears him at once; the others follow while he speaks."""
+    made = the_script(row)
+    avatar = teacher.by_kind(row["teacher"], row["trainer_id"] or "eitan")
+    parts = bridge.voiced(avatar, str(row["id"]), parts, made["language"], own=made["voice"] != "practice", pace=pace)
+    first, _ = bridge.seconds(str(row["id"]), parts[:2], patience)
+    return first + parts[2:]
+
+
+def speak(c, row: dict, parts: list[dict], by: str, asked: str = "", question: str = "", **more) -> None:
+    """He says these sentences to the class now, and the lesson goes on afterwards where he was. `by`: who wants it, "teacher" or "reminder". In a lesson that
+    stands still he says them too: the teacher has asked for it."""
+    deliver(c, row, question or f"{by}-{teacher.new_id()}", {"parts": parts, "sure": True, "by": by} | more, asked)
 
 
 @router.post("/ticket")
@@ -575,13 +725,18 @@ def lesson_script(id: UUID, me: Person = need("teacher", "school_admin", "studen
     """The lesson as the screens play it, with what is seen and heard of the avatar. Paths of his files go to /teacher/<path> of this session."""
     with db.school(me) as c:
         row = find(c, me, id)
-    made = the_script(row)
+        made = the_script(row)
+        # a student whose pages are in another language reads in it what he says, where the lesson has the words (module 7)
+        reads = ask("languages.of", c, me.id, stand_in=made["language"]) if me.is_a("student") else made["language"]
+        said = ask("languages.subtitles", c, row["lesson_id"], reads, stand_in={}) if reads != made["language"] else {}
     look = made["look"]
     filmed = {s["text"] for f in made["films"] for s in f["sentences"]}
-    practice = [w for w, on in (("clock", row["teacher"] == "practice"), ("voice", not look["own_voice"]), ("lips", not made["films"]), ("films", bool(made["films"])),
+    practice = [w for w, on in (("clock", row["teacher"] == "practice"), ("voice", made["voice"] == "practice"), ("silent", not made["voice"]), ("lips", not made["films"]), ("films", bool(made["films"])),
                                 ("answers", bool(made["films"]) and not all(a in filmed for q in made["questions"] for a in q["answer"])), ("pictures", not look["found"])) if on]
-    return {k: v for k, v in made.items() if k not in ("look", "questions")} | {
-        "teacher": {"name": row["avatar_name"] or look["name"], "ai": True, "kind": row["teacher"], "clips": look["clips"], "poses": look["poses"], "tips": look.get("tips", {}), "practice": practice}}
+    return {k: v for k, v in made.items() if k not in ("look", "questions", "sayings")} | {
+        "own": {"language": reads, "direction": direction(reads), "said": said} if said else None,
+        "teacher": {"name": row["avatar_name"] or look["name"], "ai": True, "kind": row["teacher"], "clips": look["clips"], "poses": look["poses"], "tips": look.get("tips", {}),
+                    "heads": look.get("heads", {}), "practice": practice, "hears": made["language"] in teacher.by_kind(row["teacher"], row["trainer_id"] or "eitan").can().get("hears", [])}}
 
 
 @router.get("/sessions/{id}/teacher/{path:path}")
@@ -591,7 +746,13 @@ def teacher_file(id: UUID, path: str, request: Request, me: Person = need("teach
         row = find(c, me, id)
     if not row["trainer_id"]:
         raise Refused(404, "This file does not exist.", code="no_file")
+    if path.startswith(bridge.LIVE):  # a sentence that was spoken just now: it lives only in the memory of this service
+        if (wav := bridge.sound(str(row["id"]), path)) is None:
+            raise Refused(404, "This file does not exist.", code="no_file")
+        return Response(wav, media_type="audio/wav", headers={"Cache-Control": "no-store"})
     media = Media(row["trainer_id"])
+    if path.startswith("school/") and not (row["spoken"] and path.startswith(row["spoken"]) and path.endswith(".wav")):
+        raise Refused(404, "This file does not exist.", code="no_file")  # only the sounds of this class: in lesson.json stand the answers to his questions
     if (file := media.path(path)) is not None:
         return FileResponse(file, headers={"Cache-Control": "private, max-age=3600"})
     if address := media.remote(path):
@@ -621,13 +782,14 @@ def qr(id: UUID, address: str = Query(max_length=300, pattern=r"^https?://[\w.:\
 @router.get("/sessions/{id}/people")
 def people(id: UUID, me: Person = need("teacher")) -> list[Member]:
     """The class with the seat plan: who is here, how, whether the avatar may say the name, and what each one did. Taking part is counted from what a student did,
-    never as attention or mood."""
+    never as attention or mood (whether a head is turned to the lesson is module 10, task 10.3)."""
     with db.school(me) as c:
         row = find(c, me, id, lead=True)
         return c.execute("""select x.person_id, p.shown_name as name, p.family_name as family, x.seat, q.id is not null as here, coalesce(q.way, '') as way, coalesce(q.named, false) as named,
                                    coalesce(q.hand_up, false) as hand_up, case when q.hand_up then q.hand_at end as hand_at,
                                    (select count(*) from classroom.question a where a.session_id = %(s)s and a.person_id = x.person_id) as asked,
-                                   (select count(*) from core.event e where e.session_id = %(s)s and e.person_id = x.person_id and e.kind = 'answer.given') as answers
+                                   (select count(*) from core.event e where e.session_id = %(s)s and e.person_id = x.person_id and e.kind = 'answer.given')
+                                     + (select count(*) from classroom.answer w where w.session_id = %(s)s and w.person_id = x.person_id) as answers
                             from core.class_student x join core.person p on p.id = x.person_id
                             left join classroom.participant q on q.session_id = %(s)s and q.person_id = x.person_id
                             where x.class_id = %(k)s order by nullif(x.seat, ''), p.shown_name""", {"s": row["id"], "k": row["class_id"]}).fetchall()
@@ -738,7 +900,12 @@ def questions_of(c, session_id: object, person: str | None = None) -> list[Quest
                      (session_id, person, person)).fetchall()
     return [QuestionOut(id=r["id"], who=r["who"], way=r["way"], text=r["text"], picture=r["picture"], state=r["state"],
                         proposal=[p["text"] for p in r["answer"].get("parts", [])], note=r["answer"].get("note", ""),
-                        practice=r["answer"].get("practice", ""), at=r["at"]) for r in rows]
+                        practice=r["answer"].get("practice", ""), own=r["answer"].get("own", []), own_language=r["answer"].get("own_language", ""), at=r["at"]) for r in rows]
+
+
+def given(all_: list[QuestionOut]) -> list[QuestionOut]:
+    """The questions of a student as the student sees them: an answer that waits for the teacher's yes, or that the teacher took back, is not shown."""
+    return [q if q.state in ("answered", "not_sure", "done") and not (q.state == "done" and q.note) else q.model_copy(update={"proposal": [], "practice": "", "own": [], "own_language": ""}) for q in all_]
 
 
 @router.get("/sessions/{id}/questions")
@@ -752,17 +919,24 @@ def questions(id: UUID, me: Person = need("teacher")) -> list[QuestionOut]:
 def my_questions(id: UUID, me: Person = need("student")) -> list[QuestionOut]:
     with db.school(me) as c:
         row = find(c, me, id)
-        return questions_of(c, row["id"], me.id)
+        return given(questions_of(c, row["id"], me.id))
 
 
-def asker(c, me: Person, row: dict) -> tuple[str | None, str]:
-    """Who asks: a student who has joined, or the room at the big screen (a teacher's device). The name only when the avatar may say it."""
+def asker(c, me: Person, row: dict, student: UUID | None = None) -> tuple[str | None, str]:
+    """Who asks: a student who has joined, or the room at the big screen (a teacher's device). The name only when the avatar may say it.
+    `student`: the one whom the teacher lets speak there."""
     if me.is_a("student"):
         joined = c.execute("select named from classroom.participant where session_id = %s and person_id = %s", (row["id"], me.id)).fetchone()
         if not joined:
             raise Refused(409, "Join the lesson first.", code="join_first")
         return me.id, me.name if joined["named"] else ""
     find(c, me, row["id"], lead=True)
+    if student:
+        there = c.execute("""select q.named, p.shown_name as name from classroom.participant q join core.person p on p.id = q.person_id
+                             where q.session_id = %s and q.person_id = %s""", (row["id"], student)).fetchone()
+        if not there:
+            raise Refused(404, "This student is not in the lesson.", "Say in the list that the student is here.", code="no_student")
+        return str(student), there["name"] if there["named"] else ""
     return None, ""
 
 
@@ -787,18 +961,37 @@ def spoken(reply: Reply, language: str, name: str, not_sure: dict, sayings: dict
 def lasts(parts: list[dict], media: Media | None) -> float:
     """How long the class waits while he says these sentences: their sounds, the moment that a screen needs before each of them, and a short pause at the end.
     Without that moment the lesson went on before he had finished the last word of a long answer."""
-    return round(sum(((media.seconds(p["audio"]) if media and p.get("audio") else 0) or max(1.6, len(p["text"].split()) / 2.4)) + 0.25 for p in parts) + 0.8, 2)
+    return round(sum((p.get("seconds") or (media.seconds(p["audio"]) if media and p.get("audio") else 0) or max(1.6, len(p["text"].split()) / 2.4)) + 0.25 for p in parts) + 0.8, 2)
 
 
-def deliver(c, row: dict, qid: str, answer: dict, shown: str) -> None:
-    """He answers on the big screen. The lesson stands still meanwhile and goes on by itself afterwards."""
-    seconds = lasts(answer["parts"], Media(row["trainer_id"]) if row["trainer_id"] else None)
+def deliver(c, row: dict, qid: str, answer: dict, shown: str, at: float | None = None) -> None:
+    """He answers on the big screen. The lesson stands still meanwhile and goes on by itself afterwards: at the sentence in which he was, or at the second `at`."""
+    media = Media(row["trainer_id"]) if row["trainer_id"] else None
+    parts, whole = bridge.seconds(str(row["id"]), answer["parts"])
+    parts = [p | {"id": f"{qid}:{i}"} for i, p in enumerate(parts)]
+    seconds, until = round(lasts(parts, media) / row["rate"], 2), None
     if row["state"] == "running":
-        t = taken_up(row, clock(row).t)
-        c.execute("update classroom.run set position = %s, since = clock_timestamp() + make_interval(secs => %s) where session_id = %s", (t, seconds, row["id"]))
-    live.send(c, row["id"], "answer", {"question": qid, "asked": shown, "parts": answer["parts"], "sure": answer["sure"], "side_note": answer.get("side_note", ""),
+        t = taken_up(row, clock(row).t) if at is None else at
+        until = c.execute("update classroom.run set position = %s, since = clock_timestamp() + make_interval(secs => %s) where session_id = %s returning since", (t, seconds, row["id"])).fetchone()["since"]
+    live.send(c, row["id"], "answer", {"question": qid, "asked": shown, "parts": parts, "sure": answer["sure"], "side_note": answer.get("side_note", ""), "by": answer.get("by", ""),
                                        "sources": answer.get("sources", []), "practice": answer.get("practice", ""), "seconds": seconds})
     live.send(c, row["id"], "clock", clock(c.execute(f"{READ} where s.id = %s", (row["id"],)).fetchone()).model_dump())
+    if not whole:
+        afterwards(measured, str(row["school_id"]), str(row["id"]), qid, parts, seconds, until, row["rate"], media)
+
+
+def measured(school: str, session: str, qid: str, parts: list[dict], seconds: float, until: datetime | None, rate: float, media: Media | None) -> None:
+    """He began to answer before his last sentence was spoken. When it is, the class waits for him exactly as long as he speaks."""
+    parts, _ = bridge.seconds(session, parts, 25.0)
+    real = round(lasts(parts, media) / rate, 2)
+    if abs(real - seconds) < 0.2:
+        return
+    with db.school_by_id(school) as c:
+        if until is not None and not c.execute("update classroom.run set since = since + make_interval(secs => %s) where session_id = %s and since = %s returning id", (real - seconds, session, until)).fetchone():
+            return  # he was stopped, or something else came
+        live.send(c, session, "longer", {"question": qid, "seconds": real})
+        live.send(c, session, "clock", clock(c.execute(f"{READ} where s.id = %s", (session,)).fetchone()).model_dump())
+    live.ring(session)
 
 
 # Turn-taking (PDF 5.3): one student cannot hold the lesson up. The avatar answers one question of a student in FAIR seconds; more go to the teacher.
@@ -806,13 +999,19 @@ def deliver(c, row: dict, qid: str, answer: dict, shown: str) -> None:
 FAIR, TOO_MANY = 30, 6
 
 
-def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, sound: bytes = b"") -> QuestionOut:
+UNSURE = 0.2  # below this the ear only guesses (trainer/live/call.py): the student says it again or types it
+
+
+def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, sound: bytes = b"", student: UUID | None = None) -> QuestionOut:
     """A question: kept as text, never as sound. He answers only while the lesson runs; otherwise, or when the teacher wants to see his answers first, it waits
     for the teacher. "Slower" and "help" go to the human teacher, never to the AI.
-    Three steps, so that no lock on the lesson is held while the avatar thinks: a stop of the teacher never waits for him."""
+    Three steps, so that no lock on the lesson is held while the avatar thinks: a stop of the teacher never waits for him.
+    `student`: the teacher lets this one speak at the big screen: no second yes is needed, and no limit counts."""
+    began = time.monotonic()
     with db.school(me) as c:
         row = find(c, me, session_id)
-        person, name = asker(c, me, row)
+        person, name = asker(c, me, row, student)
+        own = bool(person) and not student  # from the student's own device
         if row["state"] == "ended":
             raise Refused(409, "This lesson has ended.", code="not_now")
         later = False
@@ -820,13 +1019,14 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
             seen = c.execute("""select count(*) filter (where at > clock_timestamp() - interval '5 minutes') as recent,
                                        count(*) filter (where at > clock_timestamp() - make_interval(secs => %s) and state in ('answered', 'not_sure')) as answered
                                 from classroom.question where session_id = %s and person_id = %s""", (FAIR, row["id"], person)).fetchone()
-            if seen["recent"] >= TOO_MANY:
+            if own and seen["recent"] >= TOO_MANY:
                 raise Refused(429, "You have asked many questions in a short time. Your teacher has them.", "Wait a little, or raise your hand.", code="too_many")
             if way == "voice" and not ask("people.agreed", c, person, "voice", stand_in=True):
                 raise Refused(403, "Your parents have not said yes to your voice.", "Type your question.", code="no_voice_yes")
             # the school, or the parents of this student, want no answers of the AI: the question goes to the teacher
-            later = seen["answered"] > 0 or not ask("safety.may", c, "listen", stand_in=True) or not ask("people.agreed", c, person, "history", stand_in=True)
-        made, language = the_script(row), (row["body"] or {}).get("language", "en")
+            later = (own and seen["answered"] > 0) or not ask("safety.may", c, "listen", stand_in=True) or not ask("people.agreed", c, person, "history", stand_in=True)
+        made, language = the_script(row), (row["body"] or {}).get("language", FIRST)
+        page = ask("languages.of", c, person, stand_in=language) if person else ""  # the language of the page of who asks
         t = clock(row).t
         step = next((s for s in reversed(made["steps"]) if s["start"] <= t), None)
         qid = str(c.execute("insert into classroom.question (school_id, session_id, person_id, way, text, picture, step) values (%s, %s, %s, %s, %s, %s, %s) returning id",
@@ -835,41 +1035,57 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
     live.ring(str(session_id))
 
     # The avatar thinks: no transaction, no lock. A teacher who stops meanwhile is never held up.
-    answer: dict = {}
+    answer, sid, avatar = {}, str(row["id"]), teacher.by_kind(row["teacher"], row["trainer_id"] or "eitan")
+    room = ""
+    if way == "voice" and row["state"] == "running":
+        heard, sure, room = avatar.hear(sound, language, room=not person) or ("", 0.0, "")  # without a person it comes from the one microphone at the big screen
+        text = heard if sure >= UNSURE else ""
+    theirs = tongue.of(text, language)
+    if not picture and not later and wants_again(text, theirs):
+        picture = "again"  # said or written: the same as the picture
     if picture == "again" and step and not later:  # "again" counts like every question: one a minute, and the teacher's yes
         answer = {"parts": [{"text": AGAIN.get(language, AGAIN["en"]), "audio": ""}, {"text": step["say"], "audio": step["audio"]}], "sure": True}
-    elif picture not in ("slower", "help") and not (later and picture == "again") and row["state"] == "running":
-        avatar = teacher.by_kind(row["teacher"], row["trainer_id"] or "eitan")
-        asked = Asked(id=qid, session=str(row["id"]), text=text or PICTURES.get(picture, ""), way=way, language=language, name=name, step=step["id"] if step else "",
-                      lesson_id=str(row["lesson_id"] or ""), avatar_id=str(row["avatar_id"] or ""), picture=picture, sound=sound)
+        if page:
+            with db.school(me) as reading:
+                answer |= tongue.again(reading, row["lesson_id"], step, language, theirs if theirs != language else page).plain()
+    elif picture not in ("slower", "help") and not (later and picture == "again") and not room and row["state"] == "running":
+        asked = Asked(id=qid, session=sid, text=text or asked_by(picture, language), way=way, language=language, name=name, step=step["id"] if step else "",
+                      lesson_id=str(row["lesson_id"] or ""), avatar_id=str(row["avatar_id"] or ""), picture=picture, person=person or "")
         with db.school(me) as reading:  # it only reads: no row of the lesson is locked
             asked.level = manner.LEVEL[manner.of(reading, row["class_id"])["explains"]]
-            reply = avatar.ask(reading, asked, made)
+            reply, own_words = tongue.answer(reading, asked, made, avatar, page)
         if reply is not None:
-            if reply.heard and not text:
-                text = reply.heard[:500]
             answer = {"parts": spoken(reply, language, name, made["not_sure"], made["look"].get("sayings")), "sure": reply.sure, "side_note": reply.side_note, "sources": reply.sources,
-                      "practice": reply.practice}
+                      "practice": reply.practice} | own_words.plain()
+    if answer:
+        with db.school(me) as reading:
+            pace = voice.pace_of(reading, row["trainer_id"])
+        answer["parts"] = spoken_live(row, answer["parts"], pace)
+        if answer.get("practice") == "written" and all(p["audio"] for p in answer["parts"]):
+            answer["practice"] = ""  # he says it: what is practice of his voice stands under the lesson already
+        answer["ms"] = round((time.monotonic() - began) * 1000)  # from the question to his first word; what the teacher thinks before the yes does not count
 
     with db.school(me) as c:
         now = find(c, me, session_id)  # as it is now, after he thought
         if text:
             c.execute("update classroom.question set text = %s where id = %s", (text, qid))
-        if not answer:
-            note = {"slower": "slower", "help": "help"}.get(picture) or ("later" if later else "not_heard" if way == "voice" and now["state"] == "running" else
+        if room:
+            note, state = f"room_{room}", "done"  # two at once, or too loud: they say it again, and nothing waits for the teacher
+        elif not answer:
+            note = {"slower": "slower", "help": "help"}.get(picture) or ("not_heard" if way == "voice" and not text and now["state"] == "running" else "later" if later else
                                                                         "taken_over" if now["state"] == "taken_over" else "not_running")
             state = "waiting"
         elif now["state"] != "running":
             note, state = ("taken_over" if now["state"] == "taken_over" else "not_running"), "waiting"
         elif later:
             note, state = "later", "waiting"  # one a minute stops the lesson; the next one goes to the teacher, with his answer ready
-        elif person and now["approval"]:
+        elif own and now["approval"]:
             note, state = "approval", "waiting"
         elif clock(now).wait > 0:
             note, state = "busy", "waiting"
         else:
             note, state = "", "answered" if answer["sure"] else "not_sure"
-            deliver(c, now, qid, answer, text or PICTURES.get(picture, ""))
+            deliver(c, now, qid, answer, text or asked_by(picture, language))
             events.record(c, me, "question.asked", session=str(row["id"]), person=person,
                           data={"way": way, "text": text or PICTURES.get(picture, ""), "answered": "yes" if answer["sure"] else "passed_on"})
         c.execute("update classroom.question set state = %s, answer = %s where id = %s", (state, Jsonb(answer | {"note": note}), qid))
@@ -889,17 +1105,26 @@ def ask_question(id: UUID, question: Question, me: Person = need("teacher", "stu
         raise Refused(422, "Write your question first.", code="empty_question")
     if question.way == "picture" and not question.picture:
         raise Refused(422, "Choose a picture first.", code="empty_question")
-    return handle(me, id, question.way, text if question.way == "text" else "", question.picture if question.way == "picture" else "")
+    return handle(me, id, question.way, text if question.way == "text" else "", question.picture if question.way == "picture" else "", student=question.person_id)
 
 
 @router.post("/sessions/{id}/ask-voice", status_code=201)
-async def ask_by_voice(id: UUID, request: Request, me: Person = need("teacher", "student")) -> QuestionOut:
+async def ask_by_voice(id: UUID, request: Request, person: UUID | None = None, me: Person = need("teacher", "student")) -> QuestionOut:
     """A spoken question: 16 bit, 16,000 values a second, one channel, at most 30 seconds. The sound goes to the avatar's ear and is never kept."""
     import anyio
     sound = await request.body()
     if not sound or len(sound) > 30 * 32000:
         raise Refused(422, "The recording is empty or longer than 30 seconds.", code="empty_question")
-    return await anyio.to_thread.run_sync(handle, me, id, "voice", "", "", sound)
+    return await anyio.to_thread.run_sync(handle, me, id, "voice", "", "", sound, person)
+
+
+@router.get("/sessions/{id}/room")
+def the_room(id: UUID, me: Person = need("teacher")) -> RoomOut:
+    """What the teacher has to know before one microphone hears the whole class."""
+    with db.school(me) as c:
+        row = find(c, me, id)
+        all_ = c.execute("select x.person_id from core.class_student x join core.person p on p.id = x.person_id where x.class_id = %s and p.left_on is null", (row["class_id"],)).fetchall()
+        return RoomOut(without=sum(not ask("people.agreed", c, x["person_id"], "voice", stand_in=True) for x in all_))
 
 
 @router.post("/sessions/{id}/listening")
@@ -931,6 +1156,13 @@ _speaking: dict[tuple[str, str], list[float]] = {}  # when a student held "Ask",
 @router.post("/sessions/{id}/questions/{qid}")
 def decide(id: UUID, qid: UUID, what: Decide, me: Person = need("teacher")) -> list[QuestionOut]:
     """The teacher's word on a question: yes (he gives the answer that waits for it), skip (no answer of the AI: the teacher answers), done (the teacher has answered)."""
+    parts: list[dict] = []
+    if what.what == "yes":  # his sounds were made while it waited. After a new start of this service they are made again, before anything is locked
+        with db.school(me) as c:
+            row = find(c, me, id, lead=True)
+            waits = c.execute("select answer from classroom.question where id = %s and session_id = %s", (qid, row["id"])).fetchone()
+            pace = voice.pace_of(c, row["trainer_id"])
+        parts = spoken_live(row, bridge.seconds(str(row["id"]), (waits or {"answer": {}})["answer"].get("parts", []))[0], pace)
     with db.school(me) as c:
         row = find(c, me, id, lead=True)
         q = c.execute("select * from classroom.question where id = %s and session_id = %s", (qid, row["id"])).fetchone()
@@ -938,13 +1170,13 @@ def decide(id: UUID, qid: UUID, what: Decide, me: Person = need("teacher")) -> l
             raise Refused(404, "There is no such question.", code="no_question")
         if q["state"] in ("answered", "not_sure", "skipped", "done") and what.what != "done":
             raise Refused(409, "This question has been taken care of.", code="not_now")
-        shown = q["text"] or PICTURES.get(q["picture"], "")
+        shown = q["text"] or asked_by(q["picture"], (row["body"] or {}).get("language", FIRST))
         if what.what == "yes":
             if not q["answer"].get("parts"):
                 raise Refused(409, "There is no answer of the AI that waits for this question.", code="not_now")
             if row["state"] != "running":
                 raise Refused(409, "Let the lesson go on first; then he answers.", code="not_now")
-            deliver(c, row, str(qid), q["answer"], shown)
+            deliver(c, row, str(qid), q["answer"] | {"parts": parts}, shown)
             state = "answered" if q["answer"]["sure"] else "not_sure"
         else:
             state = "skipped" if what.what == "skip" else "done"

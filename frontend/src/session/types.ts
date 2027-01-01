@@ -124,6 +124,8 @@ export interface AvatarSession {
   setMicrophone?(track: MediaStreamTrack): boolean;
   /** The very quiet sound of a room around the voice (roomSound.ts). */
   setRoomSound?(on: boolean): void;
+  /** What the visitor's own browser noticed after the visitor's yes (src/seeing): name, how sure, since how many seconds. Never a picture. */
+  sees?(on: boolean, signs: [name: string, sure: number, seconds: number][]): void;
   /** Must never block or throw; idempotent. */
   end(reason?: string): void;
   /** Live video call only: retry the video, or continue by voice (explicit caller choice). */

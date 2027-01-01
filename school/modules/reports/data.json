@@ -18,10 +18,25 @@
       "group": "teacher_notes", "where": "this_pc", "keep": "learning_record", "clock": "at",
       "columns": {"id": "key", "school_id": "key", "person_id": "key", "author_id": "key", "text": "content", "at": "time", "changed_at": "time"}
     },
+    "reports.plan": {
+      "what": {"en": "Learning plans", "he": "תוכניות למידה", "ar": "خطط التعلّم"},
+      "group": "marks", "where": "this_pc", "keep": "learning_record", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "subject_id": "key", "steps": "learning", "look_at": "time", "by_id": "key", "at": "time", "changed_at": "time"}
+    },
+    "reports.explanation": {
+      "what": {"en": "Other explanations that a teacher approved", "he": "הסברים נוספים שמורה אישר", "ar": "شروح أخرى وافق عليها المعلّم"},
+      "group": "material", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "class_id": "key", "topic": "setting", "language": "setting", "text": "content", "source": "content", "by_id": "key", "at": "time", "changed_at": "time"}
+    },
+    "reports.evening": {
+      "what": {"en": "When the report of the day goes up by itself", "he": "מתי הדוח היומי נשלח לבד", "ar": "متى يُرسَل تقرير اليوم تلقائيًا"},
+      "group": "lessons", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "starts": "setting", "is_on": "setting", "changed_at": "time"}
+    },
     "reports.sent": {
       "what": {"en": "Reports that were sent on", "he": "דוחות שנשלחו הלאה", "ar": "تقارير أُرسلت"},
       "group": "lessons", "where": "this_pc", "keep": "learning_record", "clock": "at",
-      "columns": {"id": "key", "school_id": "key", "person_id": "key", "day": "time", "at": "time", "changed_at": "time", "level": "setting", "note": "content"}
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "day": "time", "at": "time", "changed_at": "time", "level": "setting", "note": "content", "by_itself": "setting"}
     },
     "reports.trustee_day": {
       "what": {"en": "Numbers of a day for the trustee", "he": "נתוני יום לנאמן", "ar": "أرقام اليوم لعضو مجلس الأمناء"},

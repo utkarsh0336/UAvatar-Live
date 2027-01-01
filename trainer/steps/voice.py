@@ -21,7 +21,8 @@ from ..files import write
 from ..lists import load
 from ..live.sentences import ALWAYS, Kept, Made, make as sentence, style, tone_of
 from ..live.sound import cut, even, open_wav, wav
-from ..live.spoken import spoken
+from ..live.speech import Spoken
+from ..live.spoken import spoken, tongue
 from ..names import LESSON
 from ..settings import data
 from ..tools import HAND
@@ -88,11 +89,12 @@ def train(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]
 def prove(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
     """The 20 test sentences. “first_try” is the honest number of the voice: each made once. Then, as in a lesson, one with a missing word is made again. They follow
     one another in one sound, and the list says what was heard."""
-    text = load("voice")["test_text"]
+    of = job.settings.get("language", "en")
+    text = load("voice")["test_text"] if of == "en" else load("test_sentences")[of]
     say = lambda n, tries, more: sentence(ask, text[n], about=style(tone_of(text[n])), like=_file(job, given, "voice"), addon=_file(job, given, "addon"), names=STUDENTS, tries=tries,
                                           seed=1000 * job.attempt + n + 1 + more)
     made = [say(n, 1, 0) for n in range(len(text))]
-    first = _understood(made, text).value
+    first = _understood(made, text, of=of).value
     for n, m in enumerate(made):
         if m.missing and (again := say(n, 2, 1)).understood > m.understood:
             made[n] = again
@@ -100,19 +102,22 @@ def prove(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]
     pause = np.zeros(sounds[0][1] * 6 // 10, np.float32)
     write(out / "test.wav", wav(np.concatenate([part for sound, _ in sounds for part in (sound, pause)]), sounds[0][1]))
     write(out / "test.json", {"first_try": first, "sentences": [{"text": t, "heard": m.heard, "missing": m.missing, "seconds": m.seconds} for t, m in zip(text, made)]})
-    return {"sound": "test.wav", "list": "test.json"}, [_understood(made, text)]
+    return {"sound": "test.wav", "list": "test.json"}, [_understood(made, text, of=of)]
 
 
 def lesson(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
-    """The sample lesson in this voice: every sentence is made and checked before the lesson starts, also those that always come with an answer. The strokes of a line
-    begin when their words were heard."""
-    like, addon, told, bad = _file(job, given, "voice"), _file(job, given, "addon"), Lesson(**load("sample_lesson")), []
-    kept, names = Kept(like, addon), names_in(told)
+    """The sample lesson in this voice, or the one of the input "told": every sentence is made and checked before the lesson starts, also those that always come with an
+    answer. The strokes of a line begin when their words were heard. `also`: what the school says around a lesson in the language of that lesson."""
+    like, addon, bad = _file(job, given, "voice"), _file(job, given, "addon"), []
+    told = Lesson.model_validate_json((given / job.inputs["told"]).read_bytes()) if job.inputs.get("told") else Lesson(**load("sample_lesson"))
+    kept, names, unheard = Kept(like, addon), names_in(told), []
 
     def say(text: str, tone: str) -> Made:
         if (made := kept.get(text, tone)) is None:
             made = sentence(ask, text, about=style(tone), like=like, addon=addon, names=names)
             kept.put(text, tone, made)
+        if not made.checked:
+            unheard.append(text)
         if made.missing:
             bad.append(f"“{text}”: {', '.join(made.missing)}")
         kept.put(text, tone, made, out / "spoken")  # goes with the lesson, wherever it is held
@@ -124,7 +129,7 @@ def lesson(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check
 
     for step in told.steps:
         if step.parts:
-            step.audio = file(step.id, _with_the_strokes(step, say(", ".join(p.say.rstrip(",") for p in step.parts), "numbers")))
+            step.audio = file(step.id, with_the_strokes(step, say(", ".join(p.say.rstrip(",") for p in step.parts), "numbers")))
         elif step.say:
             made = say(step.say, tone_of(step.say, step.event, told.mood))
             step.audio, step.seconds = file(step.id, made.sound), round(made.seconds, 2)
@@ -137,11 +142,11 @@ def lesson(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check
         q.then_audio = file(f"{q.id}-then", then[0].sound) if then else ""
         q.seconds = round(sum(m.seconds + 0.35 for m in (*ready, *answer, *then)), 1)
     told.when_not_sure.audio = file("not-sure", say(told.when_not_sure.say, tone_of(told.when_not_sure.say, mood=told.mood)).sound)
-    for text in ALWAYS:
+    for text in job.settings.get("also") or (ALWAYS if told.language == "en" else ()):
         say(text, tone_of(text, mood=told.mood))
     told.sound_minutes, told.practice_voice = round(sum(s.seconds for s in told.steps) / 60, 1), ""
     write(out / LESSON, told.model_dump_json(indent=1).encode())
-    return {"lesson": LESSON}, [result("voice", "before playing", not bad, None, "" if not bad else f"A word is missing in {bad[0]}")]
+    return {"lesson": LESSON}, [result("voice", "before playing", None if unheard and not bad else not bad, None, f"A word is missing in {bad[0]}" if bad else check.not_checked(tongue(unheard[0])) if unheard else "")]
 
 
 # --- helpers ---
@@ -156,14 +161,19 @@ def _file(job: Job, given: Path, name: str) -> str:
     return str(given / file) if name == "voice" or file.endswith(".safetensors") else ""
 
 
-def _understood(made: list[Made], text: list[str], every: bool = False) -> Check:
-    missing, many = [w for m in made for w in m.missing], sum(len(check.words(t)) for t in text)
+def _understood(made: list[Made], text: list[str], every: bool = False, of: str = "") -> Check:
+    """`of`: the language of the avatar. Without it the letters of each sentence tell it. Where no ear for it listened the answer is "not checked", never a share."""
+    if unheard := next((t for m, t in zip(made, text) if not m.checked), ""):
+        return result("voice", "understood words", None, None, check.not_checked(of or tongue(unheard)))
+    missing, many = [w for m in made for w in m.missing], sum(len(check.words(t, of=of)) for t in text)
+    if not many:
+        return result("voice", "understood words", None, None, "Not checked: there are no words in the text")
     share = round(1 - len(missing) / many, 4)
     ok = not missing if every else share >= check.limit("voice", "understood words").min
     return result("voice", "understood words", ok, share, "" if ok else f"Only {share:.0%} of the words are understood, missing: {', '.join(missing[:8])}")
 
 
-def _with_the_strokes(step: LessonStep, made: Made) -> bytes:
+def with_the_strokes(step: LessonStep, made: Made | Spoken) -> bytes:
     """A line on the board: its words are cut where he breathes, and each part waits until the hand has written the one before."""
     whole, rate = open_wav(made.sound)
     pieces, sound, at = cut(whole, rate, [p.say for p in step.parts]), [], 0

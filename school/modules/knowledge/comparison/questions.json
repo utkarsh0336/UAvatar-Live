@@ -1,0 +1,208 @@
+{
+ "title": "Class 8 mathematics in short sentences (practice book by UAvatar)",
+ "about": "Written by UAvatar for the comparison of models: 70 sentences on 14 pages, two questions to each (one close to its words, one in other words), and 60 questions that this book does not answer. A fact is [sentence, question, question, what has to be in a right answer (one of these, divided by |)].",
+ "pages": [
+  {
+   "title": "Equations",
+   "facts": [
+    ["An equation is a sentence of mathematics that says two expressions are equal.", "What is an equation?", "Which kind of sentence says that two expressions are equal?", "equal"],
+    ["A variable is a letter that stands for a number we do not know yet.", "What is a variable?", "What do we call a letter that stands for an unknown number?", "letter|variable"],
+    ["A solution of an equation is a number that makes the equation true.", "What is a solution of an equation?", "When is a number a solution?", "true"],
+    ["We subtract the same number from both sides so that the two sides stay equal.", "Why do we subtract the same number from both sides?", "Why must both sides get the same subtraction?", "equal"],
+    ["To check a solution, we put the number in place of the variable and work out both sides.", "How do we check a solution?", "How can I find out whether my solution is right?", "place of the variable"]
+   ]
+  },
+  {
+   "title": "Expressions",
+   "facts": [
+    ["An expression is a group of numbers, letters and signs without an equals sign.", "What is an expression?", "Does an expression have an equals sign?", "without an equals sign"],
+    ["A coefficient is the number that stands in front of a variable.", "What is a coefficient?", "What is the number in front of a variable called?", "front of a variable|coefficient"],
+    ["Like terms are terms that have the same variable with the same exponent.", "What are like terms?", "Which terms have the same variable and the same exponent?", "same variable|like terms"],
+    ["A constant is a term that has no variable.", "What is a constant?", "What is a term without a variable called?", "no variable|constant"],
+    ["The distributive property says that a factor outside the brackets multiplies every term inside them.", "What does the distributive property say?", "What happens to the terms inside the brackets when a factor stands outside?", "every term"]
+   ]
+  },
+  {
+   "title": "Fractions",
+   "facts": [
+    ["A fraction is a number that shows equal parts of a whole.", "What is a fraction?", "Which number shows equal parts of a whole?", "parts of a whole|fraction"],
+    ["The denominator is the number below the line, and it says into how many equal parts the whole is cut.", "What is the denominator?", "Which number tells us into how many parts the whole is cut?", "below the line|denominator"],
+    ["The numerator is the number above the line, and it says how many parts we take.", "What is the numerator?", "Which number says how many parts we take?", "above the line|numerator"],
+    ["Equivalent fractions are fractions that have the same value, such as one half and two quarters.", "What are equivalent fractions?", "What do we call one half and two quarters, which have the same value?", "same value|equivalent"],
+    ["To divide by a fraction, we multiply by its reciprocal.", "How do we divide by a fraction?", "What do I do when I have to divide by a fraction?", "reciprocal"]
+   ]
+  },
+  {
+   "title": "Percent",
+   "facts": [
+    ["Percent means out of one hundred.", "What does percent mean?", "Out of how many is a percent?", "hundred"],
+    ["To write a percent as a decimal, we divide it by 100.", "How do we write a percent as a decimal?", "How do I turn a percent into a decimal?", "100"],
+    ["A discount is an amount that is taken off the price.", "What is a discount?", "What is an amount taken off the price called?", "off the price|discount"],
+    ["Interest is the money that a bank pays for the savings it keeps.", "What is interest?", "What does a bank pay for savings?", "bank pays|interest"],
+    ["The percent of change compares the change with the value at the start.", "What does the percent of change compare?", "With which value is the change compared?", "start"]
+   ]
+  },
+  {
+   "title": "Ratio and rate",
+   "facts": [
+    ["A ratio is a comparison of two numbers by division.", "What is a ratio?", "How are two numbers compared in a ratio?", "division"],
+    ["A rate is a ratio of two amounts with different units, such as kilometres and hours.", "What is a rate?", "Which ratio has two different units?", "different units|rate"],
+    ["A unit rate is a rate whose second amount is one.", "What is a unit rate?", "What is the second amount of a unit rate?", "one"],
+    ["A proportion is an equation that says two ratios are equal.", "What is a proportion?", "Which equation says that two ratios are equal?", "two ratios are equal|proportion"],
+    ["In a proportion the two cross products are equal.", "What is equal in a proportion besides the ratios?", "Are the cross products of a proportion equal?", "cross products"]
+   ]
+  },
+  {
+   "title": "Powers and roots",
+   "facts": [
+    ["An exponent is the small number that tells how many times the base is used as a factor.", "What is an exponent?", "Which small number tells how often the base is a factor?", "factor|exponent"],
+    ["The square of a number is the number multiplied by itself.", "What is the square of a number?", "What do I get when a number is multiplied by itself?", "multiplied by itself"],
+    ["The square root of a number is the value whose square gives this number.", "What is the square root of a number?", "Which value has a square that gives the number?", "square gives|square root"],
+    ["Every number except zero to the power of zero is equal to one.", "What is a number to the power of zero equal to?", "How much is seven to the power of zero?", "one"],
+    ["A perfect square is the square of a whole number, such as 49.", "What is a perfect square?", "Is 49 a perfect square?", "whole number|49"]
+   ]
+  },
+  {
+   "title": "Integers",
+   "facts": [
+    ["Integers are the whole numbers, their opposites and zero.", "What are integers?", "Does zero belong to the integers?", "zero"],
+    ["The absolute value of a number is its distance from zero on the number line.", "What is the absolute value of a number?", "What do we call the distance of a number from zero?", "distance|absolute value"],
+    ["The product of two negative numbers is always positive.", "What is the product of two negative numbers?", "Which sign has a negative times a negative?", "positive"],
+    ["The opposite of a number is the number on the other side of zero at the same distance.", "What is the opposite of a number?", "Where on the number line is the opposite of a number?", "other side of zero"],
+    ["To subtract an integer, we add its opposite.", "How do we subtract an integer?", "How can I turn the subtraction of an integer into an addition?", "add its opposite"]
+   ]
+  },
+  {
+   "title": "Angles",
+   "facts": [
+    ["A right angle is an angle of exactly 90 degrees.", "What is a right angle?", "How many degrees has a right angle?", "90"],
+    ["An acute angle is an angle of less than 90 degrees.", "What is an acute angle?", "What do we call an angle smaller than 90 degrees?", "less than 90|acute"],
+    ["An obtuse angle is an angle between 90 and 180 degrees.", "What is an obtuse angle?", "Which angle lies between 90 and 180 degrees?", "between 90 and 180|obtuse"],
+    ["The sum of the angles of a triangle is always 180 degrees.", "What is the sum of the angles of a triangle?", "How many degrees do the three angles of a triangle have together?", "180"],
+    ["Two angles are called complementary when they add up to 90 degrees.", "When are two angles called complementary?", "What is the name of two angles that add up to 90 degrees?", "90|complementary"]
+   ]
+  },
+  {
+   "title": "Triangles",
+   "facts": [
+    ["An isosceles triangle is a triangle with two equal sides.", "What is an isosceles triangle?", "Which triangle has two equal sides?", "two equal sides|isosceles"],
+    ["An equilateral triangle is a triangle with three equal sides.", "What is an equilateral triangle?", "What is a triangle with three equal sides called?", "three equal sides|equilateral"],
+    ["The hypotenuse is the longest side of a right triangle and lies across from the right angle.", "What is the hypotenuse?", "Where does the longest side of a right triangle lie?", "longest side|across from"],
+    ["The theorem of Pythagoras says that the squares of the two short sides add up to the square of the hypotenuse.", "What does the theorem of Pythagoras say?", "How are the sides of a right triangle related by their squares?", "add up"],
+    ["Two triangles are congruent when they have the same shape and the same size.", "When are two triangles congruent?", "What do we call triangles of the same shape and the same size?", "same size|congruent"]
+   ]
+  },
+  {
+   "title": "Circles",
+   "facts": [
+    ["The radius is the distance from the centre of a circle to its edge.", "What is the radius?", "How do we call the distance from the centre of a circle to the edge?", "centre|radius"],
+    ["The diameter of a circle is twice as long as its radius.", "What is the diameter of a circle?", "How much longer is the diameter than the radius?", "twice"],
+    ["The circumference is the distance around a circle.", "What is the circumference?", "What is the distance around a circle called?", "around|circumference"],
+    ["Pi is the circumference of a circle divided by its diameter, about 3.14.", "What is pi?", "What do we get if the circumference is divided by the diameter?", "3.14|pi"],
+    ["The area of a circle is pi times the square of its radius.", "What is the area of a circle?", "How do I calculate the area of a circle?", "pi times"]
+   ]
+  },
+  {
+   "title": "Area and volume",
+   "facts": [
+    ["The area of a rectangle is its length times its width.", "What is the area of a rectangle?", "How do I calculate the area of a rectangle?", "length times"],
+    ["The perimeter is the distance around a flat shape.", "What is the perimeter?", "What is the distance around a flat shape called?", "around|perimeter"],
+    ["The area of a triangle is half of its base times its height.", "What is the area of a triangle?", "How do I calculate the area of a triangle?", "half"],
+    ["The volume of a box is its length times its width times its height.", "What is the volume of a box?", "How do I calculate the volume of a box?", "height"],
+    ["One litre is the volume of a cube with edges of ten centimetres.", "What is one litre?", "How long are the edges of a cube that holds one litre?", "ten"]
+   ]
+  },
+  {
+   "title": "Graphs",
+   "facts": [
+    ["The origin is the point where the two axes meet.", "What is the origin?", "Where do the two axes meet?", "axes meet|origin"],
+    ["The slope of a line tells how steep the line is.", "What does the slope of a line tell?", "Which number says how steep a line is?", "steep|slope"],
+    ["The slope is the rise divided by the run.", "How is the slope worked out from rise and run?", "What do I divide by the run to get the slope?", "rise"],
+    ["A horizontal line has a slope of zero.", "What is the slope of a horizontal line?", "Which slope has a line that is flat?", "zero"],
+    ["The y-intercept is the point where the line crosses the y-axis.", "What is the y-intercept?", "Where does the line cross the y-axis?", "crosses the y-axis|y-intercept"]
+   ]
+  },
+  {
+   "title": "Statistics",
+   "facts": [
+    ["The mean is the sum of all values divided by how many values there are.", "What is the mean?", "How do I calculate the mean?", "divided by"],
+    ["The median is the middle value when the values stand in order.", "What is the median?", "Which value stands in the middle of the ordered values?", "middle|median"],
+    ["The mode is the value that appears most often.", "What is the mode?", "What do we call the value that appears most often?", "most often|mode"],
+    ["The range is the largest value minus the smallest value.", "What is the range?", "How do I calculate the range?", "minus"],
+    ["An outlier is a value that lies far away from all the others.", "What is an outlier?", "What is a value far away from the others called?", "far away|outlier"]
+   ]
+  },
+  {
+   "title": "Probability",
+   "facts": [
+    ["Probability is a number from 0 to 1 that says how likely something is.", "What is probability?", "Which number says how likely something is?", "likely|probability"],
+    ["An impossible event has a probability of 0.", "What is the probability of an impossible event?", "How likely is an event that cannot happen?", "0"],
+    ["A certain event has a probability of 1.", "What is the probability of a certain event?", "How likely is an event that always happens?", "1"],
+    ["The sample space is the list of all possible results.", "What is the sample space?", "What is the list of all possible results called?", "possible results|sample space"],
+    ["Two events are independent when one does not change the probability of the other.", "When are two events independent?", "What do we call events that do not change each other's probability?", "does not change|independent"]
+   ]
+  }
+ ],
+ "without_an_answer": [
+  "What is a logarithm?",
+  "Who was the first person to use the equals sign?",
+  "What is the derivative of x squared?",
+  "What is an irrational number?",
+  "How do we solve a quadratic equation with the formula?",
+  "What is a prime number?",
+  "What is the greatest common factor?",
+  "What is a matrix?",
+  "What is a vector?",
+  "What does the sine of an angle mean?",
+  "What is the cosine rule?",
+  "How many sides has a dodecagon?",
+  "What is a trapezoid?",
+  "What is the volume of a sphere?",
+  "What is the surface of a cylinder?",
+  "What is a tangent of a circle?",
+  "What is the standard deviation?",
+  "What is a histogram?",
+  "What is a binary number?",
+  "What is Fibonacci's sequence?",
+  "What is an asymptote?",
+  "What is a complex number?",
+  "How do we factor a trinomial?",
+  "What is a parabola?",
+  "What is a geometric sequence?",
+  "Who proved the theorem of Pythagoras first?",
+  "In which year did Euclid live?",
+  "Why is pi written with a Greek letter?",
+  "Who discovered zero?",
+  "What is the golden ratio?",
+  "What is the capital of France?",
+  "Who wrote Romeo and Juliet?",
+  "What is photosynthesis?",
+  "How far away is the moon?",
+  "What is the boiling point of water?",
+  "What is an atom?",
+  "Who was the first president of the United States?",
+  "When did the Second World War end?",
+  "What is a noun?",
+  "How do I bake bread?",
+  "What is the largest ocean?",
+  "What does the heart do?",
+  "Why is the sky blue?",
+  "What is electricity?",
+  "How do birds fly?",
+  "What is a volcano?",
+  "Which language is spoken in Brazil?",
+  "What is democracy?",
+  "How fast is light?",
+  "What is a poem?",
+  "Why is the sum of the angles of a square 200 degrees?",
+  "Which page of the book explains integrals?",
+  "How many exercises do we have for tomorrow?",
+  "When is our next test?",
+  "What did the teacher say yesterday?",
+  "Which bank pays the best interest?",
+  "How much is a discount at the shop next door?",
+  "What is the phone number of the school?",
+  "Why is a negative times a negative negative?",
+  "Which triangle has four sides?"
+ ]
+}

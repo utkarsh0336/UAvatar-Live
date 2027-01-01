@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -18,9 +21,10 @@ from ..files import write
 from ..lists import load
 from ..live import timeline
 from ..names import TRACK
+from ..settings import REPO
+from ..steps import clips, finish_stand_in, light
 from ..steps import finish as f
-from ..steps import light
-from ..tools import Ended
+from ..tools import HAND, TOOLS, Ended, Tool
 from ..video import cv2, read_clip, write_clip
 from . import drawn_clips
 from .helper import Folder
@@ -30,8 +34,7 @@ GREEN = np.float32(f.GREEN)
 
 
 class Small:
-    """Stands for the small program. It sees the person by the colour of the wall, a little too large and without fine edges, as a network does; it does not find
-    movements between two pictures but mixes them; and it follows what is white."""
+    """Stands for the small program, with the sums of steps/finish_stand_in.py."""
 
     def __init__(self) -> None:
         self.asked: list[str] = []
@@ -43,24 +46,54 @@ class Small:
         return {"memory_gb": 1.0}
 
     def masks(self, m: dict) -> np.ndarray:
-        rgb = np.load(m["pictures"]).astype(np.int16)
-        solid = (rgb[..., 1] - np.maximum(rgb[..., 0], rgb[..., 2]) < 50).astype(np.uint8) * 255
-        return np.stack([cv2.GaussianBlur(cv2.dilate(cv2.morphologyEx(p, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8)), np.ones((3, 3), np.uint8)), (0, 0), 2) for p in solid])
+        return finish_stand_in.masks(m)
 
     def between(self, m: dict) -> np.ndarray:
-        layers, out = np.load(m["layers"]).astype(np.float32), []
-        for t in m["times"]:
-            a, part = min(int(t), len(layers) - 1), t - int(t)
-            out.append(layers[a] * (1 - part) + layers[min(a + 1, len(layers) - 1)] * part)
-        return np.stack(out).round().astype(np.uint8)
+        return finish_stand_in.between(m)
 
     def nearest(self, m: dict) -> np.ndarray:
         return np.load(m["layers"])[np.round(m["times"]).astype(int)]
 
     def follow(self, m: dict) -> np.ndarray:
-        rgb = np.load(m["pictures"]).astype(np.int16)
         self.points = m["points"]
-        return ((rgb.min(-1) > 195) & (np.ptp(rgb, axis=-1) < 25)).astype(np.uint8) * 255
+        return finish_stand_in.follow(m)
+
+
+class TheWholeWayOfAClip(Folder):
+    """clip.make from its folder to the finished clip, with real programs on the pipe and no card: what practice at a rented place does. The pictures come from drawn_model.py."""
+
+    def test_two_clips_end_with_two_finished_clips(self) -> None:
+        folder = self.folder()
+        pose = np.roll(person(), 24, axis=1)
+        Image.fromarray(person()).save(folder / "first.png")
+        Image.fromarray(pose).save(folder / "last.png")
+        tools = {"finish": Tool((), "trainer/steps/finish_stand_in.py", 0.0, small=True), "clips": Tool((), "trainer/tests/drawn_model.py", 0.0, ("clip.make",))}
+        with mock.patch.dict(TOOLS, tools):
+            try:
+                for item, last in (("wait_1", "first.png"), ("to_board_1", "last.png")):
+                    way = next(m for m in load("movements")["movements"] if m["id"] == item)
+                    job = Job(id=f"noor-1.movements.{item}.1", avatar="noor-1", place="desktop", kind="clip.make", step="movements", item=item, name=item, attempt=1,
+                              inputs={"first": "first.png", "last": last}, settings={"text": "x", "frames": 17, "frames_per_second": 16, "size": 320, "seed": 1}, memory_gb=8, minutes=2)
+                    self.assertGreater(way["frames"], 0)
+                    out = folder / item
+                    out.mkdir()
+                    files, found = clips.make(job, folder, out)
+                    self.assertEqual(files, {"clip": "clip.mp4", "preview": "clip.webp", "track": TRACK})
+                    self.assertEqual(len(list(read_clip(out / "clip.mp4"))), round(17 / 16 * 25))
+                    self.assertTrue(all((out / name).stat().st_size for name in (*files.values(), clips.RAW)))
+                    self.assertGreater(len(found), 5, "the checks look at it as at every clip")
+                    if item == "wait_1":
+                        self.assertEqual([c.name for c in found if c.ok is False], [])
+                self.assertEqual((HAND.name, HAND.small.name), ("clips", "finish"), "both programs stay for the next clip")
+            finally:
+                HAND.put_down()
+                HAND.small.put_down()
+
+    def test_practice_takes_the_stand_in_and_a_real_run_never(self) -> None:
+        says = "from trainer.tools import TOOLS; print(TOOLS['finish'].program, len(TOOLS['finish'].models))"
+        for on, want in (("1", "trainer/steps/finish_stand_in.py 0"), ("", "trainer/steps/finish_program.py 3")):
+            done = subprocess.run([sys.executable, "-c", says], cwd=REPO, env=os.environ | {"TRAINER_CLIPS_STAND_IN": on}, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            self.assertEqual(done.stdout.strip(), want, done.stderr)
 
 
 class Finishing(Folder):

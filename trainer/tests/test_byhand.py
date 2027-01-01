@@ -57,6 +57,16 @@ class StandInMachine(unittest.TestCase):
         self.assertEqual((self.job / "out/made.txt").read_text(), "a picture made")
         self.assertEqual(m.state, "free")
 
+    def test_a_program_that_ends_without_a_result_does_not_hold_the_machine(self) -> None:
+        self.place.runner = f'"{Path(sys.executable).as_posix()}" -c "raise SystemExit(3)"'
+        self.place.start()
+        m = self.place.look()[0]
+        self.place.give(m, self.job)
+        self.wait("finished")
+        with self.assertRaisesRegex(ValueError, "ended without one"):  # the worker makes a broken job of it, and it is tried again
+            self.place.fetch(m, self.job)
+        self.assertEqual(m.state, "free")
+
     def test_the_limit_ends_it(self) -> None:
         self.place.order.most = 0
         self.place.start()
@@ -78,6 +88,21 @@ class StandInMachine(unittest.TestCase):
     def test_without_an_address_it_says_what_to_do(self) -> None:
         with mock.patch.object(byhand, "addresses", return_value=Path(self.room.name) / "none.json"):
             self.assertIn("address", byhand.AceCloud.why_not())
+
+
+class Closed(unittest.TestCase):
+    """What no limit ends cannot be chosen, also when everything else is there."""
+
+    def test_a_place_without_a_working_limit_or_without_a_price(self) -> None:
+        from trainer.gpu import PLACES
+
+        with mock.patch.object(byhand, "address", return_value=byhand.Address("203.0.113.5")):
+            self.assertEqual(byhand.Amd.why_not(), "", "the machine is there")
+            self.assertIn("No limit ends its cost", byhand.Amd.closed())
+            self.assertIn("no price", byhand.AceCloud.closed())
+        for id in ("amd", "runpod"):
+            self.assertTrue(PLACES[id].closed(), id)
+        self.assertEqual(PLACES["practice"].closed(), "")
 
 
 class Addresses(unittest.TestCase):

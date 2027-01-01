@@ -34,7 +34,7 @@ The AI teacher works for you: you lead the lesson and you decide. Version of 31 
 
 1. [Lessons](#/lessons): "Make a lesson" from a chapter of a book that UAvatar's knowledge admin has attached to your AI teacher.
 2. Read every sentence and change what is needed. "See it on the board" shows how it will be written. Then "Approve": only an approved lesson is taught.
-3. A sentence that is not in the book waits for a maths teacher, on the page [For the maths teacher](#/lessons/review).
+3. A sentence that is not in the book waits for a maths teacher, on the page [Lessons to read](#/lessons/review).
 
 ## Students and reports
 

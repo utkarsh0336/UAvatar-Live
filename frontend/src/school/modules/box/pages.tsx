@@ -7,6 +7,7 @@ import { Busy, Button, Card, type Column, Formula, Icon, Notice, PageHead, Pager
 import { useAsked } from "./ask";
 import { flush, forget, keep, mine, onKept, practise, refusals, useLine, type Line } from "./line";
 import type { Kept } from "./outbox";
+import { State } from "./State";
 import { asksFor, nextShown, RECENT, stateOf, type Questions, type Shown } from "./view";
 import type { Mode } from "./watch";
 import "./box.css";
@@ -180,12 +181,15 @@ interface Overview {
   changes: Change[];
 }
 
-const WORKS: { what: string; in: Record<Mode, ["good" | "warning" | "bad" | "info", string]> }[] = [
-  { what: "answers", in: { online: ["good", "at_once"], weak: ["good", "kept"], offline: ["good", "kept"] } },
-  { what: "log", in: { online: ["good", "works"], weak: ["good", "works"], offline: ["warning", "afterwards"] } },
-  { what: "lesson", in: { online: ["good", "works"], weak: ["warning", "slower"], offline: ["info", "building"] } },
-  { what: "teacher", in: { online: ["info", "prepared"], weak: ["warning", "slower"], offline: ["bad", "needs_line"] } },
-  { what: "ai", in: { online: ["good", "works"], weak: ["warning", "slower"], offline: ["info", "building"] } },
+/** What works in which mode (docs/school/papers/MODES.md). The last one: no internet, and a classroom box in the room. */
+const WORKS: { what: string; in: Record<Mode | "box", ["good" | "warning" | "bad" | "info", string]> }[] = [
+  { what: "begin", in: { online: ["good", "works"], weak: ["warning", "slower"], offline: ["bad", "needs_line"], box: ["good", "works"] } },
+  { what: "lesson", in: { online: ["good", "works"], weak: ["good", "works"], offline: ["info", "goes_on"], box: ["good", "works"] } },
+  { what: "voice", in: { online: ["good", "works"], weak: ["good", "works"], offline: ["info", "goes_on"], box: ["good", "works"] } },
+  { what: "answers", in: { online: ["good", "at_once"], weak: ["good", "kept"], offline: ["good", "kept"], box: ["good", "at_once"] } },
+  { what: "ai", in: { online: ["good", "works"], weak: ["warning", "slower"], offline: ["info", "kept"], box: ["info", "prepared_only"] } },
+  { what: "teacher", in: { online: ["info", "prepared"], weak: ["warning", "slower"], offline: ["bad", "needs_line"], box: ["bad", "needs_line"] } },
+  { what: "log", in: { online: ["good", "works"], weak: ["good", "works"], offline: ["warning", "afterwards"], box: ["warning", "afterwards"] } },
 ];
 
 /**
@@ -286,6 +290,7 @@ function Connection({ me }: { me: Me }) {
           )}
         </Card>
       )}
+      <State me={me} />
       <Practise line={line} />
       <Card title={t("box.works.title")}>
         <p className="box-muted">{t("box.works.about")}</p>
@@ -295,8 +300,8 @@ function Connection({ me }: { me: Me }) {
           rowKey={(w) => w.what}
           columns={[
             { title: t("box.works.what"), cell: (w) => <b>{t(`box.works.${w.what}`)}</b> },
-            ...(["online", "weak", "offline"] as const).map((m) => ({
-              title: t(`box.mode.${m}`),
+            ...(["online", "weak", "offline", "box"] as const).map((m) => ({
+              title: t(m === "box" ? "box.works.with_box" : `box.mode.${m}`),
               cell: (w: (typeof WORKS)[number]) => <Pill kind={w.in[m][0]}>{t(`box.state.${w.in[m][1]}`)}</Pill>,
             })),
           ]}

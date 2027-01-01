@@ -27,6 +27,7 @@ from pydantic import ValidationError
 from pydantic_core.core_schema import ErrorType
 
 from school import events, ids
+from school.languages import CODES as LANGUAGES
 from school.limits import takes_files
 from school.people import Person, need
 from school.problems import Refused
@@ -38,7 +39,6 @@ router = APIRouter()
 BUILT_IN = frozenset(get_args(ErrorType))  # the checks of pydantic itself
 MOST_MB, MOST_ROWS = 5, 5000
 MOST_BYTES = MOST_MB * 1024 * 1024
-LANGUAGES = ("en", "he", "ar")
 
 # The sheets in the order in which they are saved: what a row points to comes before it. (column, must be filled)
 SHEETS: dict[str, list[tuple[str, bool]]] = {
@@ -619,7 +619,7 @@ def everything(c: psycopg.Connection) -> dict[str, list[dict]]:
         "classes": q(f"""select k.uid, y.name as year, k.name, k.grade, {teacher.format(p='p')} as in_charge from core.class k join core.year y on y.id = k.year_id
                          left join core.person p on p.id = k.in_charge order by y.starts_on, k.grade, k.name"""),
         "teaching": q(f"""select {group} as class, b.code as subject, {teacher.format(p='p')} as teacher from core.teaches t join core.class k on k.id = t.class_id
-                          join core.subject b on b.id = t.subject_id join core.person p on p.id = t.person_id order by k.name, b.code"""),
+                          join core.subject b on b.id = t.subject_id join core.person p on p.id = t.person_id where t.during is null order by k.name, b.code"""),
         "students": q(f"""select p.uid, p.given_name, p.family_name, p.shown_name, p.language, p.email, n.class, n.seat, p.since, p.left_on from core.person p
                           left join lateral (select {group} as class, s.seat from core.class_student s join core.class k on k.id = s.class_id join core.year y on y.id = k.year_id
                                              where s.person_id = p.id order by y.starts_on desc limit 1) n on true

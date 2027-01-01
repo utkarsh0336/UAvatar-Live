@@ -6,7 +6,7 @@ import { useTexts } from "../../kit/texts";
 import { Busy, TextInput, Wrong } from "../../kit/ui";
 import { daysTo, endOf, Thing, useDo, type Overview, type Plan } from "./bits";
 
-const FUNCTIONS = ["quizzes", "reports", "offline", "assistant", "camera", "api"];
+const FUNCTIONS = ["quizzes", "reports", "offline", "assistant", "camera", "api", "avatars"];
 type Row = Overview["schools"][number];
 
 /** Canvas "UmPlans": the plans, and the licence of every school. One school's licence is a page of its own address: /um/plans/<school>. */
@@ -87,6 +87,8 @@ function OnePlan({ plan: p, onClose, saved }: { plan?: Plan; onClose: () => void
   );
 }
 
+/** These see the class, cost money or open a door: UMaster switches them on by hand, never with the plan. */
+const BY_HAND = ["camera", "api", "assistant"];
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 function Renew({ row: s, plans, onClose, saved }: { row: Row; plans: Plan[]; onClose: () => void; saved: () => void }) {
   const { t, date } = useTexts(), l = s.licence, over = !l || l.state === "ended" || l.state === "none", { busy, no, run } = useDo();
@@ -94,18 +96,23 @@ function Renew({ row: s, plans, onClose, saved }: { row: Row; plans: Plan[]; onC
   const [plan, setPlan] = useState(l?.plan_id), [seats, setSeats] = useState(l ? String(l.seats) : ""), [ends, setEnds] = useState(over ? year : endOf(l)), [other, setOther] = useState(false);
   const day = (d: string) => date(`${d}T12:00:00`, { day: "numeric", month: "long", year: "numeric" }), few = Number(seats) < s.usage.students, chosen = plans.find((p) => p.id === plan), lost = l ? (plans.find((p) => p.id === l.plan_id)?.functions ?? []).filter((f) => chosen && !chosen.functions.includes(f)) : [];
   const dates = [...new Set([...(over ? [] : [endOf(l)]), half, year])];
-  const save = () => void run(() => (over ? call("POST", "/licences/licences", { school_id: s.id, plan_id: plan, starts_on: iso(new Date()), ends_on: ends, seats: Number(seats) })
-    : call("PATCH", `/licences/licences/${l.id}`, { plan_id: plan, seats: Number(seats), ends_on: ends })), t("um.r.done", { school: s.name, day: day(ends) })).then((ok) => ok && saved());
+  // What of the plan is switched on for this school. A school that gets its first plan starts with everything that needs no second thought.
+  const one = useCall<{ switches: { key: string; on: boolean }[] }>(`/licences/schools/${s.id}`), was = one.data?.switches.filter((x) => x.on).map((x) => x.key) ?? [], [picked, setPicked] = useState<string[]>();
+  const can = FUNCTIONS.filter((f) => chosen?.functions.includes(f)), on = (picked ?? (l ? was : can.filter((f) => !BY_HAND.includes(f)))).filter((f) => can.includes(f));
+  const switches = async () => { for (const f of can) if (on.includes(f) !== was.includes(f)) await call("PUT", `/licences/schools/${s.id}/switches/${f}`, { on: on.includes(f) }); };
+  const save = () => void run(async () => (await (over ? call("POST", "/licences/licences", { school_id: s.id, plan_id: plan, starts_on: iso(new Date()), ends_on: ends, seats: Number(seats) })
+    : call("PATCH", `/licences/licences/${l.id}`, { plan_id: plan, seats: Number(seats), ends_on: ends })), await switches()), t("um.r.done", { school: s.name, day: day(ends) })).then((ok) => ok && saved());
   return (
     <Sheet title={s.name} sub={l ? t(over ? "um.r.ended" : "um.r.now", { plan: l.plan_name, day: day(endOf(l)) }) : t("um.p.no_licence")} lead={<Badge icon="card" size={52} />} width={600} onClose={onClose} busy={busy}
-      foot={<><Btn onClick={onClose}>{t("kit.cancel")}</Btn><Btn kind="primary" icon="check" busy={busy} disabled={!plan || !(Number(seats) > 0) || !ends} onClick={save}>{t(over ? "um.r.start" : "um.save")}</Btn></>}>
-      {no && <Wrong error={no} />}
+      foot={<><Btn onClick={onClose}>{t("kit.cancel")}</Btn><Btn kind="primary" icon="check" busy={busy} disabled={!plan || !(Number(seats) > 0) || !ends || !one.data} onClick={save}>{t(over ? "um.r.start" : "um.save")}</Btn></>}>
+      {(no || one.error) && <Wrong error={no ?? one.error} again={no ? undefined : one.again} />}
       <div className="um-ask"><b>{t("um.r.plan")}</b><Chips label={t("um.r.plan")} value={plan} set={setPlan} options={plans.filter((p) => p.active || p.id === l?.plan_id).map((p) => ({ value: p.id, label: p.name }))} />
         {lost.length > 0 && <Say kind="warn">{t("um.r.without", { what: lost.map((f) => t(`um.can.${f}`)).join(", ") })}</Say>}</div>
       <TextInput label={t("um.f.seats")} type="number" inputMode="numeric" min={1} max={1000000} value={seats} onChange={(e) => setSeats(e.target.value)} hint={t("um.r.used", { n: s.usage.students })} />
       {seats && few && <Say kind="warn">{t("um.r.few")}</Say>}
       <div className="um-ask"><b>{t("um.r.until")}</b><Chips label={t("um.r.until")} value={other ? "other" : ends} set={(d) => (d === "other" ? setOther(true) : (setOther(false), setEnds(d)))} options={[...dates.map((d) => ({ value: d, label: day(d) })), { value: "other", label: t("um.r.another") }]} />
         {other && <TextInput label={t("um.r.day")} type="date" value={ends} min={iso(new Date())} onChange={(e) => setEnds(e.target.value)} />}</div>
+      {can.length > 0 && one.data && <Lines><Fold icon="sliders" label={t("um.r.on")} value={t("um.r.on_n", { n: on.length, of: can.length })}><Many label={t("um.r.on")} value={on} set={setPicked} options={can.map((f) => ({ value: f, label: t(`um.can.${f}`) }))} /></Fold></Lines>}
     </Sheet>
   );
 }

@@ -174,7 +174,7 @@ class SetRule(In):
 
 
 def _schools(c: psycopg.Connection) -> list[dict]:
-    return [r | {"id": str(r["id"])} for r in c.execute("select id, name from core.school order by name").fetchall()]
+    return [r | {"id": str(r["id"])} for r in c.execute("select id, name from core.school where state <> 'closed' order by name").fetchall()]
 
 
 def _person(school: dict, where: str, values: tuple) -> dict | None:

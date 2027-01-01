@@ -24,7 +24,7 @@ from trainer.contract import Lesson, sentence
 from trainer.lists import load
 from trainer.live import rules, sums, timeline
 
-from . import book
+from . import book, shown
 
 MOST_WORDS = 24  # a sentence of the teacher, as for an answer in trainer/live/knowledge.py
 NAMES = ("form", "rules", "timeline", "movements", "board", "sums", "check after each step", "short sentences", "facts", "words")
@@ -134,6 +134,12 @@ def _words(lesson: Lesson, pages: dict[int, str] | None, seen: set[str]) -> dict
     """Every sentence stands in the chapter, or a maths teacher said yes to it, or it is the program's own (see OWN, FROM_BOOK, reading)."""
     text = _plain(" ".join((pages if pages is not None else {n: t for n, t in enumerate(book.pages(), 1)}).values()))
     seen = {_plain(x) for x in seen}
+    for s in lesson.steps:  # "Look at this triangle." is the program's own
+        if s.event == "board.show" and '"kind"' in s.target:
+            try:
+                seen.add(_plain(shown.spoken(shown.read(s.target), lesson.language)))
+            except ValueError:
+                pass
     new = []
     for step, sentence, write in said(lesson):
         plain = _plain(sentence)
@@ -143,7 +149,7 @@ def _words(lesson: Lesson, pages: dict[int, str] | None, seen: set[str]) -> dict
         new.append(f"{step}: “{sentence[:60]}”")
     if not new:
         return {"name": "words", "ok": True, "say": ""}
-    return {"name": "words", "ok": False, "say": f"{len(new)} sentences are not in the book: a maths teacher must look. " + "; ".join(new[:3])}
+    return {"name": "words", "ok": False, "say": f"{len(new)} sentences are not in the book: a teacher of the subject must look. " + "; ".join(new[:3])}
 
 
 def passed(checks: list[dict]) -> bool:
@@ -192,9 +198,18 @@ def stage() -> dict:
 
 def _board(lesson: Lesson) -> list[str]:
     can, problems, page = signs(), [], {}
+    drawn = False  # a picture or a drawing stands on this page
     for s in lesson.steps:
         if s.event == "board.new_page":
-            page = {}
+            page, drawn = {}, False
+        elif s.event == "board.show":
+            try:
+                shown.read(s.target)
+            except ValueError as e:
+                problems.append(f"{s.id}: {e}")
+            if page or drawn:
+                problems.append(f"{s.id}: a picture or a drawing needs a page of the board of its own.")
+            drawn = True
         elif s.event == "board.write":
             text = "".join(p.write for p in s.parts)
             if strange := sorted({c for c in text if c not in can}):
@@ -203,6 +218,8 @@ def _board(lesson: Lesson) -> list[str]:
                 problems.append(f"{s.id}: line {s.line} is written in height {s.height}, it has to be {timeline.height_of(s.line or 1)}.")
             if not s.parts or any(not p.write.strip() for p in s.parts):
                 problems.append(f"{s.id}: a part writes nothing.")
+            if drawn:
+                problems.append(f"{s.id}: he would write over the picture or the drawing on this page.")
             room = stage()["text_area"]["right"] - stage()["text_area"]["left"]
             if width(text) > room:
                 problems.append(f"{s.id}: “{text.strip()}” is too long for one line of the board. Write the rest in the next line, beginning with “=”.")
@@ -327,7 +344,8 @@ def _sums(lesson: Lesson) -> list[str]:
             groups.append([])
         groups[-1].append(s)
     for n, group in enumerate(groups):  # a question at the end of a page may announce what the next page works out
-        board = [p.write for s in group + (groups[n + 1] if n + 1 < len(groups) else []) for p in s.parts if "=" in p.write and not re.search(r"[A-Za-z]{2,}|\.\.\.", p.write)]
+        after = next((g for g in groups[n + 1:] if any(s.parts for s in g)), [])  # a page with only a picture stands between them
+        board = [p.write for s in group + after for p in s.parts if "=" in p.write and not re.search(r"[A-Za-z]{2,}|\.\.\.", p.write)]
         said = [s.say for s in group if s.say and not s.parts] + [p.say for s in group for p in s.parts]
         problems += [f"Spoken: “{x}” is not right." for x in sums.wrong(said, [t.replace("²", "^2").replace("³", "^3") for t in board])]
     return list(dict.fromkeys(problems))
@@ -336,15 +354,19 @@ def _sums(lesson: Lesson) -> list[str]:
 def _asked(lesson: Lesson) -> list[str]:
     """A check after each step: every page of the board on which something is taught has a question to the class, or it shows the answer to the
     question that ended the page before."""
-    problems, part, wrote, asked, answer = [], 1, False, False, False
+    problems, part, wrote, asked, answer, drew = [], 1, False, False, False, False
     for s in [*lesson.steps, None]:
         if s is None or s.event == "board.new_page":
+            if drew and not wrote and not asked:  # a picture between two pages: the page after it may still be the answer to the question before it
+                part, drew = part + 1, False
+                continue
             if wrote and not asked and not answer:
                 problems.append(f"Page {part} of the board has no question to the class.")
-            answer, part, wrote, asked = last == "ask.class" if s is not None else False, part + 1, False, False
+            answer, part, wrote, asked, drew = last == "ask.class" if s is not None else False, part + 1, False, False, False
             continue
         wrote |= s.event == "board.write"
         asked |= s.event == "ask.class"
+        drew |= s.event == "board.show"
         last = s.event
     if not any(s.event == "ask.class" for s in lesson.steps):
         problems.append("The class is never asked.")

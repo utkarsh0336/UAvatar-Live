@@ -9,7 +9,7 @@ from dataclasses import asdict
 
 from ..files import this_python
 from ..gpu.base import Machine, Order
-from ..settings import REPO
+from ..settings import REPO, no_window
 
 SILENT_SECONDS = 60  # it says at least once a second that it is still here
 
@@ -29,7 +29,7 @@ class Watched:
             return
         if not self.process:
             command, variables = this_python("-X", "utf8", "-m", "trainer.jobs.worker")
-            self.process = subprocess.Popen(command, cwd=REPO, env=variables, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+            self.process = subprocess.Popen(command, cwd=REPO, env=variables, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8", creationflags=no_window())
             self.when = time.monotonic()
             threading.Thread(target=self._listen, args=(self.process,), daemon=True).start()
         self.number, self.wanted = self.number + 1, said

@@ -12,6 +12,7 @@ interface State {
   models_ready: boolean;
   yes: "asked" | "assumed" | "missing";
   may_switch: boolean;
+  attention_possible: boolean;
   time_zone: string;
   office: string[];
   classes: Group[];
@@ -48,6 +49,7 @@ function Camera() {
       )}
       {data?.models_ready && mine.length > 0 && <CountNow groups={ready} changed={changed} running={running} />}
       {known && <Classes data={known} changed={changed} />}
+      {data && (data.may_switch || data.classes.some((g) => g.attention)) && <Attention data={data} changed={changed} />}
       <TryIt disabled={!!own.here || data?.models_ready === false} />
       {data?.may_switch && <Log key={turn} zone={data.time_zone} />}
     </>
@@ -91,6 +93,59 @@ function Classes({ data, changed }: { data: State; changed: () => void }) {
   );
 }
 
+/** A yes of its own, for each class: may it also be looked whether somebody looks at the lesson? In the EU and the EEA nobody can switch it on, and it says why. */
+function Attention({ data, changed }: { data: State; changed: () => void }) {
+  const { t } = useTexts();
+  const [open, setOpen] = useState<Group>();
+  return (
+    <Card title={t("camera.att.title")}>
+      <p>{t("camera.att.about")} <a href={link("/camera/sheet")}>{t("camera.sheet.link")}</a></p>
+      {!data.attention_possible ? <Notice kind="info">{t("problem.camera_eu")}</Notice> : (
+        <Table
+          title={t("camera.att.title")}
+          rows={data.may_switch ? data.classes : data.classes.filter((g) => g.attention)}
+          rowKey={(g) => g.id}
+          columns={[
+            { title: t("camera.class"), cell: (g) => <b>{g.name}</b> },
+            { title: t("camera.att.state"), cell: (g) => <Pill kind={g.attention ? (data.uavatar_on ? "good" : "warning") : undefined}>{t(g.attention ? "camera.state.on" : "camera.state.off")}</Pill> },
+            { title: t("camera.why"), cell: (g) => <span className="cam-why" dir="auto">{g.attention_why || "—"}</span> },
+            ...(data.may_switch
+              ? [{ title: t("camera.do"), cell: (g: Group) => <Button small className="cam-do" kind={g.attention ? "danger" : "secondary"} disabled={!g.attention && !data.uavatar_on} aria-label={`${t(g.attention ? "camera.switch.off" : "camera.switch.on")}: ${t("camera.att.title")}, ${g.name}`} onClick={() => setOpen(g)}>{t(g.attention ? "camera.switch.off" : "camera.switch.on")}</Button> }]
+              : []),
+          ]}
+        />
+      )}
+      <Dialog open={!!open} title={open ? t(open.attention ? "camera.att.off_for" : "camera.att.on_for", { class: open.name }) : ""} onClose={() => setOpen(undefined)}>
+        {open && <AttentionSwitch key={open.id} group={open} done={() => (setOpen(undefined), changed())} cancel={() => setOpen(undefined)} />}
+      </Dialog>
+    </Card>
+  );
+}
+
+function AttentionSwitch({ group, done, cancel }: { group: Group; done: () => void; cancel: () => void }) {
+  const { t } = useTexts();
+  const [wrong, setWrong] = useState<Refused>(), [busy, setBusy] = useState(false), on = group.attention;
+  const save = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (busy) return;
+    const why = String(new FormData(e.currentTarget).get("why") ?? "");
+    setBusy(true);
+    call("PUT", `/camera/classes/${group.id}/attention`, { on: !on, why }).then(() => (tell(t(on ? "camera.att.is_off" : "camera.att.is_on", { class: group.name })), done()), (no: Refused) => (setWrong(no), setBusy(false)));
+  };
+  return (
+    <form className="ks-form" onSubmit={save}>
+      <p>{t(on ? "camera.att.off_text" : "camera.att.on_text")}</p>
+      {!on && <p>{t("camera.att.yes")}</p>}
+      <TextInput label={t(on ? "camera.why_off" : "camera.why_on")} name="why" hint={t("camera.why_hint")} minLength={on ? undefined : 3} maxLength={300} optional={on} autoComplete="off" data-first />
+      <Wrong error={wrong} />
+      <div className="ks-row">
+        <Button kind={on ? "danger" : "primary"} type="submit" busy={busy}>{t(on ? "camera.switch.off" : "camera.switch.on")}</Button>
+        <Button onClick={cancel}>{t("kit.cancel")}</Button>
+      </div>
+    </form>
+  );
+}
+
 function Switch({ group, yes, done, cancel }: { group: Group; yes: State["yes"]; done: () => void; cancel: () => void }) {
   const { t } = useTexts();
   const [wrong, setWrong] = useState<Refused>();
@@ -120,7 +175,7 @@ function Switch({ group, yes, done, cancel }: { group: Group; yes: State["yes"];
 interface Logged {
   at: string;
   who: string;
-  what: "on" | "off" | "started" | "stopped" | "not_opened";
+  what: "on" | "off" | "started" | "stopped" | "not_opened" | "attention_on" | "attention_off";
   class_name: string;
   why: string;
 }
@@ -178,6 +233,13 @@ function Sheet() {
             </div>
           ))}
         </dl>
+      </Card>
+      <Card title={t("camera.att.title")}>
+        <p>{t("camera.sheet.att")}</p>
+        <p>{t("camera.sheet.att_own")}</p>
+        <p>{t("camera.sheet.att_then")}</p>
+        <p>{t("camera.sheet.att_yes")}</p>
+        <p>{t("camera.sheet.att_wrong")}</p>
       </Card>
       <Card title={t("camera.sheet.never")}>
         <p>{t("camera.sheet.never_text")}</p>

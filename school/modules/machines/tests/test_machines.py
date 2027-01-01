@@ -282,6 +282,19 @@ def test_a_check_that_breaks_is_one_red_line(monkeypatch):
     assert found["database"].state in ("works", "slow")
 
 
+def test_how_long_a_class_waits_for_his_first_word(client, monkeypatch):
+    """The school where it takes longest, and never the words of an answer."""
+    real = api.ask
+    said = iter([{"n": 3, "middle": 900, "slow": 1500, "most": 1600}, {"n": 2, "middle": 2500, "slow": 3100, "most": 3200}])
+    monkeypatch.setattr(api, "ask", lambda what, c, **more: next(said, {"n": 0, "middle": 0, "slow": 0, "most": 0}))
+    api._answers.clear()
+    assert shows(client)["answers"] == {"n": 5, "middle": 2500, "slow": 3100, "most": 3200}
+    monkeypatch.setattr(api, "ask", real)
+    assert shows(client)["answers"]["n"] == 5, "not asked again within a minute"
+    api._answers.clear()
+    assert set(shows(client)["answers"]) == {"n", "middle", "slow", "most"}, "and with the real question to the classroom"
+
+
 def test_availability_is_counted_per_day(client):
     for _ in range(3):
         watch.save(seen(acecloud="not_set_up", voice="not_checked"))

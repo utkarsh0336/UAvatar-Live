@@ -17,15 +17,16 @@ export const useSubjects = () => {
 /** Canvas "UmAvatar", "TeAvatar": every AI teacher as a large picture, and one field for a new one. */
 export function Shelf({ mod }: { mod: Mod }) {
   const { t } = useTexts(), small = useCompact(), { data, error, again } = useCall<Shown>("/studio/avatars"), known = useCall<Known[]>(mod === "um" ? "/knowledge/admin/avatars" : "/knowledge/known");
-  const queue = useCall<{ id: string }[]>(mod === "um" ? "/studio/queue" : ""), [who, setWho] = useState<"all" | "woman" | "man">("all"), [open, setOpen] = useState<string>(), [one, setOne] = useState<Known>(), subjects = useSubjects();
+  const queue = useCall<{ id: string }[]>(mod === "um" ? "/studio/queue" : ""), runs = useCall<{ id: string; works: boolean }[]>(mod === "um" ? "/studio/runs" : ""), [who, setWho] = useState<"all" | "woman" | "man">("all"), [open, setOpen] = useState<string>(), [one, setOne] = useState<Known>(), subjects = useSubjects();
   useAgain(data?.avatars.some((a) => RUNNING.includes(a.state)), again, 3000);
   useAgain(data && !data.trainer, again, AWAY);
   if (error && !data) return <Page title={t("studio.simple.title")}><Wrong error={error} again={again} /></Page>;
   if (!data || (!known.data && !known.error)) return <Busy />;
-  const all = (known.data ?? []).filter((k) => k.avatar === "eitan" && who !== "woman"), mine = data.avatars.filter((a) => who === "all" || a.look === who), waits = queue.data?.length ?? 0;
+  const all = (known.data ?? []).filter((k) => k.avatar === "eitan" && who !== "woman"), mine = data.avatars.filter((a) => who === "all" || a.look === who), waits = queue.data?.length ?? 0, allowed = runs.data?.length ?? 0;
   return (
     <Page title={t("studio.simple.title")} act={mod === "um" && <Views label={t("studio.simple.show")} value={who} set={setWho} options={(["all", "woman", "man"] as const).map((v) => ({ value: v, label: t(`studio.simple.show.${v}`) }))} />}>
-      {waits > 0 && <Note kind="warn" icon="clock" title={t("studio.simple.queue", { n: waits })} act={<Btn kind="primary" small href="/studio/queue">{t("studio.simple.look_at")}</Btn>} />}
+      {waits > 0 && <Note kind="warn" icon="clock" title={t("studio.simple.queue", { n: waits })} act={<Btn kind="primary" small href={home("um", "asked")}>{t("studio.simple.look_at")}</Btn>} />}
+      {!waits && allowed > 0 && <Note kind="info" icon="sync" title={t("studio.run.many", { n: allowed })} act={<Btn small href={home("um", "asked")}>{t("studio.simple.look_at")}</Btn>} />}
       {!data.trainer && <Note kind="info" title={t("studio.simple.away")} />}
       <div className="av-shelf">
         <Cards n={all.length + mine.length < 2 ? 2 : 3} phone={2} list label={t("studio.simple.title")}>
@@ -41,7 +42,7 @@ export function Shelf({ mod }: { mod: Mod }) {
           <li><Tile mid className="av-new" onClick={() => go(home(mod, "new"))}><span className="sf-badge" style={{ width: small ? 56 : 84, height: small ? 56 : 84, borderRadius: 20, background: "var(--sf-acc)", color: "#fff" }}><Ic name="plus" size={small ? 28 : 40} /></span><span className="sf-name">{t("studio.new")}</span><span className="sf-quiet">{t("studio.simple.one_picture")}</span></Tile></li>
         </Cards>
       </div>
-      {mod === "um" && <div><Link href="/studio/queue">{t("studio.everyone.title")}</Link></div>}
+      {mod === "um" && <div className="av-row av-row--start"><Link href="/studio/queue">{t("studio.everyone.title")}</Link><Link href={home("um", "leads")}>{t("studio.leads.title")}</Link></div>}
       {open && <Settings id={open} mod={mod} onClose={() => (setOpen(undefined), again())} />}
       {one && <EitanSheet of={one} mod={mod} onClose={() => setOne(undefined)} />}
     </Page>

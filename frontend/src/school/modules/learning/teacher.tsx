@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { call, Refused, useCall } from "../../kit/api";
 import { link, newTab } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
+import { LANGUAGES as ALL } from "../../kit/texts-core";
 import { Busy, Button, Card, Check, Dialog, Empty, keepMath, Notice, PageHead, Pager, Pill, Select, Table, Tabs, TextInput, Wrong, pageCount, pageOf, tell } from "../../kit/ui";
 import { Answered, Board, clock, named, number, PICTURES, Picture, RightAnswer, Said, subjectName, type Given, type Item, type Kind, type Marked, type Names } from "./parts";
 
@@ -75,7 +76,7 @@ interface Marks {
   students: { id: string; name: string; answered: number; points: number; out_of: number; waiting: number; sent: boolean }[];
   answers: AnswerRow[];
 }
-const LANGUAGES = ["en", "he", "ar"] as const;
+const LANGUAGES = ALL.map((l) => l.code);
 
 export function QuizState({ q }: { q: QuizRow }) {
   const { t } = useTexts();

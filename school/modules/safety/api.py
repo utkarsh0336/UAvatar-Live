@@ -2,7 +2,7 @@
 
     GET  /safety/log          the audit log with filters (part, action, person, words, days), 50 lines a page
     GET  /safety/log/unusual  what stands out in the last two weeks: many refused calls, many wrong sign-ins, a changed knowledge set, changed rights, many exports
-    GET  /safety/log/check    is the chain of the log whole
+    GET  /safety/log/check    is the chain of the log whole, and does it say what its signed daily marks say (marks.py)
     GET  /safety/log/export   the same lines as a file for Excel (CSV); the export itself goes into the log (PDF 9.5: data exports)
     GET  /safety/keep         how many days each kind of data stays, and within which borders the number may change
     PUT  /safety/keep/{kind}  another number of days
@@ -10,7 +10,7 @@
     POST /safety/clean-up     the yes to exactly that look: now it is deleted, with an entry in the log
     GET  /safety/map          what we store, for everybody who signs in (PDF 9.3: privacy notices for students and teachers)
 
-What the AI may do in a school, what parents ask for, and incidents: care.py.
+What the AI may do in a school, what parents ask for, and incidents: care.py. The copies: copies.py. The end of a contract: leaving.py. UAvatar looks closer: closer.py.
 
 Who (PDF 2.3, 2.4, 9.4: the school owns its data and controls access to it): the office of a school its own school; UAvatar's admin, on a server only with his second
 factor, what belongs to UAvatar itself: its own log, the tries to sign in, the sessions. Neither sees the other's. Everybody else is refused, call by call.
@@ -34,11 +34,15 @@ from school.people import Person, need, signed_in
 from school.problems import Refused
 from school.settings import practice
 
-from . import care, datamap, keeping, logbook, words
+from . import care, closer, copies, datamap, keeping, leaving, logbook, looks, marks, starts, words
 
-router = APIRouter()
+router = APIRouter(lifespan=starts.lifespan)
 router.include_router(care.router)
+router.include_router(copies.router)
+router.include_router(leaving.router)
+router.include_router(closer.router)
 people.NO_RIGHT.append(logbook.count_refused)
+people.LOOKED.append(looks.looked)
 
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
 MOST_EXPORTED = 10_000
@@ -155,14 +159,18 @@ def unusual(me: Person = Depends(reader)) -> list[Unusual]:
 
 
 class Whole(BaseModel):
-    whole: bool  # no line between is missing or changed, and the newest is the one that was written last
+    whole: bool  # no line between is missing or changed, the newest is the one that was written last, and the log says what its daily marks say
     lines: int
+    marks: str  # good, none (no mark yet), or what is wrong with them: marks.py
+    marked_at: datetime | None  # the newest signed mark, outside the database
 
 
 @router.get("/log/check")
 def check(me: Person = Depends(reader)) -> Whole:
     with mine(me) as c:
-        return Whole(whole=logbook.whole(c, uavatar(me)), lines=c.execute(f"select count(*) as n from core.{'platform_audit' if uavatar(me) else 'audit'}").fetchone()["n"])
+        wrong, marked_at = marks.check(c, marks.OURS if uavatar(me) else me.school_id)
+        return Whole(whole=logbook.whole(c, uavatar(me)) and wrong in ("", "none"), marks=wrong or "good", marked_at=marked_at,
+                     lines=c.execute(f"select count(*) as n from core.{'platform_audit' if uavatar(me) else 'audit'}").fetchone()["n"])
 
 
 # Where a cell begins, also for an Excel that cuts at another sign than the comma, and with the wide signs of a Japanese or Chinese keyboard.

@@ -131,6 +131,10 @@ def start(me: Person = need(*EVERYONE)) -> Start:
                                      to_char(now() at time zone time_zone, 'HH24:MI') as clock from core.school""").fetchone()
         page = Start(who=who, name=me.name, school=school["name"], practice=practice(), today=school["today"], clock=school["clock"], numbers=[], lessons=[], next=None, steps=[], tables=[])
         {"office": _office, "principal": _principal, "teacher": _teacher, "student": _student, "parent": _parent, "trustee": _trustee}[who](c, me, page, school)
+        if answers := offers.ask("um.help_new", c, me.id, stand_in=0):
+            page.steps = [Step(key="help_new", path="/home/help", module=12, n=answers), *page.steps]
+        if who in ("office", "principal") and not offers.ask("um.whole", me, stand_in=True):
+            _only_named(me, page)
         return page
 
 
@@ -161,7 +165,7 @@ def _classes(c, classes: list[str], teacher: str | None = None) -> list[dict]:
                coalesce(came.n, 0) as came, coalesce(answers.marked, 0) as marked, coalesce(answers.right_n, 0) as right_n,
                (select max(started_at) from core.session x where x.class_id = k.id and x.state = 'ended') as last
         from core.class k left join core.person p on p.id = k.in_charge left join came on came.class_id = k.id left join answers on answers.class_id = k.id
-        where k.id = any(%(classes)s::uuid[]) order by k.grade, k.name""", {"classes": classes, "teacher": teacher, "me": teacher}).fetchall()
+        where k.id = any(%(classes)s::uuid[]) and k.year_id = masters.this_year() order by k.grade, k.name""", {"classes": classes, "teacher": teacher, "me": teacher}).fetchall()
     for r in rows:
         r["id"], r["attendance"], r["right"] = str(r["id"]), _percent(r["came"], r["expected"]), _percent(r["right_n"], r["marked"])
     return rows
@@ -175,29 +179,28 @@ def _sum(rows: list[dict], *keys: str) -> dict[str, int]:
     return {k: sum(r[k] for r in rows) for k in keys}
 
 
+NEXT = 30  # days
+
+
 def _today(c, school: dict, where: str, values: dict) -> list[Lesson]:
     rows = c.execute(f"""select to_char(t.starts, 'HH24:MI') as at, t.minutes, k.name as class_name, s.name as subject, coalesce(p.shown_name, '') as teacher,
                                 case when t.starts + make_interval(mins => t.minutes) <= %(clock)s::time then 'done' when t.starts <= %(clock)s::time then 'now' else 'later' end as now,
                                 held.title, coalesce(held.live, false) as live
-                         from core.slot t join core.class k on k.id = t.class_id join core.subject s on s.id = t.subject_id left join core.person p on p.id = t.person_id
-                         join core.school z on z.id = t.school_id left join lateral (
+                         from masters.planned(%(today)s, %(today)s) t join core.class k on k.id = t.class_id join core.subject s on s.id = t.subject_id left join core.person p on p.id = t.person_id
+                         join core.school z on z.id = k.school_id left join lateral (
                              select l.title, x.state in ('running', 'paused', 'taken_over') as live, abs(extract(epoch from (coalesce(x.started_at, x.planned_at) at time zone z.time_zone) - (%(today)s::date + t.starts))) as off
                              from core.session x left join core.lesson l on l.id = x.lesson_id where x.class_id = t.class_id and x.subject_id = t.subject_id order by off limit 1) held on held.off < 45 * 60
-                         where t.weekday = %(weekday)s and {where} order by t.starts, k.grade, k.name""",
-                     values | {"weekday": school["weekday"], "clock": school["clock"], "today": school["today"]}).fetchall()
+                         where t.happens and {where} order by t.starts, k.grade, k.name""",
+                     values | {"clock": school["clock"], "today": school["today"]}).fetchall()
     return [Lesson(day=school["today"], **r) for r in rows]
 
 
 def _next(c, school: dict, where: str, values: dict) -> Lesson | None:
-    """The first lesson after today, at most a week ahead."""
-    for ahead in range(1, 8):
-        weekday = (school["weekday"] - 1 + ahead) % 7 + 1
-        row = c.execute(f"""select to_char(t.starts, 'HH24:MI') as at, t.minutes, k.name as class_name, s.name as subject, coalesce(p.shown_name, '') as teacher, 'later' as now
-                            from core.slot t join core.class k on k.id = t.class_id join core.subject s on s.id = t.subject_id left join core.person p on p.id = t.person_id
-                            where t.weekday = %(weekday)s and {where} order by t.starts, k.grade, k.name limit 1""", values | {"weekday": weekday}).fetchone()
-        if row:
-            return Lesson(day=school["today"] + timedelta(days=ahead), **row)
-    return None
+    """The first lesson after today as it really takes place (masters.planned), at most NEXT days ahead: after the holidays too."""
+    row = c.execute(f"""select t.day, to_char(t.starts, 'HH24:MI') as at, t.minutes, k.name as class_name, s.name as subject, coalesce(p.shown_name, '') as teacher, 'later' as now
+                        from masters.planned(%(today)s::date + 1, %(today)s::date + %(most)s) t join core.class k on k.id = t.class_id join core.subject s on s.id = t.subject_id left join core.person p on p.id = t.person_id
+                        where t.happens and {where} order by t.day, t.starts, k.grade, k.name limit 1""", values | {"today": school["today"], "most": NEXT}).fetchone()
+    return Lesson(**row) if row else None
 
 
 def _lessons_of(page: Start, c, school: dict, where: str, values: dict) -> None:
@@ -248,11 +251,12 @@ def _teacher(c, me: Person, page: Start, school: dict) -> None:
                     Number(key="right", n=_percent(total["right_n"], total["marked"]) or 0, of=total["marked"]), Number(key="to_mark", n=mark)]
     _lessons_of(page, c, school, "t.person_id = %(me)s", {"me": me.id})
     # what waits for the teacher, with a number: it stands in the bell too. First a class that runs now, then the marks, then the ideas of module 6.
-    hands, ideas = offers.ask("classroom.waits", c, me.id, stand_in=0), offers.ask("reports.ideas", c, me, stand_in=0)
+    hands, ideas, plans = offers.ask("classroom.waits", c, me.id, stand_in=0), offers.ask("reports.ideas", c, me, stand_in=0), offers.ask("reports.plans_due", c, me, stand_in=0)
     page.steps = [s for s in (Step(key="hands", path="/te/live", module=2, n=hands) if hands else None,
                               Step(key="mark", path="/te/quizzes", module=5, n=mark) if mark else None,
                               Step(key="start_lesson", path="/te/setup", module=2),
                               Step(key="ideas", path="/te/tips", module=6, n=ideas) if ideas else None,
+                              Step(key="plans", path="/te/students", module=6, n=plans) if plans else None,
                               Step(key="approve", path="/lessons", module=21, n=waiting) if waiting else None,
                               Step(key="reports", path="/reports", module=6), Step(key="meet", path="/home/teacher", module=17),
                               Step(key="studio", path="/studio", module=19)) if s]
@@ -312,21 +316,23 @@ def _parent(c, me: Person, page: Start, school: dict) -> None:
 def _school_numbers(c) -> dict:
     return c.execute("""select (select count(*) from core.person where kind = 'student' and left_on is null) as students,
                                (select count(distinct r.person_id) from core.role r join core.person p on p.id = r.person_id where r.role = 'teacher' and p.left_on is null) as teachers,
-                               (select count(*) from core.class) as classes,
+                               (select count(*) from core.class where year_id = masters.this_year()) as classes,
                                (select count(distinct guardian_id) from core.guardian_of) as parents,
                                (select count(*) from core.device) as devices,
                                (select count(*) from core.device where last_seen > now() - interval '1 day' and not blocked) as devices_seen,
                                (select count(*) from core.avatar where active) as avatars,
                                (select count(*) from core.person p where p.kind = 'student' and p.left_on is null and not exists (select from core.class_student x where x.person_id = p.id)) as without_class,
-                               (select count(*) from core.class where in_charge is null) as without_charge""").fetchone()
+                               (select count(*) from core.class where in_charge is null and year_id = masters.this_year()) as without_charge""").fetchone()
 
 
 def _waiting(c, me: Person, n: dict) -> list[Step]:
     """What waits for the office or the principal. Each has a real number: it stands on the start page and in the bell until it is done."""
     off = c.execute("select count(*) as n from core.device where kind = 'classroom' and not blocked and last_seen <= now() - interval '1 day'").fetchone()["n"]
     documents, asked, locked = offers.ask("library.waiting", c, me, stand_in=0), offers.ask("safety.asked", c, stand_in=0), offers.ask("people.locked", me, stand_in=0)
-    return [s for s in (Step(key="documents", path="/sm/books", module=4, n=documents), Step(key="rooms_off", path="/sm/rooms", module=18, n=off),
-                        Step(key="asked", path="/sm/privacy", module=14, n=asked), Step(key="locked", path="/sm", module=3, n=locked),
+    plan = offers.ask("licences.state", c, me.school_id, stand_in={"state": "none"})
+    return [s for s in (Step(key="licence_ends", path="/sm/roles", module=12, n=1) if plan["state"] == "ending" else Step(key="licence_over", path="/sm/roles", module=12, n=1 if plan["state"] == "ended" else 0),
+                        Step(key="documents", path="/sm/books", module=4, n=documents), Step(key="rooms_off", path="/sm/rooms", module=18, n=off),
+                        Step(key="asked", path="/sm/privacy", module=14, n=asked), Step(key="look_asked", path="/sm/privacy", module=14, n=offers.ask("um.look_asked", c, stand_in=0)), Step(key="locked", path="/sm", module=3, n=locked),
                         Step(key="without_class", path="/sm/students", module=18, n=n["without_class"]), Step(key="without_charge", path="/masters", module=18, n=n["without_charge"])) if s.n]
 
 
@@ -338,13 +344,13 @@ def _around(c, page: Start, school: dict) -> list[Lesson]:
                         where x.state in ('running', 'paused', 'taken_over') and x.started_at > now() - interval '6 hours' order by k.grade, k.name""").fetchall()
     rows = [Lesson(day=school["today"], minutes=45, now="now", live=True, **r) for r in live]
     if not rows and page.next:
-        return _today(c, school | {"weekday": page.next.day.isoweekday(), "clock": "00:00", "today": page.next.day}, "t.starts = %(at)s::time", {"at": page.next.at})
+        return _today(c, school | {"clock": "00:00", "today": page.next.day}, "t.starts = %(at)s::time", {"at": page.next.at})
     return rows
 
 
 def _of_today(c, n: dict, school: dict) -> list[Number]:
     """The same two for the office and the principal: they stand on one and the same start page."""
-    lessons = c.execute("select count(*) as n from core.slot where weekday = %s", (school["weekday"],)).fetchone()["n"]
+    lessons = c.execute("select count(*) as n from masters.planned(%(d)s, %(d)s) where happens", {"d": school["today"]}).fetchone()["n"]
     return [Number(key="devices_seen", n=n["devices_seen"], of=n["devices"]), Number(key="today_lessons", n=lessons)]
 
 
@@ -382,6 +388,13 @@ def _principal(c, me: Person, page: Start, school: dict) -> None:
                   Step(key="licences", path="/licences", module=12), Step(key="meet", path="/home/teacher", module=17)]
     page.tables = [Table(kind="classes", rows=rows), Table(kind="subjects", rows=[r | {"right": _percent(r["right_n"], r["marked"])} for r in subjects])]
     page.around = _around(c, page, school)
+
+
+def _only_named(me: Person, page: Start) -> None:
+    """Somebody with a role of the school's own (um.duties): only what waits on the pages that it names, and no result without the reports."""
+    page.steps = [s for s in page.steps if s.key == "help_new" or s.path.startswith("/sm") and (s.key != "locked" or offers.ask("um.may_call", me, "GET", "/people/locked", stand_in=True)) and offers.ask("um.may_open", me, s.path, stand_in=True)]
+    if not offers.ask("um.may_open", me, "/sm/reports", stand_in=True):
+        page.numbers, page.tables = [n for n in page.numbers if n.key not in ("attendance", "right", "lessons_3w")], []
 
 
 def _trustee(c, me: Person, page: Start, school: dict) -> None:
@@ -424,8 +437,9 @@ def _trustee(c, me: Person, page: Start, school: dict) -> None:
 def _platform(me: Person) -> Start:
     """UAvatar's own admin: every school with its totals. No name of a person leaves a school here."""
     with db.platform() as c:
-        schools = c.execute("select id, uid, name, country, state, created_at from core.school order by name").fetchall()
+        schools = c.execute("select id, uid, name, country, state, created_at from core.school where state <> 'closed' order by name").fetchall()
         clock = c.execute("select current_date as today, to_char(now(), 'HH24:MI') as clock").fetchone()
+        helps = offers.ask("um.help_open", c, stand_in=0)
         alarms = offers.ask("machines.alarms", c, me, stand_in=0)  # how many wait for him; without one nothing of it stands here
     rows, ends, invited = [], 0, 0  # licences that end soon or have ended; School Admins who have not opened their invitation
     for s in schools:
@@ -450,7 +464,7 @@ def _platform(me: Person) -> Start:
     if alarms:  # then the way to the servers comes first, with the number
         page.steps = [Step(key="alarms", path="/machines?tab=alarms", module=15, n=alarms), *(s for s in page.steps if s.path != "/machines")]
     # what waits for UMaster, with a number: it stands in the bell too
-    page.steps = [s for s in (Step(key="renew", path="/um/plans", module=12, n=ends) if ends else None, Step(key="invites", path="/um/schools", module=3, n=invited) if invited else None) if s] + page.steps
+    page.steps = [s for s in (Step(key="helps", path="/um/help", module=12, n=helps) if helps else None, Step(key="renew", path="/um/plans", module=12, n=ends) if ends else None, Step(key="invites", path="/um/schools", module=3, n=invited) if invited else None) if s] + page.steps
     return page
 
 
@@ -630,7 +644,7 @@ def _school_avatar(me: Person) -> str:
     if me.is_a("platform_admin") and not me.school_id:
         return "eitan"  # the example of module 1
     with db.school(me) as c:
-        row = c.execute("select trainer_id from core.avatar where active order by name limit 1").fetchone()
+        row = c.execute("select trainer_id from core.avatar where active order by id limit 1").fetchone()
     if not row:
         raise Refused(404, "This school has no AI teacher yet.", code="no_teacher")
     return row["trainer_id"]

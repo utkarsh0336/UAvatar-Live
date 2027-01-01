@@ -32,6 +32,7 @@ SAFE = 60  # seconds before the wall in which a function saves what it has and e
 OLLAMA = ("v0.40.26", "af4d3fd9162092b20626fcf1c28903d45fffe4b32a58a10343121467122a802d")  # ollama-linux-amd64.tar.zst of this release, its checksum
 ANSWERS = "qwen3.5:4b"  # the answer model of the live lesson (trainer/live/knowledge.py), Apache 2.0
 PORTS = {"service": 8788, "face": 8803}  # what the live bridge lets through, inside the container
+WORK = Path(os.environ.get("UAVATAR_WORK") or "/work")  # the Volume of the runs. Elsewhere only for the tests, which have a Modal of their own on this PC
 
 ENV = {"UAVATAR_TRAINER_BIG": "/big", "UAVATAR_TRAINER_DATA": "/data", "PYTHONPATH": "/repo", "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
        "OLLAMA_MODELS": "/big/models/ollama", "OLLAMA_HOST": "127.0.0.1:11434", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1"}
@@ -168,19 +169,62 @@ def fill(ids: list[str]) -> list[str]:
 # --- jobs of trainer.run_job: clips, voice, add-ons. One process, so a tool keeps its model for the next job of the same kind ---
 @app.function(image=CLIPS, cpu=CPU, memory=SMALL_MEMORY, timeout=1800, volumes=VOLUMES, **LIMITS)
 def jobs(run: str, deadline: float) -> dict:
-    """Does every job folder in /work/runs/<run>/jobs in the order of its name, and puts each finished one into done/ at once. What is done already stays done."""
+    """Pictures, poses and clips."""
+    return _jobs(run, deadline)
+
+
+@app.function(image=LIVE, cpu=CPU, memory=SMALL_MEMORY, timeout=1800, volumes=VOLUMES, **LIMITS)
+def voices(run: str, deadline: float) -> dict:
+    """The voice, its add-on and the film of the lips: only this image has their Pythons (trainer/gpu/card.py TAKES)."""
+    return _jobs(run, deadline)
+
+
+@app.function(image=CLIPS, cpu=CPU, memory=SMALL_MEMORY, timeout=1800, volumes=VOLUMES, **LIMITS)
+def card(run: str, deadline: float, idle_seconds: float) -> dict:
+    """The card of the button, for pictures, poses and clips (trainer/gpu/modal_place.py gives it one job after the other)."""
+    return _card("card", run, deadline, idle_seconds)
+
+
+@app.function(image=LIVE, cpu=CPU, memory=SMALL_MEMORY, timeout=1800, volumes=VOLUMES, **LIMITS)
+def voice_card(run: str, deadline: float, idle_seconds: float) -> dict:
+    """The same for the jobs of the voice and the face."""
+    return _card("voice_card", run, deadline, idle_seconds)
+
+
+def _card(machine: str, run: str, deadline: float, idle_seconds: float) -> dict:
+    from trainer.gpu.card import serve
+    from trainer.tools import HAND
+
+    root = WORK / "runs" / run
+    os.environ["TRAINER_CALL_ID"] = modal.current_function_call_id() or ""
+    watch = Watch(root, deadline, HAND.put_down)
+    _say(root, f"{machine}: start {watch.starts}, {watch.before:.0f} s used before, wall {deadline:.0f} s")
+    said: dict = {}
+    try:
+        said = serve(root, os.environ.get("TRAINER_CALL", ""), machine, idle_seconds, watch.over, watch.used, commit, work.reload, lambda line: _say(root, line))
+    finally:
+        watch.end(said.get("why") or "broke off")
+    return said
+
+
+def _jobs(run: str, deadline: float) -> dict:
+    """Does every job folder in /work/runs/<run>/jobs in the order of its name, and puts each finished one into done/ at once. What is done already stays done, if it was
+    made from the same order; what another order made is moved aside."""
     import shutil
 
     from trainer import run_job
+    from trainer.gpu.card import aside, same_as_done
     from trainer.tools import HAND
 
-    root = Path("/work/runs") / run
+    root = WORK / "runs" / run
     watch, said = Watch(root, deadline, HAND.put_down), {}
     _say(root, f"start {watch.starts}, {watch.before:.0f} s used before, wall {deadline:.0f} s")
     try:
         _middles_first(root, watch, said)
         for job in sorted(p for p in (root / "jobs").iterdir() if p.is_dir()):
             done = root / "done" / job.name
+            if done.is_dir() and not same_as_done(job, done):
+                _say(root, f"{job.name}: what was there was made from another order and lies in {aside(done).name} now")
             if (done / "result.json").is_file() and not json.loads((done / "result.json").read_text("utf-8")).get("error"):
                 continue  # done stays done; what broke is tried again
             if watch.over():
@@ -212,10 +256,11 @@ def jobs(run: str, deadline: float) -> dict:
 def _middles_first(root: Path, watch, said: dict) -> None:
     """Every picture of a middle that the clips of this run need, before the first clip: the picture model is loaded once, then the video model once for all."""
     from trainer.contract import Job
+    from trainer.gpu.card import same_as_done
     from trainer.steps import clips
 
     for job in sorted(p for p in (root / "jobs").iterdir() if p.is_dir()):
-        if (root / "done" / job.name / "result.json").is_file() or watch.over():
+        if (root / "done" / job.name / "result.json").is_file() and same_as_done(job, root / "done" / job.name) or watch.over():
             continue
         task = Job.model_validate_json((job / "job.json").read_text("utf-8"))
         try:
@@ -234,7 +279,7 @@ def speaking(run: str, deadline: float) -> dict:
     """trainer/steps/speaking_program.py films every piece of the run, trainer/gpu/speaking.py watches it; here only the watch and the Volume."""
     from trainer.gpu.speaking import on_the_card
 
-    root, program = Path("/work/runs") / run, []
+    root, program = WORK / "runs" / run, []
     watch = Watch(root, deadline, lambda: [p.kill() for p in program])
     _say(root, f"start {watch.starts}, {watch.before:.0f} s used before, wall {deadline:.0f} s")
     try:
@@ -250,7 +295,7 @@ def late(run: str, deadline: float) -> dict:
     """trainer/steps/late_program.py does the work, trainer/gpu/late.py gives it one film after the other; here only the watch and the Volume."""
     from trainer.gpu.late import on_the_card
 
-    root, program = Path("/work/runs") / run, []
+    root, program = WORK / "runs" / run, []
     watch = Watch(root, deadline, lambda: [p.kill() for p in program])
     _say(root, f"start {watch.starts}, {watch.before:.0f} s used before, wall {deadline:.0f} s")
     try:
@@ -278,7 +323,7 @@ def fast(run: str, deadline: float, minutes: float = 10.0) -> dict:
 def _measured(module: str, run: str, deadline: float, minutes: float) -> dict:
     import subprocess
 
-    root = Path("/work/runs") / run
+    root = WORK / "runs" / run
     program: list[subprocess.Popen] = []
     watch = Watch(root, deadline, lambda: [p.kill() for p in program])
     _say(root, f"start {watch.starts}, {watch.before:.0f} s used before, wall {deadline:.0f} s")
@@ -307,10 +352,10 @@ class Live:
     def begin(self) -> None:
         import subprocess
 
-        order = json.loads(Path("/work/live.json").read_text("utf-8"))
+        order = json.loads((WORK / "live.json").read_text("utf-8"))
         if order.get("stand_in"):  # practice without a card: the drawn face of the tests
             os.environ["TRAINER_FACE_STAND_IN"] = "1"
-        self.root = Path("/work/runs") / order["run"]
+        self.root = WORK / "runs" / order["run"]
         self.programs: list[subprocess.Popen] = []
         self.watch = Watch(self.root, float(order["deadline"]), self._end_all, order.get("call", ""))
         _say(self.root, f"live start {self.watch.starts}, wall {self.watch.deadline:.0f} s")
@@ -393,6 +438,9 @@ async def bridge(scope, receive, send) -> None:
 
 
 # --- the driver: what trainer/gpu/cloud.py asks for. Its last line is JSON ---
+LINES = ("upload", "download", "read", "sizes", "status", "remove")  # what may be asked over the line of the button: nothing of it starts a container
+
+
 def _volume(name: str) -> modal.Volume:
     return {"models": models, "work": work}[name]
 
@@ -404,9 +452,9 @@ def main(word: str, order: dict) -> dict:
         return {"uploaded": order["to"]}
     if word == "download":  # {"from": "runs/<run>/done", "to": local folder}
         return {"files": _download(order["from"], Path(order["to"]))}
-    if word == "read":  # {"file": "runs/<run>/ledger.json"}
+    if word == "read":  # {"file": "runs/<run>/ledger.json"}, and "volume": "models" for the other Volume
         try:
-            return {"text": b"".join(work.read_file(order["file"])).decode("utf-8")}
+            return {"text": b"".join(_volume(order.get("volume", "work")).read_file(order["file"])).decode("utf-8")}
         except Exception as e:  # noqa: BLE001 - not there yet
             return {"text": "", "problem": type(e).__name__}
     if word == "proxy-token":  # the key and the secret go back through the pipe to the key store, never onto the screen
@@ -423,6 +471,34 @@ def main(word: str, order: dict) -> dict:
     if word == "proxy-allow":  # the token of the key store, for the environment of our app
         modal.Workspace.from_context().proxy_tokens.allow(os.environ["UAVATAR_PROXY_KEY"], order.get("environment", "main"))
         return {"allowed": order.get("environment", "main")}
+    if word == "status":  # {"call_id"}: whether a call still waits or works. Asks once and waits for nothing
+        try:
+            return {"state": "ended", "result": modal.FunctionCall.from_id(order["call_id"]).get(timeout=0)}
+        except TimeoutError:
+            return {"state": "works"}
+        except Exception as e:  # noqa: BLE001 - it broke off, was stopped, or is not known any more: in each case it does not work
+            return {"state": "broke off", "problem": f"{type(e).__name__}: {e}".splitlines()[0]}
+    if word == "sizes":  # {"volume", "path"}: every file below it with its size, for `gpu ready`. Only a list: nothing is loaded
+        try:
+            return {"sizes": {e.path.strip("/"): e.size for e in _volume(order["volume"]).listdir(order["path"], recursive=True) if e.type == modal.volume.FileEntryType.FILE}}
+        except Exception as e:  # noqa: BLE001 - the Volume is empty or not there
+            return {"sizes": {}, "problem": type(e).__name__}
+    if word == "remove":  # {"path"}: one folder of a run. What is not there is no fault
+        try:
+            work.remove_file(order["path"], recursive=True)
+            return {"removed": order["path"]}
+        except Exception as e:  # noqa: BLE001
+            return {"removed": "", "problem": type(e).__name__}
+    if word == "lines":  # the line of the button (modal_place.py): one question and one answer in each line, so that not every look starts a Python of its own
+        print(json.dumps({"lines": "open"}), flush=True)
+        for line in sys.stdin:
+            asked = json.loads(line)
+            try:
+                said = main(asked["word"], asked["order"]) if asked["word"] in LINES else {"problem": "not a word of this line"}
+            except Exception as e:  # noqa: BLE001 - the line stays open: the next question may be answered
+                said = {"problem": f"{type(e).__name__}: {e}".splitlines()[0]}
+            print(json.dumps({"n": asked["n"], "said": said}), flush=True)
+        return {"lines": "closed"}
     if word == "follow":  # {"call_id", "deadline"}: waits for a call that a lost driver started, without starting anything
         try:
             return {"result": modal.FunctionCall.from_id(order["call_id"]).get(timeout=float(order["deadline"]))}
@@ -434,6 +510,9 @@ def main(word: str, order: dict) -> dict:
         with modal.enable_output(), app.run():  # not detached: if this PC goes away, Modal stops the app
             asyncio.run(_tunnel(Live().address.get_web_url() or "", order["ports"], float(order["deadline"]) + SAFE))
         return {"live": "ended"}
+    asked = threading.Event()
+    if word in ("card", "voice_card"):  # the worker that wants the card may be gone before it was asked for: then nobody asks for it
+        threading.Thread(target=lambda: (sys.stdin.read(), asked.is_set() or os._exit(4)), daemon=True).start()
     with modal.enable_output(), app.run(detach=True):
         if word == "fill":
             return {"said": fill.with_options(timeout=int(float(order["deadline"])) + SAFE).remote(order["ids"])}  # its reservation's time, not the 3 hours of its decorator, if this driver dies
@@ -444,6 +523,7 @@ def main(word: str, order: dict) -> dict:
                 return {"result": call.get(timeout=float(order["deadline"]) + 120)}
             except Exception as e:  # noqa: BLE001 - stopped from outside: that is the point
                 return {"result": {}, "problem": type(e).__name__}
+        asked.set()
         call = _call(word, order)
         print(json.dumps({"call": call.object_id}), flush=True)
         return {"result": call.get(timeout=order["deadline"] + 900)}
@@ -459,15 +539,16 @@ def idle(seconds: float) -> str:
 def _call(word: str, order: dict):
     """The step with the options of its wall. Practice: the same functions without a GPU and with a stand-in."""
     real, deadline = order.get("gpu", False), float(order["deadline"])
-    env = {"TRAINER_CLIPS": "full", "TRAINER_CALL": order.get("call", "")} | {k: "1" for k, on in (("TRAINER_MEASURE_RECORD", order.get("record")),
+    env = {"TRAINER_CLIPS": "full", "TRAINER_CALL": order.get("call", ""), "TRAINER_WHO": os.environ.get("TRAINER_WHO", "")} | ({"TRAINER_STAND_IN": "1"} if order.get("stand_in") else {}) | {k: "1" for k, on in (("TRAINER_MEASURE_RECORD", order.get("record")),
                                                                                                    ("TRAINER_MEASURE_COMPILED", order.get("compiled"))) if on} \
         | ({"TRAINER_MEASURE_ONLY": order["only"]} if order.get("only") else {}) | ({} if real else {"TRAINER_CLIPS_STAND_IN": "1", "TRAINER_FACE_STAND_IN": "1"}) | ({"TRAINER_MEASURE_QUICK": "1"} if order.get("quick") else {})
     options = dict(timeout=int(deadline) + SAFE, env=env)
     if real:
         options |= dict(gpu=GPU, cpu=CPU, memory=MEMORY)
     function = {"jobs": jobs, "measure": measure, "speaking": speaking, "speaking_try": speaking, "late": late, "late_try": late, "pictures": jobs, "talk": measure,
-                "apt_try": speaking, "fast": fast}[word].with_options(**options)  # d's pictures of the middle are jobs too, with their own wall
-    return function.spawn(order["run"], deadline, *([order.get("minutes", 10.0)] if word in ("measure", "talk", "fast") else []))
+                "apt_try": speaking, "fast": fast, "voices": voices, "card": card, "voice_card": voice_card}[word].with_options(**options)  # d's pictures of the middle are jobs too, with their own wall
+    return function.spawn(order["run"], deadline, *([order.get("minutes", 10.0)] if word in ("measure", "talk", "fast") else
+                                                       [float(order.get("idle", 300))] if word in ("card", "voice_card") else []))
 
 
 def _order_file(order: dict) -> str:

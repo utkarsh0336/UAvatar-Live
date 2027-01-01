@@ -24,6 +24,31 @@
       "what": {"en": "Languages that were begun, and who reads them", "he": "שפות שהתחילו, ומי קורא אותן", "ar": "اللغات التي بدأت، ومن يراجعها"},
       "group": "sign_in", "where": "this_pc", "keep": "uavatar_staff",
       "columns": {"code": "key", "name": "setting", "reader": "name", "reader_email": "contact", "asked_at": "time"}
+    },
+    "um.duty": {
+      "what": {"en": "Roles of the school's own and what they may do", "he": "תפקידים של בית הספר ומה מותר בהם", "ar": "أدوار المدرسة الخاصة وما يُسمح لها"},
+      "group": "sign_in", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "kind": "setting", "name": "setting", "sees": "setting", "changes": "setting", "made_at": "time", "changed_at": "time"}
+    },
+    "um.duty_of": {
+      "what": {"en": "Who has which role of the school's own", "he": "למי יש איזה תפקיד של בית הספר", "ar": "من لديه أي دور من أدوار المدرسة"},
+      "group": "sign_in", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "duty_id": "key", "since": "time", "changed_at": "time"}
+    },
+    "um.sign_rule": {
+      "what": {"en": "The school's stricter rules for the sign-in", "he": "הכללים המחמירים של בית הספר לכניסה", "ar": "قواعد المدرسة الأشد لتسجيل الدخول"},
+      "group": "sign_in", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "shortest": "setting", "idle_minutes": "setting", "longest_hours": "setting", "changed_at": "time"}
+    },
+    "um.ticket": {
+      "what": {"en": "Reports to UAvatar about the platform", "he": "דיווחים ל-UAvatar על הפלטפורמה", "ar": "بلاغات إلى UAvatar عن المنصة"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "person_id": "key", "role": "role", "kind": "setting", "page": "setting", "state": "setting", "at": "time", "seen_at": "time", "changed_at": "time"}
+    },
+    "um.ticket_word": {
+      "what": {"en": "What was written in a report, and the answer", "he": "מה נכתב בדיווח, והתשובה", "ar": "ما كُتب في البلاغ، والجواب"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "ticket_id": "key", "ours": "setting", "words": "content", "at": "time", "changed_at": "time"}
     }
   }
 }

@@ -17,7 +17,7 @@
     "links.key": {
       "what": {"en": "Keys for other programs", "he": "מפתחות לתוכנות אחרות", "ar": "مفاتيح لبرامج أخرى"},
       "group": "links", "where": "this_pc", "keep": "while_customer",
-      "columns": {"id": "key", "school_id": "key", "made_by": "key", "name": "setting", "scopes": "setting", "per_minute": "setting", "revoked_why": "setting", "uses": "setting", "in_minute": "setting", "practice": "setting", "prefix": "secret_hash", "hash": "secret_hash", "made_by_name": "name", "revoked_by_name": "name", "expires_at": "time", "made_at": "time", "revoked_at": "time", "last_used_at": "time", "minute": "time", "changed_at": "time"}
+      "columns": {"id": "key", "school_id": "key", "made_by": "key", "name": "setting", "scopes": "setting", "per_minute": "setting", "revoked_why": "setting", "uses": "setting", "in_minute": "setting", "practice": "setting", "prefix": "secret_hash", "hash": "secret_hash", "made_by_name": "name", "revoked_by_name": "name", "expires_at": "time", "made_at": "time", "revoked_at": "time", "last_used_at": "time", "minute": "time", "changed_at": "time", "writes_a_day": "setting", "wrote_on": "time", "wrote": "setting"}
     },
     "links.outside": {
       "what": {"en": "Numbers from another program", "he": "מספרים מתוכנה אחרת", "ar": "أرقام من برنامج آخر"},
@@ -27,7 +27,63 @@
     "links.account": {
       "what": {"en": "Settings for Google and Microsoft", "he": "הגדרות Google ו-Microsoft", "ar": "إعدادات Google وMicrosoft"},
       "group": "links", "where": "this_pc", "keep": "while_customer",
-      "columns": {"id": "key", "school_id": "key", "provider": "setting", "domain": "setting", "tenant": "setting", "client_id": "setting", "sign_in": "setting", "rosters": "setting", "classes": "setting", "state": "setting", "saved_by_name": "name", "saved_at": "time", "changed_at": "time"}
+      "columns": {"id": "key", "school_id": "key", "provider": "setting", "domain": "setting", "tenant": "setting", "client_id": "setting", "sign_in": "setting", "rosters": "setting", "classes": "setting", "state": "setting", "saved_by_name": "name", "saved_at": "time", "changed_at": "time", "secret": "secret_hash"}
+    },
+    "links.source": {
+      "what": {"en": "Where the school's own program gives its lists", "he": "מאיפה תוכנת בית הספר נותנת את הרשימות", "ar": "من أين يعطي برنامج المدرسة قوائمه"},
+      "group": "links", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "address": "setting", "token_address": "setting", "client_id": "setting", "secret": "secret_hash", "org": "setting", "staff": "setting", "parents": "setting", "marks_back": "setting", "nightly": "setting", "most_gone": "setting", "practice": "setting", "accepted_at": "time", "accepted_by_name": "name", "changes_at": "time", "full_at": "time", "saved_by_name": "name", "saved_at": "time", "changed_at": "time"}
+    },
+    "links.run": {
+      "what": {"en": "When the lists were asked for, in numbers only", "he": "מתי התבקשו הרשימות, במספרים בלבד", "ar": "متى طُلبت القوائم، بالأرقام فقط"},
+      "group": "links", "where": "this_pc", "keep": "default", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "at": "time", "ended_at": "time", "how": "setting", "whole": "setting", "state": "setting", "code": "setting", "counts": "setting", "by_name": "name", "changed_at": "time"}
+    },
+    "links.lti": {
+      "what": {"en": "Course programs, such as Moodle, that open our lessons", "he": "תוכנות קורסים, כמו Moodle, שפותחות את השיעורים שלנו", "ar": "برامج الدورات، مثل Moodle، التي تفتح دروسنا"},
+      "group": "links", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "name": "setting", "issuer": "setting", "client_id": "setting", "deployments": "setting", "auth_url": "setting", "token_url": "setting", "keys_url": "setting", "trust_email": "setting", "is_on": "setting", "practice": "setting", "asked": "setting", "saved_by_name": "name", "saved_at": "time", "used_at": "time", "changed_at": "time"}
+    },
+    "links.own_key": {
+      "what": {"en": "The key with which the school signs; its private half is sealed", "he": "המפתח שבו בית הספר חותם; החלק הפרטי שלו חתום", "ar": "المفتاح الذي توقّع به المدرسة؛ ونصفه الخاص مختوم"},
+      "group": "links", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "kid": "key", "public": "setting", "private": "secret_hash", "made_at": "time", "ended_at": "time", "changed_at": "time"}
+    },
+    "links.known": {
+      "what": {"en": "Who somebody of another program is here", "he": "מי כאן מישהו שבא מתוכנה אחרת", "ar": "مَن هنا الشخص القادم من برنامج آخر"},
+      "group": "links", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "school_id": "key", "program": "setting", "lti_id": "key", "subject": "id_number", "person_id": "key", "how": "setting", "at": "time", "changed_at": "time"}
+    },
+    "links.step": {
+      "what": {"en": "A sign-in from another program that is not over yet; gone after half an hour at most", "he": "כניסה מתוכנה אחרת שעדיין לא הסתיימה; נמחקת אחרי חצי שעה לכל היותר", "ar": "دخول من برنامج آخر لم ينتهِ بعد؛ يُحذف بعد نصف ساعة على الأكثر"},
+      "group": "links", "where": "this_pc", "keep": "technical",
+      "self": {"en": "The next step that begins deletes those that are over.", "he": "הצעד הבא שמתחיל מוחק את אלה שהסתיימו.", "ar": "الخطوة التالية التي تبدأ تحذف ما انتهى."},
+      "columns": {"id": "key", "school_id": "key", "token": "secret_hash", "kind": "setting", "about": "key", "browser": "secret_hash", "nonce": "secret_hash", "verifier": "secret_hash", "data": "setting", "ends": "time", "changed_at": "time"}
+    },
+    "links.client": {
+      "what": {"en": "UAvatar's own entry at Google and Microsoft", "he": "הרישום של UAvatar אצל Google ו-Microsoft", "ar": "تسجيل UAvatar لدى Google وMicrosoft"},
+      "group": "links", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "provider": "setting", "client_id": "setting", "secret": "secret_hash", "saved_by_name": "name", "saved_at": "time"}
+    },
+    "links.permit": {
+      "what": {"en": "A teacher's yes for Google Classroom or Teams, sealed", "he": "ההסכמה של מורה ל-Google Classroom או Teams, חתומה", "ar": "موافقة معلّم على Google Classroom أو Teams، مختومة"},
+      "group": "links", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "school_id": "key", "provider": "setting", "person_id": "key", "refresh": "secret_hash", "scopes": "setting", "practice": "setting", "made_at": "time", "used_at": "time", "changed_at": "time"}
+    },
+    "links.course": {
+      "what": {"en": "Which course in Classroom or Teams is which class here", "he": "איזה קורס ב-Classroom או ב-Teams הוא איזו כיתה כאן", "ar": "أي مقرر في Classroom أو Teams هو أي صف هنا"},
+      "group": "links", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "school_id": "key", "provider": "setting", "person_id": "key", "course": "key", "name": "setting", "class_id": "key", "at": "time", "changed_at": "time"}
+    },
+    "links.place": {
+      "what": {"en": "Where a lesson or a quiz stands in another program", "he": "איפה שיעור או מבחן עומדים בתוכנה אחרת", "ar": "أين يوجد درس أو اختبار في برنامج آخر"},
+      "group": "links", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "lti_id": "key", "course_id": "key", "outside_id": "key", "what": "setting", "thing_id": "key", "title": "setting", "marks_to": "setting", "link": "setting", "at": "time", "changed_at": "time"}
+    },
+    "links.mark": {
+      "what": {"en": "Quiz marks that go to another program", "he": "ציוני מבחנים שעוברים לתוכנה אחרת", "ar": "درجات الاختبارات التي تنتقل إلى برنامج آخر"},
+      "group": "links", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "school_id": "key", "place_id": "key", "quiz_id": "key", "person_id": "key", "points": "learning", "out_of": "learning", "state": "setting", "tries": "setting", "code": "setting", "next_at": "time", "sent_at": "time", "changed_at": "time"}
     }
   }
 }

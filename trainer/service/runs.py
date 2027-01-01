@@ -32,7 +32,7 @@ from ..jobs.plan import LISTS, MOST_TRIES, home, is_there, plan, seconds, there
 from ..jobs.worker import LEASE, RESULT
 from ..names import NOT_YET
 from ..settings import settings
-from . import states
+from . import leads, states
 from .overview import of_part, of_phase
 from .problems import Refused
 from .store import NO_ROOM, Store
@@ -164,18 +164,20 @@ class Runs:
                     if not a.costs or a.costs[-1].ended:
                         states.change(a, "failed")
                         a.problem = Problem(say="This run broke off. Everything that is finished is kept.", do="go_on", button="Go on")
-                    elif why := self._add(a).place.why_not():
+                    elif why := self._add(a).place.closed():
                         self._end(a, tell, self.runs[a.id], "failed", f"It cannot go on here. {why}")
                     else:
                         tell("info", "The service was started again. The run goes on where it was.")
         for folder in self.jobs.iterdir():
             if folder.name.split(".")[0] not in self.runs:
                 self._away(folder)
+        for place in PLACES.values():
+            place.tidy({run.avatar for run in self.runs.values() if run.place is place})
 
     def _add(self, a: Avatar) -> Run:
         """The newest entry in the costs is at work, with the jobs that were given out for it before."""
         cost, place = a.costs[-1], PLACES[a.costs[-1].place]
-        open_, most = plan(a, cost.phase, place.id), ledger.most_seconds(place, cost.gpus, cost.limit_inr)
+        open_, most = plan(a, cost.phase, place.id), _most(place, cost)
         few = cost.gpus if math.isinf(most) else max(1, int(most * STARTS / max(1, place.start_seconds)))
         run = self.runs[a.id] = Run(a.id, len(a.costs) - 1, cost.phase, place, min(cost.gpus, few), most, (cost.seconds, cost.gpu_seconds),
                                     sum(seconds(job.kind, place.id) for job in open_), len(open_))
@@ -291,6 +293,8 @@ class Runs:
         """Starts machines and gives out jobs, as many as my limit covers. Says how the run ends, if it ends now."""
         if len(run.told) > LOST:
             return "failed", f"{len(run.told)} machines dropped out one after the other. Everything that is finished is kept. Try it again later."
+        if over := next((m for m in machines if m.end), None):
+            return over.end, over.problem
         open_, done = plan(a, run.phase, run.place.id), there(a, run.place.id)
         if never := [job for job in open_ if not run.place.can(job.kind)]:
             for job in never:
@@ -331,6 +335,8 @@ class Runs:
     def _release(self, a: Avatar, tell: Callable, job: Job) -> bool:
         """The folder of a job, complete and in one go. False: a file for it is missing."""
         files, job.inputs = job.inputs, {name: f"{name}{Path(file).suffix}" for name, file in job.inputs.items()}
+        if job.kind == "clip.make" and "turn" not in files and (shown := leads.for_clip(job.item)):  # a large movement that a real adult has shown: only the points of the joints travel
+            job.settings["lead"] = shown
         with self.store.unfinished("job") as work:
             (work / "in").mkdir()
             for name, file in files.items():
@@ -398,7 +404,9 @@ class Runs:
         elif how == "me":
             say = f"You stopped it. {kept}"
         elif how == "limit":
-            say, button = f"The limit of ₹{cost.limit_inr:,.0f} is reached. {kept}", NEW_LIMIT
+            hours = settings().limits.run_hours
+            long = run.place.needs_limit and cost.gpu_seconds >= 3600 * hours - 2 * ledger.LAST_SECONDS
+            say, button = f"{say or (f'The longest run of {hours:g} hours is over.' if long else f'The limit of ₹{cost.limit_inr:,.0f} is reached.')} {kept}", NEW_LIMIT
         elif not say:
             wrong = [f"“{r.name}”" for r in made if r.state == "failed" and r.problem != NOT_YET]
             say = f"{', '.join(wrong[:3])}{f' and {len(wrong) - 3} more' if len(wrong) > 3 else ''} did not succeed. {kept}" if wrong else f"What this place can make is made. {kept} The rest comes with the next prompts."
@@ -432,6 +440,12 @@ class Runs:
         except (FileNotFoundError, PermissionError):
             return
         gone(old)
+
+
+def _most(place: type[Place], cost: Cost) -> float:
+    """Seconds of machines that my limit pays, and on a rented place never more than the longest run (run_hours in trainer.toml)."""
+    most = ledger.most_seconds(place, cost.gpus, cost.limit_inr)
+    return min(most, 3600 * settings().limits.run_hours * cost.gpus - ledger.LAST_SECONDS) if place.needs_limit else most
 
 
 def _of(a: Avatar, name: str, id: str) -> Result:

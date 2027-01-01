@@ -1,0 +1,36 @@
+{
+  "about": "Who of a school looked at the data of its students (PDF 9.5; task 14.4). Here stands every call that reads something and names a student in its answer: 'seen' gives it a line in the log, with what it was and which value of the address says whose it was; 'not_seen' says why it needs none. A module writes its own calls into school/modules/<name>/looks.json, in the same form. tests/test_looks.py calls everything as teacher and as office, and is red when an answer held a student and the call stands in neither list.",
+  "seen": {
+    "/masters/people/{list_name}": {"kind": "students", "only": {"list_name": ["students", "parents"]}},
+    "/masters/alike": {"kind": "students"},
+    "/masters/classes/{id}": {"kind": "class", "of": "id"},
+    "/people/accounts": {"kind": "accounts"},
+    "/people/agreed": {"kind": "consents"},
+    "/people/locked": {"kind": "accounts"},
+    "/classroom/ahead": {"kind": "students"},
+    "/classroom/sessions/{id}/people": {"kind": "lesson", "of": "id"},
+    "/classroom/sessions/{id}/questions": {"kind": "lesson", "of": "id"},
+    "/learning/quizzes/{id}/marks": {"kind": "quiz", "of": "id"},
+    "/learning/papers/{id}": {"kind": "students"},
+    "/reports/ideas": {"kind": "ideas"},
+    "/reports/student/{id}/note": {"kind": "student", "of": "id"},
+    "/home/start": {"kind": "students", "roles": ["school_admin"]},
+    "/safety/requests": {"kind": "requests"}
+  },
+  "not_seen": {
+    "/access/classes/{class_id}": "writes its own line: access.seen",
+    "/reports/class/{id}": "writes its own line: report.read",
+    "/reports/class/{id}/last": "writes its own line: report.read",
+    "/reports/student/{id}": "writes its own line: report.read",
+    "/reports/excel/{kind}": "writes its own line: report.exported",
+    "/reports/day": "writes its own line: report.read",
+    "/links/lists/students.xlsx": "writes its own line: roster.exported",
+    "/links/lists/oneroster.zip": "writes its own line: roster.exported",
+    "/masters/excel/export": "writes its own line: masters.exported",
+    "/safety/requests/{id}/file": "writes its own line: safety.copy_made",
+    "/safety/log": "the log itself: it says who did what, no data of a student",
+    "/safety/log/unusual": "the log itself",
+    "/safety/log/export": "writes its own line: safety.log_exported",
+    "/people/ways": "practice only: the sign-in page of a PC; on a server the list is empty"
+  }
+}

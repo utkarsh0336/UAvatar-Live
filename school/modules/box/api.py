@@ -30,9 +30,10 @@ from school import db, events, people, rights
 from school.offers import ask
 from school.people import Person, need
 
-from . import offers
+from . import centre, offers
 
 router = APIRouter()
+router.include_router(centre.router)  # the classroom boxes: a PC of the school that holds a class without internet
 people.BY_CLOCK |= {("POST", "/box/here"), ("GET", "/box/overview"), ("GET", "/box/questions")}  # every 5 to 7 seconds, as long as a page is open
 
 Mode = Literal["online", "weak", "offline"]
@@ -93,7 +94,7 @@ class Taken(BaseModel):
 
 
 @router.get("/ping", openapi_extra={"x-open": True})  # open: it says nothing but the time, and the pages measure the line with it before anybody signed in
-def ping(size: int = Query(0, ge=0, le=65536)) -> dict:
+async def ping(size: int = Query(0, ge=0, le=65536)) -> dict:
     return {"at": datetime.now(UTC).isoformat(), "fill": "x" * size}
 
 
@@ -138,7 +139,7 @@ def take(c: psycopg.Connection, me: Person, item: Item, round: Round, now: datet
         return line(c, me, item, device, made, clock_ok, known)
     try:
         with c.transaction():
-            said = ask(f"{item.to}.take_answer", c, me, item.model_dump(mode="json") | {"made_at": made.isoformat(), "device": device}, stand_in=None)
+            said = ask(f"{item.to}.take_answer", c, me, item.model_dump(mode="json") | {"made_at": made.isoformat(), "known": known, "device": device}, stand_in=None)
     except RuntimeError:  # a server without that module: it waits on the device
         said = None
     except Exception:  # noqa: BLE001 - a mistake in the offer of another module: the piece stays on the device and comes again

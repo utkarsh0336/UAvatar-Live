@@ -48,7 +48,7 @@ You look after the people, rooms and rules of your school. Nobody from another s
 
 ## Lessons, quizzes and material
 
-- [Lessons](#/lessons), [Quizzes](#/learning), [Question bank](#/learning/bank) and [Question papers](#/learning/papers) show what there is at your school. [For the maths teacher](#/lessons/review) shows the sentences that wait for a maths teacher. Only a teacher makes a lesson or a quiz and gives the marks.
+- [Lessons](#/lessons), [Quizzes](#/learning), [Question bank](#/learning/bank) and [Question papers](#/learning/papers) show what there is at your school. [Lessons to read](#/lessons/review) shows the sentences that wait for a maths teacher. Only a teacher makes a lesson or a quiz and gives the marks.
 - [Teaching material](#/knowledge/material) shows what the AI teacher knows. UAvatar's knowledge admin decides that, not the school.
 
 ## Your licence

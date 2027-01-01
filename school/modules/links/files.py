@@ -295,6 +295,20 @@ class Student:
 
 
 @dataclass
+class Adult:
+    """A teacher or a parent in a list that comes over the line (oneroster.py). From a file only the students are taken."""
+    sid: str
+    kind: str  # staff or guardian
+    given: str
+    family: str
+    email: str
+    row: int = 0
+    off: bool = False
+    children: set[str] = field(default_factory=set)  # the ids of his children, as his own row says them
+    teaches: set[str] = field(default_factory=set)  # the ids of the classes that he teaches now
+
+
+@dataclass
 class Roster:
     org_sid: str = ""
     org_name: str = ""
@@ -306,6 +320,11 @@ class Roster:
     others: int = 0  # people in the file who are not students: left aside
     seats: bool = True  # does the list say who sits in which class? If not (enrollments absent), nobody leaves a class because of it
     notes: dict[str, list[str]] = field(default_factory=dict)  # what the file says and this version does not take over: code -> where it was seen
+    linked_only: bool = False  # a list that comes by itself: a student leaves only classes that the other program gave, never one that the school made here
+    adults: list[Adult] = field(default_factory=list)
+    agents: dict[str, set[str]] = field(default_factory=dict)  # the id of a student -> the ids of his parents, as his row says them
+    subjects: dict[str, list[str]] = field(default_factory=dict)  # the id of a class -> its subjects there
+    taught: set[str] = field(default_factory=set)  # only the changes came: the ids of teachers whose classes changed
 
     def note(self, code: str, value: str = "") -> None:
         self.notes.setdefault(code, []).append(shown(value))
@@ -464,7 +483,7 @@ def _when(begin: str, end: str, year: Year, today: str) -> str:
 
 
 def read_oneroster(data: bytes, faults: Faults, today: date, clock: Clock | None = None) -> Roster:
-    clock, z, r, now = clock or Clock(), open_zip(data), Roster(where="users.csv"), today.isoformat()
+    clock, z, r = clock or Clock(), open_zip(data), Roster(where="users.csv")
     said = {row["propertyName"]: row for row in _table(z, "manifest", faults, clock) or []}
     for name, row in said.items():
         if name.startswith("file.") and row["value"].lower() == "delta":  # taken as a whole list, everybody who is not in it would leave his classes
@@ -485,6 +504,12 @@ def read_oneroster(data: bytes, faults: Faults, today: date, clock: Clock | None
         for row in rows or []:
             if row.get("status", "") not in ("", "active"):
                 faults.add(f"{n}.csv", row["_row"], "status", "delta", row["status"])
+    return from_tables(t, r, faults, today, clock)
+
+
+def from_tables(t: dict[str, list[dict] | None], r: Roster, faults: Faults, today: date, clock: Clock) -> Roster:
+    """The same list, whether its rows came out of a zip or over the line (oneroster.py): the years, the classes, the students and where they sit."""
+    now = today.isoformat()
     schools = [o for o in t["orgs"] if o["type"] == "school"]
     if len(schools) != 1:
         faults.add("orgs.csv", 0, "type", "many_schools", len(schools))

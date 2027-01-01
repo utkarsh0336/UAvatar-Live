@@ -20,13 +20,13 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import store
-from ..settings import REPO, big
+from .. import languages, store
+from ..settings import REPO, big, no_window
 from ..tools import TOOLS, card_is_taken, taken
 from . import reading, windows
 from .sentences import TRIES, Kept, Made, make, style, tone_of
 from .sound import open_wav, stretch, wav
-from .spoken import spoken
+from .spoken import spoken, tongue
 from .turns import names_of
 
 STAND_IN = "am_michael"  # the voice of the sounds of the sample lesson
@@ -46,6 +46,7 @@ class Spoken:
     seconds: float
     words: tuple[tuple[str, float, float], ...]
     stand_in: bool = False  # not the own voice
+    checked: bool = True  # False: his own voice, and no ear for this language has listened to it
 
 
 @dataclass(frozen=True)
@@ -120,7 +121,7 @@ class Speech:
         tool = TOOLS["voxcpm"]
         command = [store.python("voxcpm"), "-X", "utf8", REPO / tool.program, store.folder(tool.models[0]), "small"] if kind == "own" else [
             self.python(), "-X", "utf8", REPO / "trainer/live/speech_program.py", big("models"), STAND_IN]
-        p = subprocess.Popen(command, cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8")
+        p = subprocess.Popen(command, cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", creationflags=no_window())
         if "ready" not in p.stdout.readline():
             p.kill()
             raise OSError("The program for the voice did not start.")
@@ -156,8 +157,12 @@ class Speech:
         """Sentences that come again and again are made once. Not `own`: the stand-in, also where the own voice could speak.
         `take`: the how-manieth reading of this sentence in a talk (0: the first): a new one each time, as a person never says a thing twice in the same way.
         `pace`: so many times as long (1.18: slower), at the same height."""
-        made = own and (not take and self._made.get((text, tone)) or self._own(text, tone, take)) or self._stand_in(text, tone, take) or _without_voice(text)
+        may = languages.voices(tongue(text))  # the setting for this language: trainer/languages.py
+        made = own and "own" in may and (not take and self._made.get((text, tone)) or self._own(text, tone, take)) or self._stand_in_may(may) and self._stand_in(text, tone, take) or _without_voice(text)
         return slower(made, pace)
+
+    def _stand_in_may(self, voices: tuple[str, ...]) -> bool:
+        return ("kokoro" if self.kokoro() else "windows") in voices
 
     def ready(self, text: str, tone: str = "calm") -> bool:
         """This sentence would sound at once, in the voice in which he answers: never a beginning of the stand-in before a sentence of his own voice."""
@@ -207,7 +212,7 @@ class Speech:
         kept, until = self.own.kept, time.monotonic() + PATIENCE
         made = kept.get(text, tone, take)
         if made is not None and made.out is not None:  # measured once, and it stays so
-            return Spoken(made.sound, made.seconds, made.words)
+            return Spoken(made.sound, made.seconds, made.words, checked=made.checked)
         best = self._measured(made, text) if made else None
         for n in range(READINGS if self._works("own") and (best is None or best.out) else 0):
             if n and until - time.monotonic() < AGAIN_IN:
@@ -225,7 +230,7 @@ class Speech:
         made = best
         if made:
             kept.put(text, tone, made, take=take)
-        return Spoken(made.sound, made.seconds, made.words) if made and not made.missing else None
+        return Spoken(made.sound, made.seconds, made.words, checked=made.checked) if made and not made.missing else None
 
     def _measured(self, made: Made, text: str) -> Made:
         """With what this reading has that his others do not have. His usual height comes from the readings before it."""
@@ -257,7 +262,7 @@ class Speech:
         try:
             if windows.on() and not self.kokoro():
                 made = Spoken(*windows.shared().speak(text, rate=WINDOWS_RATE.get(tone, 0)), stand_in=True)
-            elif self.there():
+            elif self.there() and tongue(text) == "en":  # Kokoro reads only English
                 out = self._ask("speak", {"speak": spoken(text), "speed": SPEED.get(tone, 1.0), "shown": text})
                 made = Spoken(base64.b64decode(out["wav"]), out["seconds"], tuple(tuple(w) for w in out["words"]), stand_in=True)
             else:
@@ -272,18 +277,29 @@ class Speech:
     def keep(self, text: str, tone: str = "calm") -> None:
         self._made[text, tone] = self.speak(text, tone)
 
-    def hear(self, sound: bytes, hint: str = "") -> str | None:
-        """None: this device cannot hear. Empty: nothing was understood. The sound is not kept."""
-        return self.hear_sure(sound, hint)[0]
+    def hears(self) -> list[str]:
+        """The languages that an ear of this device understands. The one of Windows is for practice and knows only English."""
+        if not self.there() or os.environ.get("TRAINER_EAR") == "off":
+            return []
+        return [x for x in languages.CODES if languages.ear_folders(x)] if self.kokoro() else ["en"]
 
-    def hear_sure(self, sound: bytes, hint: str = "") -> tuple[str | None, float]:
+    def speaks(self) -> list[str]:
+        """The languages in which something sounds here, by his own voice or by a stand-in."""
+        kinds = {self.kind(), self.of(None).kind()}
+        return [x for x in languages.CODES if any(k in kinds and (k == "own" or k == "kokoro" and x == "en" or k == "windows" and windows.shared().voice_for(x)) for k in languages.voices(x))]
+
+    def hear(self, sound: bytes, hint: str = "", language: str = "en") -> str | None:
+        """None: this device cannot hear. Empty: nothing was understood. The sound is not kept."""
+        return self.hear_sure(sound, hint, language)[0]
+
+    def hear_sure(self, sound: bytes, hint: str = "", language: str = "en") -> tuple[str | None, float]:
         """The text, and how sure the ear is (0 to 1; faster-whisper gives only what it is sure enough of, so 1)."""
-        if not self.there() or os.environ.get("TRAINER_EAR") == "off":  # a test without a spoken question saves its 1.6 GB
+        if language not in self.hears():  # an English ear is never asked for another language. TRAINER_EAR=off: a test without a spoken question saves its 1.6 GB
             return None, 0.0
         try:
             if windows.on() and not self.kokoro():
                 return windows.shared().hear(sound[:MOST_SOUND])
-            return self._ask("hear", {"hear": base64.b64encode(sound[:MOST_SOUND]).decode(), "hint": hint}).get("text", ""), 1.0
+            return self._ask("hear", {"hear": base64.b64encode(sound[:MOST_SOUND]).decode(), "hint": hint, "language": language}).get("text", ""), 1.0
         except (OSError, ValueError):
             return None, 0.0
 
@@ -298,11 +314,11 @@ def slower(spoken: Spoken, pace: float) -> Spoken:
     if abs(pace - 1) < 0.005:
         return spoken
     if not spoken.sound:
-        return Spoken(b"", round(spoken.seconds * pace, 3), tuple((w, round(a * pace, 3), round(s * pace, 3)) for w, a, s in spoken.words), spoken.stand_in)
+        return Spoken(b"", round(spoken.seconds * pace, 3), tuple((w, round(a * pace, 3), round(s * pace, 3)) for w, a, s in spoken.words), spoken.stand_in, spoken.checked)
     sound, rate = open_wav(spoken.sound)
     made = stretch(sound, rate, pace)
     by = len(made) / max(1, len(sound))
-    return Spoken(wav(made, rate), round(len(made) / rate, 3), tuple((w, round(a * by, 3), round(s * by, 3)) for w, a, s in spoken.words), spoken.stand_in)
+    return Spoken(wav(made, rate), round(len(made) / rate, 3), tuple((w, round(a * by, 3), round(s * by, 3)) for w, a, s in spoken.words), spoken.stand_in, spoken.checked)
 
 
 def names(*some: str) -> tuple[str, ...]:

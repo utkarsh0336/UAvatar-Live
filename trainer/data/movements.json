@@ -91,6 +91,8 @@
   "point_2"
  ],
  "first_test_note": "These twelve carry a short lesson. They are made first, on every new device, model or setting.",
+ "short": ["wait_1", "talk_open", "listen_3", "ask_1", "to_board_1", "to_class_1", "up_1", "up_2", "up_3", "up_4", "down_1", "down_2", "down_3", "down_4", "write1_1", "write2_1", "write3_1", "write4_1"],
+ "short_note": "What a class with the one fixed camera cannot do without: the two turns, the arm up and down at four heights, writing at four heights, and four for the talk and the questions. An avatar with “short” is ready with these and the calm face; the others can follow later. 1 January 2027, from the owner's word on the one camera (docs/avatar-trainer/STATUS.md, 29 December 2026). The clip to_class_1 is to_board_1 backwards and costs nothing.",
  "movements": [
   {"id": "wait_1", "group": "wait", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} stands calmly and breathes, the hands rest in front of the body, {he} blinks now and then."},
   {"id": "wait_2", "group": "wait", "from": "ready", "to": "ready", "frames": 81, "meaning": "", "text": "{Who} shifts {his} weight slowly from one leg to the other and stands still again."},

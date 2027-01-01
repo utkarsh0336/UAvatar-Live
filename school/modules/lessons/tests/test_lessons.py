@@ -95,7 +95,7 @@ def test_each_of_the_ten_passes_every_check(plan):
         if name == "facts" and not book.there():
             assert c["ok"] is None and "not on this PC" in c["say"]
         elif name == "words":
-            assert c["ok"] is False and "a maths teacher must look" in c["say"], "an AI wrote them: they wait for a maths teacher"
+            assert c["ok"] is False and "a teacher of the subject must look" in c["say"], "an AI wrote them: they wait for a teacher"
         else:
             assert c["ok"] is True, f"{name}: {c['say']}"
     seen = {x[1] for x in checks.said(body)}

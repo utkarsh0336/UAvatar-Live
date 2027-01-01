@@ -267,5 +267,7 @@
   "masters.excel.not_ready.other": "{n} rows have a fault. Mend them in your file and choose it again.",
   "masters.class.sure_remove": "Take {name} out of this class?",
   "problem.hidden_character": "A text holds an invisible character, such as a direction mark. Type it again instead of pasting it.",
-  "problem.xml_entities": "This file declares XML entities of its own, which Excel never writes. Save it again from Excel or from the template."
+  "problem.xml_entities": "This file declares XML entities of its own, which Excel never writes. Save it again from Excel or from the template.",
+  "problem.no_seats": "Every place of the plan is taken. Ask UAvatar for more places, or mark who has left the school.",
+  "problem.licence_over": "The plan of the school has ended. What is there stays open, nothing new can be added."
 }

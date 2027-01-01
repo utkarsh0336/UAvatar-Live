@@ -21,8 +21,12 @@ def export_person(c: psycopg.Connection, person_id: str) -> dict:
                            where a.person_id = %s order by a.at""", (str(person_id),)).fetchall()
     turns = c.execute("""select z.title as quiz, t.started_at, t.until, t.sent_at from learning.attempt t join learning.quiz z on z.id = t.quiz_id
                          where t.person_id = %s order by t.started_at""", (str(person_id),)).fetchall()
-    return {"answers": [{k: (v if isinstance(v, (dict, list)) else str(v)) for k, v in r.items()} for r in answers],
-            "quizzes": [{k: str(v) for k, v in r.items()} for r in turns]}
+    given = c.execute("""select z.title as quiz, f.why, z.opened_at as at from learning.quiz_for f join learning.quiz z on z.id = f.quiz_id where f.person_id = %s order by z.opened_at""", (str(person_id),)).fetchall()
+    reminded = c.execute("select z.title as quiz, r.at from learning.reminder r join learning.quiz z on z.id = r.quiz_id where r.person_id = %s order by r.at", (str(person_id),)).fetchall()
+    switched = c.execute("select s.name as subject, o.is_on, o.at from learning.own_homework o join core.subject s on s.id = o.subject_id where o.person_id = %s order by o.at", (str(person_id),)).fetchall()
+    plain = lambda rows: [{k: (v if isinstance(v, (dict, list, bool)) else str(v)) for k, v in r.items()} for r in rows]  # noqa: E731
+    return {"answers": plain(answers), "quizzes": [{k: str(v) for k, v in r.items()} for r in turns],
+            **{name: plain(rows) for name, rows in (("own_exercises", given), ("reminders", reminded), ("own_exercises_on", switched)) if rows}}
 
 
 def marks(c: psycopg.Connection, people: list[str]) -> list[dict]:
@@ -49,8 +53,31 @@ def to_mark(c: psycopg.Connection, person_id: str) -> int:
 def to_answer(c: psycopg.Connection, person_id: str) -> int:
     """How many open quizzes of the own classes this student has not handed in, for the start page and the bell (module 1). One whose day is over is not counted."""
     return c.execute("""select count(*) as n from learning.quiz z join core.class_student s on s.class_id = z.class_id and s.person_id = %(me)s
-                        where z.state = 'open' and (z.due_at is null or z.due_at > now())
+                        where z.state = 'open' and (z.due_at is null or z.due_at > now()) and (not z.for_some or exists (select from learning.quiz_for f where f.quiz_id = z.id and f.person_id = %(me)s))
                           and not exists (select from learning.attempt t where t.quiz_id = z.id and t.person_id = %(me)s and t.sent_at is not null)""", {"me": str(person_id)}).fetchone()["n"]
+
+
+def reminded(c: psycopg.Connection, person_id: str) -> list[dict]:
+    """The quizzes at home of which his teacher reminded this student and that he can still hand in: [{"quiz", "title", "due_at", "at"}], for the bell and the start page."""
+    return c.execute("""select distinct on (z.id) z.id::text as quiz, z.title, z.due_at, r.at from learning.reminder r join learning.quiz z on z.id = r.quiz_id
+                        where r.person_id = %(me)s and z.state = 'open' and (z.due_at is null or z.due_at > now())
+                          and not exists (select from learning.attempt t where t.quiz_id = z.id and t.person_id = %(me)s and t.sent_at is not null) order by z.id, r.at desc""", {"me": str(person_id)}).fetchall()
+
+
+def homework(c: psycopg.Connection, people: list[str], since: object = None, until: object = None, class_id: object = None) -> dict[str, dict[str, int]]:
+    """{student: {"given", "done"}} of the quizzes at home (own exercises too) that were given in this time (dates of the school), for "x of y done" in a report.
+    One that is open and not handed in yet is not counted: nobody missed it. A student to whom nothing was given is missing here."""
+    from . import own
+
+    return own.done_by(c, [str(p) for p in people], since, until, class_id) if people else {}
+
+
+def give(c: psycopg.Connection, me, class_id: object, subject_id: object, people: dict[str, list[str]], *, kind: str = "revision", days: int = 7, language: str = "") -> str | None:
+    """A mixed set of older topics for these students, after the teacher's yes (module 6, its ideas): people = {student: [topic codes]}. Each gets questions at his level,
+    never more minutes on the day it is due than the school allows. The id of the quiz, or None when there is nothing to give (no approved questions, or the day is full)."""
+    from . import own
+
+    return own.revise(c, me, class_id, subject_id, people, kind=kind, days=days, language=language or None)
 
 
 QUIZ_ID = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"  # a quiz of this module is named by its id
@@ -70,3 +97,23 @@ def right_sql(e: str = "e") -> str:
                      join learning.mark m on m.answer_id = a.id where z.released_at is not null and a.quiz_id = ({e}.data->>'quiz')::uuid
                      and a.question_id = ({e}.data->>'question')::uuid and a.person_id = {e}.person_id order by m.at desc limit 1)
                  else case {e}.data->>'right' when 'true' then true when 'false' then false end end)"""
+
+
+_OUT_OF = """coalesce((select sum(q.marks) from learning.quiz_for f join learning.question q on q.id = any(f.question_ids) where f.quiz_id = z.id and f.person_id = {person}),
+                       (select sum(q.marks) from learning.quiz_question x join learning.question q on q.id = x.question_id where x.quiz_id = z.id), 0)::float8"""
+
+
+def quiz_named(c: psycopg.Connection, quiz_id: object) -> dict | None:
+    """One quiz of this school for another program (links): {"title", "class", "subject", "out_of"}, or None. No question and no answer."""
+    return c.execute(f"""select z.title, z.class_id::text as class, j.name as subject, {_OUT_OF.format(person="null::uuid")} as out_of
+                         from learning.quiz z join core.subject j on j.id = z.subject_id where z.id = %s""", (str(quiz_id),)).fetchone()
+
+
+def results(c: psycopg.Connection) -> list[dict]:
+    """For the mark book of another program (links): of each quiz whose marks the teacher gave out, the points of each student who answered, with the newest word of the teacher.
+    [{"quiz", "title", "class", "subject", "person", "points", "out_of", "released_at"}]. Quizzes of the last 400 days; nothing that still waits for the teacher."""
+    return c.execute(f"""select z.id::text as quiz, z.title, z.class_id::text as class, j.name as subject, a.person_id::text as person, sum(m.points) filter (where m.final)::float8 as points,
+                                {_OUT_OF.format(person="a.person_id")} as out_of, z.released_at
+                         from learning.quiz z join core.subject j on j.id = z.subject_id join learning.answer a on a.quiz_id = z.id
+                         join lateral (select points, final from learning.mark where answer_id = a.id order by at desc limit 1) m on true
+                         where z.released_at > now() - interval '400 days' group by z.id, j.name, a.person_id having bool_and(m.final) order by z.released_at, z.id, a.person_id""").fetchall()

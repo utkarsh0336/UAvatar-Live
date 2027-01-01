@@ -5,6 +5,18 @@
     python -m school status     which module is how far, read from docs/school/status
     python -m school fresh      throws the practice database of THIS session away; the next start builds a new one
     python -m school sql "..."  asks this session's own database
+    python -m school backup     a sealed copy of the database and the files; `backup list`, `backup prove`, and `restore [<copy>] <folder>` for the way back (backup.py)
+    python -m school seal       seals the files that people brought, where they still lie in plain; `seal new-key` changes the key (vault.py)
+
+    python -m school release    may this version go to a server? `release secrets`: keys in the whole history of git; it says where, never what (module safety)
+
+A server (docs/school/security/SERVER.md):
+
+    python -m school server             what this server still lacks (it ends with 1), and the lines for the server in front of the pages
+    python -m school keys <new file>    a file with all keys of a new server, once; nothing is shown
+    python -m school migrate            builds the tables with the owner's login, and the login of the service
+    python -m school serve              the service alone, without practice schools and without the pages; it does not start while something is missing
+    python -m school keeper             the program beside the service that makes the copies and does the work of the night (keeper.py); `night`: that work once, now
 
 Every session has its own database, ports and pages, by the name of its folder (.claude/worktrees/M05-quizzes). A new PC first needs school/setup.ps1 or school/setup.sh, once.
 """
@@ -49,13 +61,14 @@ def database_ends_with_me() -> subprocess.Popen | None:
 
 
 def run() -> int:
-    from . import db, demo
+    from . import db, demo, keeper
     here = database_ends_with_me()
     new = db.migrate()
     demo.build()
     demo.modules()
     print(f"{name()}: the database is ready" + (f", new: {', '.join(Path(f).name for f in new)}" if new else ""), flush=True)
-    env, node = os.environ | UTF8 | {"SCHOOL_PORT": str(port()), "SCHOOL_PAGE": str(page())}, shutil.which("node")
+    env, node = os.environ | UTF8 | {"SCHOOL_PORT": str(port()), "SCHOOL_PAGE": str(page()), "SCHOOL_DATABASE": db.address()}, shutil.which("node")
+    env.pop("SCHOOL_DATABASE_OWNER", None)  # the service gets its own login and never the owner's (fault F2)
     # both read their input and end when it closes: nothing is left behind if this program is killed hard
     both = [subprocess.Popen([sys.executable, "-c", SERVICE], cwd=REPO, env=env, stdin=subprocess.PIPE)]
     if node and (REPO / "frontend/node_modules/vite").is_dir():
@@ -64,11 +77,13 @@ def run() -> int:
     else:
         print("The pages do not start: their packages are missing. Run the setup in this folder once, see school/README.md.", flush=True)
     print(f"The calls:  http://127.0.0.1:{port()}/docs", flush=True)
+    keeps = keeper.beside()
     try:
         while all(p.poll() is None for p in both):
             time.sleep(0.3)
     except KeyboardInterrupt:
         pass
+    keeps.stopping.set()
     for p in both:
         p.terminate()
     if here:
@@ -117,11 +132,87 @@ def status() -> int:
     return 0
 
 
+def _backup(rest: list[str]) -> int:
+    from . import backup
+    return backup.command(rest)
+
+
+def _restore(rest: list[str]) -> int:
+    from . import backup
+    return backup.command_restore(rest)
+
+
+def _seal(rest: list[str]) -> int:
+    from . import vault
+    n = vault.new_key() if rest == ["new-key"] else vault.take_over()
+    still = len([f for f in vault.files() if vault.key_of(f) is None])
+    print(f"{n} files were sealed now; {len(vault.files(vault.SEALED))} are sealed with the newest key. {still} lie in plain: their modules do not seal yet.")
+    return 0
+
+
+def _keys(rest: list[str]) -> int:
+    from . import keys
+    if len(rest) != 1:
+        print("python -m school keys <new file>")
+        return 2
+    keys.make(Path(rest[0]))
+    print(f"{rest[0]} holds the keys of a new server. Bring them into its key store, keep SCHOOL_BACKUP_KEY a second time in another place, and delete the file.")
+    return 0
+
+
+def _server(_: list[str]) -> int:
+    from .settings import missing, page_headers
+    for line in (lacks := missing()):
+        print(f"missing: {line}")
+    print("For the server in front, where it sends the pages (Caddy):\n\nheader {")
+    for name, value in page_headers().items():
+        print(f'\t{name} "{value}"')
+    print("}")
+    return 1 if lacks else 0
+
+
+def _release(rest: list[str]) -> int:
+    from .modules.safety import release
+    from .modules.safety import secrets as history
+    return history.command("--here" in rest) if rest[:1] == ["secrets"] else release.command()
+
+
+def _serve(_: list[str]) -> int:
+    import uvicorn
+
+    from .settings import missing, serving
+    if lacks := missing():
+        print("The service does not start.\n" + "\n".join(f"missing: {line}" for line in lacks))
+        return 1
+    uvicorn.run("school.app:application", factory=True, port=port(), log_level="warning", **serving())
+    return 0
+
+
+def _migrate(_: list[str]) -> int:
+    from . import db
+    new = db.migrate()
+    print(f"The tables are built ({len(new)} new files), and the login of the service is there.")
+    return 0
+
+
+def _keeper(_: list[str]) -> int:
+    from . import keeper
+    return keeper.command("")
+
+
+def _night(_: list[str]) -> int:
+    from . import keeper
+    return keeper.command("night")
+
+
+COMMANDS = {"release": _release, "server": _server, "serve": _serve, "backup": _backup, "restore": _restore, "seal": _seal, "keys": _keys, "migrate": _migrate, "keeper": _keeper, "night": _night}
+
+
 def main() -> int:
     what, rest = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
     if what == "status":
         return status()
-    if what not in ("", "test", "fresh", "sql"):
+    if what not in ("", "test", "fresh", "sql", *COMMANDS):
         print(__doc__)
         return 2
     if not prepare.ready():
@@ -136,6 +227,9 @@ def main() -> int:
         shutil.rmtree(data() / "database", ignore_errors=True)
         print(f"{name()}: the practice database is gone. The next start builds a new one.")
         return 0
+    if what in COMMANDS:
+        sys.stdout.reconfigure(encoding="utf-8")
+        return COMMANDS[what](rest)
     if what == "sql":
         from . import db
         with db.pool().connection() as c:

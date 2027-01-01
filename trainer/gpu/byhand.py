@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..contract import JobResult
-from ..settings import REPO, data
+from ..settings import REPO, data, no_window
 from . import keys
 from .base import Machine, Order, Place, of_costs
 
@@ -65,7 +65,7 @@ def make_key(place: str) -> str:
     """A new key pair: the private half into the key store, the public half back, for the portal."""
     with tempfile.TemporaryDirectory(prefix="trainer-key-") as room:
         file = Path(room) / "id"
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", f"uavatar-{place}", "-f", str(file)], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", f"uavatar-{place}", "-f", str(file)], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, creationflags=no_window())
         keys.put(f"{place}-ssh", file.read_text("utf-8").replace("\n", "|"))
         return file.with_suffix(".pub").read_text("utf-8").strip()
 
@@ -80,7 +80,7 @@ def key_file(place: str) -> Iterator[Path]:
     try:
         file.write_text(text, "utf-8", newline="\n")
         if os.name == "nt":  # ssh refuses a key that others may read
-            subprocess.run(["icacls", str(file), "/inheritance:r", "/grant:r", f"{os.environ.get('USERNAME', '')}:R"], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["icacls", str(file), "/inheritance:r", "/grant:r", f"{os.environ.get('USERNAME', '')}:R"], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, creationflags=no_window())
         else:
             file.chmod(0o600)
         yield file
@@ -89,7 +89,8 @@ def key_file(place: str) -> Iterator[Path]:
 
 
 class Ssh:
-    """ssh and scp of the system. `Local` stands in for it in the tests."""
+    """ssh and scp of the system. `Local` stands in for it in the tests. Never with the input of the worker: that is a pipe on which it listens, and on Windows a program that looks at
+    it then waits for ever."""
 
     def __init__(self, place: str, at: Address) -> None:
         self.place, self.at = place, at
@@ -101,8 +102,8 @@ class Ssh:
 
     def run(self, command: str, seconds: float = 120) -> str:
         with key_file(self.place) as key:
-            done = subprocess.run(["ssh", *self._options(key), "-p", str(self.at.port), f"{self.at.user}@{self.at.host}", command], stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", timeout=seconds)
+            done = subprocess.run(["ssh", *self._options(key), "-p", str(self.at.port), f"{self.at.user}@{self.at.host}", command], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", timeout=seconds, creationflags=no_window())
         if done.returncode == 255:
             raise Unreachable(f"The machine at {self.at.host} does not answer.")
         if done.returncode:
@@ -111,11 +112,11 @@ class Ssh:
 
     def put(self, local: Path, remote: str) -> None:
         with key_file(self.place) as key:
-            subprocess.run(["scp", *self._options(key), "-P", str(self.at.port), "-q", str(local), f"{self.at.user}@{self.at.host}:{remote}"], check=True, timeout=3600)
+            subprocess.run(["scp", *self._options(key), "-P", str(self.at.port), "-q", str(local), f"{self.at.user}@{self.at.host}:{remote}"], check=True, stdin=subprocess.DEVNULL, timeout=3600, creationflags=no_window())
 
     def get(self, remote: str, local: Path) -> None:
         with key_file(self.place) as key:
-            subprocess.run(["scp", *self._options(key), "-P", str(self.at.port), "-q", f"{self.at.user}@{self.at.host}:{remote}", str(local)], check=True, timeout=3600)
+            subprocess.run(["scp", *self._options(key), "-P", str(self.at.port), "-q", f"{self.at.user}@{self.at.host}:{remote}", str(local)], check=True, stdin=subprocess.DEVNULL, timeout=3600, creationflags=no_window())
 
 
 GIT_BASH = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe"
@@ -131,8 +132,8 @@ class Local:
     def run(self, command: str, seconds: float = 120) -> str:
         if self.dies():
             raise Unreachable("The machine does not answer.")
-        done = subprocess.run([BASH, "-c", command.replace("~/", f"{self.root.as_posix()}/")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
-                              timeout=seconds, env=os.environ | {"PYTHONPATH": str(REPO)})
+        done = subprocess.run([BASH, "-c", command.replace("~/", f"{self.root.as_posix()}/")], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
+                              timeout=seconds, env=os.environ | {"PYTHONPATH": str(REPO)}, creationflags=no_window())
         if done.returncode:
             raise RuntimeError(done.stdout.strip()[-300:])
         return done.stdout
@@ -157,6 +158,7 @@ class ByHand(Place):
     """One machine, made by the owner. `shell` is Ssh on a real machine."""
 
     needs_limit, start_seconds, most_gpus, best_gpus = True, 1200, 1, 1
+    ends = False  # at the limit our job ends; the machine is paid until the owner deletes it in the portal. So no button starts it
     python = "python3"
     runner = f"envs/service/bin/python -m trainer.run_job"  # in ~/uavatar, after setup_command
 
@@ -169,7 +171,7 @@ class ByHand(Place):
     @classmethod
     def why_not(cls) -> str:
         if not address(cls.id):
-            return f"Make the machine in the portal, then give its address: python -m trainer gpu {cls.id} address <ip>"
+            return "The address of a machine is not known on this PC. It is made and deleted by hand in the portal."
         return ""
 
     def start(self) -> None:
@@ -189,7 +191,9 @@ class ByHand(Place):
             try:
                 if m.state == "busy":
                     m.worked = now - box.job_began
-                    if self.shell.run(f"test -f ~/{HOME}/jobs/{box.job}/result.json && echo yes || echo no").strip() == "yes":
+                    # finished also when the program has ended without a result: then fetch says so, and the job is tried again instead of a card that waits until my limit
+                    at = f"~/{HOME}/jobs/{box.job}"
+                    if self.shell.run(f"test -f {at}/result.json && echo yes || (kill -0 $(cat {at}.pid) 2>/dev/null && echo no || echo yes)").strip() == "yes":
                         m.state = "finished"
                 elif m.state == "free":
                     if now - box.seen >= HERE_SECONDS:
@@ -221,6 +225,9 @@ class ByHand(Place):
 
     def fetch(self, machine: Machine, folder: Path) -> JobResult:
         name = self.box.job
+        if self.shell.run(f"test -f ~/{HOME}/jobs/{name}/result.json && echo yes || echo no").strip() != "yes":
+            machine.state, machine.job, self.box.job_began = "free", "", time.monotonic()
+            raise ValueError("the program on the machine ended without one")
         self.shell.run(f"cd ~/{HOME}/jobs/{name} && rm -f ../{name}-out.zip && {self.python} -m zipfile -c ../{name}-out.zip out result.json")
         with tempfile.TemporaryDirectory(prefix="trainer-fetch-") as room:
             pack = Path(room) / "out.zip"
@@ -264,7 +271,7 @@ class Amd(ByHand):
 class AceCloud(ByHand):
     id, name = "acecloud", "AceCloud, NVIDIA RTX PRO 6000 or H200"
     about = "Rented. You make the machine by hand in the portal and delete it with its volumes after the run: a stopped machine still costs."
-    usd_per_hour = 0.0  # from the private prices of the owner
+    usd_per_hour = 0.0  # no price is known here: also for this reason it cannot be chosen (Place.closed)
 
 
 def setup_command(envs: list[str]) -> str:

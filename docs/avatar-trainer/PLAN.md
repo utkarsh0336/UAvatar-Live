@@ -66,7 +66,7 @@ FastAPI instead of a hand-written server: uploads of many photos, videos that ca
 
 ```
 POST   /avatars                      name, person (ai or real), words about the voice, consent file
-PATCH  /avatars/{id}                 new name
+PATCH  /avatars/{id}                 new name, clothes, the short set of movements
 DELETE /avatars/{id}                 with the typed name; everything goes
 GET    /avatars   /avatars/{id}      state, eight steps, six parts, checks, costs, problem, files
 POST   /avatars/{id}/photos          one or more photos, or one for a place, where it replaces what is there; answer: place and check of each
@@ -83,6 +83,8 @@ GET    /avatars/{id}/questions       what he could not answer: the list for the 
 POST   /avatars/{id}/export          /avatars/import
 GET    /places                       price, ready or why not, estimate for this avatar
 POST   /places/stop-all
+GET    /leads                        films of a person that lead a movement; POST adds one: film and signed form
+PATCH  /leads/{movement}             used or not;  DELETE removes it
 WS     /avatars/{id}/live            section 10
 ```
 

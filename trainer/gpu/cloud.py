@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -24,7 +25,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from ..settings import REPO, big, data
+from ..settings import REPO, big, data, no_window
 from . import keys
 
 NAME = "uavatar-m01"  # our app at Modal; every other one is not ours
@@ -36,15 +37,17 @@ FILL_CPU, FILL_MEMORY_GIB = 2.0, 4.0
 IDLE_CPU, IDLE_MEMORY_GIB = 0.25, 0.5
 WALLS = ("MONTH", "STEPS", "PRACTICE")  # the owner's budget: only in <private>/rented/modal/walls.json, never in git (the repository is public)
 SHARE = 0.85  # of a wall the work may use: the rest pays starting, loading and saving, and what the bill shows late
-STORAGE_DAYS = 5  # the Volumes stay at most until 31 December
-STORED = {  # GiB on the Volumes, and when each part is deleted at the latest: Wan right after d (`gpu clean wan`), the rest after e (`gpu clean all`)
-    "wan": (117.5, "uavatar-models", "2026-12-28 00:00"),
-    "rest": (22.5, "uavatar-models", "2027-01-01 00:00"),
-    "work": (3.0, "uavatar-work", "2027-01-01 00:00"),
-    "speaking": (51.1, "uavatar-models", "2027-01-01 00:00"),  # counted from its own fill on; `gpu clean speaking` when the films are fetched
-    "apt": (50.8, "uavatar-models", "2027-01-01 00:00"),  # AptAvatar, to be tested: the same, `gpu clean apt`. After that day every day counts until it is deleted
+STORAGE_DAYS = 5  # only for the example of `plan`
+STAYS = ""  # no day is planned on which it is deleted: the deletion of 31 December was called off on 30 December 2026 (worklog/2026-12-30.md)
+STORED = {  # GiB on the Volumes, and when each part is deleted at the latest (STAYS: the wall of a month keeps what it costs until the end of that month)
+    "wan": (117.5, "uavatar-models", STAYS),
+    "rest": (22.5, "uavatar-models", STAYS),
+    "work": (3.0, "uavatar-work", STAYS),
+    "speaking": (51.1, "uavatar-models", STAYS),  # counted from its own fill on
+    "apt": (50.8, "uavatar-models", STAYS),  # AptAvatar, to be tested: the same
+    "led": (64.6, "uavatar-models", STAYS),  # Wan2.2-VACE-Fun, never tried: the same
 }
-OWN_FILL = {"speaking": "speaking", "apt": "speaking-films"}  # these came later than the others, each with a fill of its own: its id in trainer/store.py
+OWN_FILL = {"speaking": "speaking", "apt": "speaking-films", "led": "clips-led"}  # these came later than the others, each with a fill of its own: its id in trainer/store.py
 A_MONTH_DAYS = 28  # a month of storage counted as 28 days: never less than Modal's own counting
 LIVE_MINUTES = 20  # "Talk with Eitan" ends by itself after so many minutes
 D_ROUNDS = 2
@@ -69,13 +72,24 @@ def walls() -> dict:
     try:
         w = json.loads(file.read_text("utf-8"))
         said = {"MONTH": float(w["month"]), "STEPS": {k: float(v) for k, v in w["steps"].items()}, "PRACTICE": float(w["practice"])}
+        given = str(w.get("for") or f"{datetime.fromtimestamp(file.stat().st_mtime):%Y-%m}")  # the month for which the owner gave them; without that word, the month in which the file was written
         numbers = [said["MONTH"], said["PRACTICE"], *said["STEPS"].values()]
         if not all(math.isfinite(n) and n >= 0 for n in numbers) or not set("abcdef") <= set(said["STEPS"]):  # JSON takes NaN, Infinity and 1e400: a wall of NaN would let a step through
             raise ValueError("a wall that is not a finite number of dollars")
-        return said
+        return said | {"FOR": given, "STORAGE_FREE": w.get("storage_free") is True}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         raise NoWalls(f"The dollar walls are missing or broken ({type(e).__name__}): {file} with month, steps, up_to and practice, from the owner's plan. "
                       "They stay out of git; nothing starts without them.") from None
+
+
+def this_month() -> str:
+    return f"{datetime.now():%Y-%m}"
+
+
+def of_this_month() -> None:
+    """A limit that the owner gave for December is not one for January: money is spent only inside limits that were given for the month that runs."""
+    if (w := walls()).get("FOR", this_month()) != this_month():
+        raise Refused(f"The limits in dollars were given for {w['FOR']}, and now it is {this_month()}. Nothing starts before they are given again: python -m trainer gpu limits")
 
 
 def __getattr__(name: str):  # cloud.MONTH and the others, from the private file
@@ -86,11 +100,15 @@ def __getattr__(name: str):  # cloud.MONTH and the others, from the private file
 
 # --- the Python and the key ---
 def python() -> Path:
-    """envs/modal of this device, else the one of the school setup."""
-    for p in (os.environ.get("TRAINER_MODAL_PYTHON", ""), big("envs/modal") / ("Scripts/python.exe" if os.name == "nt" else "bin/python"),
+    """envs/modal of this device, else the one of the school setup. TRAINER_MODAL_PYTHON: this one and no other."""
+    if said := os.environ.get("TRAINER_MODAL_PYTHON", ""):
+        if Path(said).is_file():
+            return Path(said)
+        raise Refused(f"The Python for Modal is not at {said} (TRAINER_MODAL_PYTHON).")
+    for p in (big("envs/modal") / ("Scripts/python.exe" if os.name == "nt" else "bin/python"),
               Path(os.environ.get("LOCALAPPDATA", "~")) / "UAvatar-school/envs/modal/Scripts/python.exe"):
-        if p and Path(p).expanduser().is_file():
-            return Path(p).expanduser()
+        if p.expanduser().is_file():
+            return p.expanduser()
     raise Refused("The Python for Modal is missing. It is made with: python -m trainer gpu setup")
 
 
@@ -99,8 +117,8 @@ def setup() -> str:
     env = big("envs/modal")
     exe = env / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if not exe.is_file():
-        subprocess.run([sys.executable, "-m", "venv", env], check=True)
-    subprocess.run([exe, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", REPO / "trainer/requirements-modal.txt"], check=True)
+        subprocess.run([sys.executable, "-m", "venv", env], check=True, creationflags=no_window())
+    subprocess.run([exe, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", REPO / "trainer/requirements-modal.txt"], check=True, creationflags=no_window())
     return str(exe)
 
 
@@ -130,9 +148,10 @@ def log(line: str) -> None:
 
 
 def cli(*words: str, seconds: float = 120) -> str:
-    """`python -m modal <words>`. What it says is shown without any key."""
-    done = subprocess.run([python(), "-m", "modal", *words], env=environment(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
-                          timeout=seconds)
+    """`python -m modal <words>`. What it says is shown without any key. It never gets the input of this program: in the worker that is the pipe of the service, and a Python
+    that begins with a pipe on which another thread reads never comes back on Windows."""
+    done = subprocess.run([python(), "-m", "modal", *words], env=environment(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+                          timeout=seconds, creationflags=no_window())
     said = keys.hide(done.stdout)
     if done.returncode:
         raise Refused(f"modal {' '.join(words)} ended with {done.returncode}: {said.strip().splitlines()[-1] if said.strip() else 'no answer'}")
@@ -161,6 +180,15 @@ def ours(a: dict) -> bool:
     return str(a.get("description", a.get("name", ""))).startswith(NAME)
 
 
+def _app_of(container: dict) -> str:
+    return str(container.get("app_id") or container.get("App ID") or "")
+
+
+def ours_run(said: dict) -> bool:
+    """Whether something of this module runs, as a proof says it. One that says nothing proves nothing."""
+    return bool(said.get("ours_run", not said.get("nothing_runs", False)))
+
+
 def stop_all() -> list[str]:
     """Every app of ours that is not stopped, then every container of it that is still there. Others are not touched: `proof` names them.
     The app first: in modal 1.7.1 `container stop` alone cancels the running inputs and gives them to another container, so a fresh card could start."""
@@ -177,7 +205,7 @@ def stop_all() -> list[str]:
                 ids.discard(a["app_id"])
     for c in containers():  # what is left of them: `modal container list --json` names them container_id and app_id (modal 1.7.1)
         box = str(c.get("container_id") or c.get("Container ID") or "")
-        if box and str(c.get("app_id") or c.get("App ID") or "") in ids:
+        if box and _app_of(c) in ids:
             try:
                 cli("container", "stop", "--yes", box)
                 stopped.append(box)
@@ -188,13 +216,16 @@ def stop_all() -> list[str]:
 
 
 def proof(tries: int = 6, volumes: bool = True) -> dict:
-    """Modal's own lists: no container, no app that is not stopped. A container that is ending gets some seconds."""
+    """Modal's own lists. `nothing_runs`: no container and no app of the whole account. `ours_run`: one of this module; only that stops a new start, because a sales call or a
+    class has an app of its own and may go on beside it (its cost is on the same bill, and the month counts the bill). A container of ours that is ending gets some seconds."""
     for n in range(tries):
-        running, boxes = [a for a in apps() if _running(a)], containers()
-        if not running and not boxes:
+        every, boxes = apps(), containers()
+        running, mine = [a for a in every if _running(a)], {a.get("app_id") for a in every if ours(a)}
+        ours_run = any(ours(a) for a in running) or any(_app_of(c) in mine for c in boxes)
+        if not ours_run:
             break
         time.sleep(5 * (n + 1) if n < tries - 1 else 0)
-    said = {"at": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "nothing_runs": not running and not boxes, "apps_running": [f"{a.get('description')} {a.get('state')}" for a in running],
+    said = {"at": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "nothing_runs": not running and not boxes, "ours_run": ours_run, "apps_running": [f"{a.get('description')} {a.get('state')}" for a in running],
             "containers": len(boxes)}
     if volumes:
         said["volumes"] = stored_now()
@@ -213,7 +244,7 @@ def stored_now() -> list[dict]:
     gone, there = book.get("deleted", {}), stored_since(book)
     out = []
     for name in names:
-        gib = sum(size for part, (size, volume, _) in STORED.items() if volume == name and part not in gone and (part != "speaking" or part in there))
+        gib = sum(size for part, (size, volume, _) in STORED.items() if volume == name and part not in gone and (part not in OWN_FILL or part in there))
         out.append({"name": name, "gib": gib, "dollars_a_day": round(gib * a_day, 3)} if gib else {"name": name, "gib": "not ours or empty"})
     return out
 
@@ -271,15 +302,25 @@ def stored_since(book: dict) -> dict[str, datetime]:
     return {part: datetime.strptime(min(when), "%Y-%m-%d %H:%M:%S") for part, when in began.items() if when}
 
 
+def filled(model: str) -> bool:
+    """The book says that this model was put onto the Volume and not deleted: only for a model with a fill of its own. Asks nobody."""
+    part, book = next(part for part, own in OWN_FILL.items() if own == model), ledger()
+    fills = [p["began"] for p in book.get("practice", []) if p.get("word") == "fill" and p.get("began") and f"{model}: there" in str(p.get("answer"))]
+    return bool(fills) and part not in book.get("deleted", {})
+
+
 def storage(book: dict, rate_a_month: float, now: datetime | None = None) -> dict:
-    """Dollars of the Volumes: stored from the first fill until now, and still to come until each part is deleted as planned (a day more for each day it is late)."""
+    """Dollars of the Volumes in the month of the book: stored until now, and still to come until the month ends, or until a part is deleted as planned (a day more for
+    each day it is late)."""
     now = now or datetime.now()
     a_day, gone = rate_a_month / A_MONTH_DAYS, book.get("deleted", {})
+    first = datetime.strptime(book["month"], "%Y-%m") if book.get("month") else datetime.min  # what was stored before this month stands on the bill of that month
     so_far = to_come = 0.0
     for part, since in stored_since(book).items():
         gib, _, until = STORED[part]
         end = datetime.strptime(gone[part], "%Y-%m-%d %H:%M:%S") if part in gone else None
-        planned = datetime.strptime(until, "%Y-%m-%d %H:%M")
+        planned = datetime.strptime(until, "%Y-%m-%d %H:%M") if until else (now.replace(day=1) + timedelta(days=32)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        since = max(since, first)
         so_far += gib * a_day * max(0.0, ((end or now) - since).total_seconds() / 86400)
         if end is None:
             to_come += gib * a_day * ((planned if planned > now else now + timedelta(days=1)) - now).total_seconds() / 86400
@@ -288,22 +329,125 @@ def storage(book: dict, rate_a_month: float, now: datetime | None = None) -> dic
 
 def stored_dollars(book: dict, r: dict[str, float], parts: dict[str, float]) -> float:
     """What the Volumes cost in this month, all of it: what the bill shows (or more, it shows it late) and what is still to come.
-    Nothing while the bill itself gives all of it back (the owner's word of 29 December 2026). A bill that gives back less, or says nothing of it, counts in full."""
+    Nothing while the bill itself gives all of it back (the owner's word of 29 December 2026). A bill that gives back less, or says nothing of it, counts in full.
+    On the first days of a month the bill says nothing of the Volumes yet: then it counts as the month before ended (`storage_free` of the book, see carried()) or as the
+    owner wrote it ("storage_free": true beside the walls). As soon as the bill shows a cost that it does not give back, that counts, whatever was written."""
     if parts["volumes"] > 0 and parts.get("volumes_given_back", 0.0) >= parts["volumes"] - 0.001:
+        return 0.0
+    if parts["volumes"] <= 0 and (book.get("storage_free") or walls().get("STORAGE_FREE")):
         return 0.0
     st = storage(book, r["storage"])
     return round(max(parts["volumes"], st["so_far"]) + st["to_come"], 3)
 
 
 def ledger(now: float | None = None) -> dict:
-    """The book of this month. `start`: the bill when it was opened; what was there before is not ours, but counts for the wall of the month."""
-    file = folder() / "ledger.json"
-    book = json.loads(file.read_text("utf-8")) if file.is_file() else {}
-    month = f"{datetime.now():%Y-%m}"
-    if book.get("month") != month:
-        book = {"month": month, "start": bill() if now is None else now, "steps": [], "practice": [], "judged": {}}
-        _save(book)
+    """The book of this month. `start`: the bill when it was opened; what was there before is not ours, but counts for the wall of the month.
+    In a new month the old book stays byte for byte as ledger-<its month>.json. What was done, judged, chosen and stored goes on in the new one; only the money begins at zero."""
+    book, month = _read(), this_month()
+    if book.get("month") == month:
+        return book
+    if str(book.get("month", "")) > month:
+        raise Refused(f"The clock of this PC says {month}, but the book of the card is already at {book['month']}. Nothing begins until the clock is right.")
+    start = bill() if now is None else now  # asked before anything is written: without an answer the old book stays the book
+    if book:
+        _keep_old(book)
+    book = {"month": month, "start": start} | carried(book)
+    _save(book)
     return book
+
+
+def _read() -> dict:
+    """The book as it lies there, of whatever month; {}: there is none. A broken one is never replaced by an empty one."""
+    file = folder() / "ledger.json"
+    if not file.is_file():
+        return {}
+    try:
+        book = json.loads(file.read_text("utf-8"))
+        if not all(isinstance(book[k], list) for k in ("steps", "practice")):
+            raise ValueError("no book")
+        return book
+    except (ValueError, KeyError, TypeError) as e:
+        raise Refused(f"The book of the card cannot be read: {file} ({type(e).__name__}). It is not replaced; the older ones lie beside it as ledger-<month>.json.") from None
+
+
+def _keep_old(book: dict) -> Path:
+    """The old book under the name of its month, byte for byte. A book that already has this name is never written over."""
+    whole, month = (folder() / "ledger.json").read_bytes(), str(book.get("month") or "without-month")
+    for n in range(1, 100):
+        file = folder() / (f"ledger-{month}.json" if n == 1 else f"ledger-{month}-{n}.json")
+        if file.is_file() and file.read_bytes() == whole:
+            return file
+        if not file.exists():
+            part = file.with_name(file.name + ".part")
+            part.write_bytes(whole)
+            if part.read_bytes() != whole:
+                raise Refused(f"The old book could not be kept as {file}. Nothing was changed.")
+            os.replace(part, file)
+            return file
+    raise Refused(f"There are a hundred old books of {month} in {folder()}.")
+
+
+def carried(old: dict) -> dict:
+    """What a new month takes over from the book before: every line of a step with its run, its clips and its answer, the fills (what lies on the Volumes), the words of the judges,
+    what was chosen and what was deleted. The dollars of a line go to `paid` and count no more. A run that is still open keeps its whole wall: it may end in this month."""
+    def line(e: dict) -> dict:
+        return dict(e) if e.get("open") else e | {"dollars": 0.0, "paid": round(float(e.get("paid", e.get("dollars")) or 0.0), 4), "month": e.get("month", old.get("month", ""))}
+
+    last = next((e for e in reversed(old.get("steps", [])) if "stored" in e), {})  # `stored` 0 at the last start: the bill gave the Volumes back
+    return {"steps": [line(e) for e in old.get("steps", [])],
+            "practice": [line(e) for e in old.get("practice", []) if e.get("word") == "fill" or e.get("open")],
+            "judged": dict(old.get("judged", {}))} | {k: old[k] for k in ("chosen", "chosen_from_b", "deleted", "people") if k in old} \
+        | ({"storage_free": True} if old.get("storage_free") or (last and last["stored"] == 0) else {})
+
+
+OF_JOBS = ("jobs", "pictures", "voices")  # the words whose work is a list of job folders: what is done stays done, so a run that broke off goes on
+
+
+def who() -> str:
+    """Whose avatar this command is for (prompt14.who)."""
+    return os.environ.get("TRAINER_WHO") or "eitan"
+
+
+def own(book: dict) -> dict:
+    """The part of the book that the order of the steps looks at: the lines of this avatar, and what was judged and chosen of it. The money is one for all of them."""
+    steps = [e for e in book["steps"] if e.get("who", "eitan") == who()]
+    return book | {"steps": steps} if who() == "eitan" else {"steps": steps} | book.get("people", {}).get(who(), {})
+
+
+def keep_own(book: dict, **said) -> dict:
+    """Writes what was judged or chosen of this avatar into the book."""
+    here = book if who() == "eitan" else book.setdefault("people", {}).setdefault(who(), {})
+    for name, value in said.items():
+        here[name] = here.get(name, {}) | value if isinstance(value, dict) else value
+    _save(book)
+    return here
+
+
+def run_name(base: str, step: str, word: str, clips: list[str] | None = None) -> str:
+    """The name of the folder of a run, here and on the Volume: with its day, so what an older run left in done/ is never taken for a new one. The last run of this kind goes on
+    under its own name while it is not finished, also on another day: what it has made is not made again."""
+    book, day = ledger(), f"{datetime.now():%Y%m%d}"
+    mine = [e for e in book.get("steps", []) if e.get("step") == step and e.get("word") == word
+            and re.fullmatch(re.escape(base) + r"(\d*|-\d{8}(-\d+)?)", str(e.get("run", "")))]
+    if mine and (mine[-1].get("open") or word in OF_JOBS and not finished(mine[-1]) and (clips is None or sorted(mine[-1].get("clips") or []) == sorted(clips))):
+        return str(mine[-1]["run"])
+    taken, n = {str(e.get("run", "")) for e in mine}, 1
+    while (name := f"{base}-{day}" + (f"-{n}" if n > 1 else "")) in taken:
+        n += 1
+    return name
+
+
+def finished(e: dict) -> bool:
+    """Whether a run came to its end: nothing lost, no problem said, and with a list of jobs every one of them done."""
+    answer = e.get("answer") or {}
+    said = answer.get("result", {})
+    return not e.get("open") and not e.get("lost") and not answer.get("problem") and isinstance(said, dict) and not said.get("problem") \
+        and all(str(v).startswith("done") for v in said.values() if e.get("word") in OF_JOBS)
+
+
+def last_run(step: str, word: str = "jobs") -> str:
+    """The run of this step that was made last, for the words that name it; "": none."""
+    return next((str(e["run"]) for e in reversed(own(ledger())["steps"]) if e.get("step") == step and e.get("word") == word and e.get("run")), "")
 
 
 def _save(book: dict) -> None:
@@ -329,31 +473,37 @@ def of_step(book: dict, step: str) -> float:
     return sum(s.get("dollars", 0.0) or 0.0 for s in book["steps"] if s.get("step") == step)
 
 
+def rounds(book: dict) -> set[str]:
+    """The rounds of new tries of step d, one name for each: a run that goes on after a break is the same round."""
+    return {str(e.get("run") or f"line {n}") for n, e in enumerate(book["steps"]) if e.get("step") == "d" and e.get("word") == "jobs"}
+
+
 CHAIN = ("a", "b", "c", "d")  # ORDERS part 4: "a wall for each step; what is left over goes to the next one"; e and f stand apart, and so does t: a test of a model
 
 
-def wall(step: str, so_far: float, book: dict, stored: float = 0.0, word: str = "") -> float:
+def wall(step: str, so_far: float, book: dict, stored: float = 0.0, word: str = "", run: str = "") -> float:
     """Dollars that this step may use now; 0: it does not begin. In the owner's order (in_order) each of a to d has its own wall plus what the steps
     before it left over; never the other way. e has its own wall, kept for the owner the whole time: no other step touches what is left of it.
     f only if its wall is left of the month beyond e's reservation, and then what is left. t, the tests of models: each has the wall that the owner gives for it (steps.t_<word>
     in the private file), and nothing of the others. The month is the wall over all, with the Volumes
-    (`stored`: all they cost this month, also what is still to come) and practice."""
+    (`stored`: all they cost this month, also what is still to come) and practice. A step that was done in an earlier month leaves nothing over: its wall was of that month."""
     w = walls()
     keep = 0.0 if step == "e" else max(0.0, w["STEPS"]["e"] - of_step(book, "e"))
     left = w["MONTH"] - keep - so_far - stored
     if step == "f":
         return max(0.0, left) if left >= w["STEPS"]["f"] else 0.0
-    if step == "d" and word == "jobs" and sum(s["step"] == "d" and s["word"] == "jobs" for s in book["steps"]) >= D_ROUNDS:
-        return 0.0  # at most two rounds of new tries; the film again stays possible within d's wall
+    if step == "d" and word == "jobs" and len(rounds(book) - {run}) >= D_ROUNDS:
+        return 0.0  # at most two rounds of new tries; one that was broken off goes on. The film again stays possible within d's wall
     if step == "e":
-        if book.get("judged", {}).get("c") != "good":
+        if own(book).get("judged", {}).get("c") != "good":
             return 0.0
-        own = w["STEPS"]["e"] - of_step(book, "e")
+        most = w["STEPS"]["e"] - of_step(book, "e")
     elif step == "t":
-        own = w["STEPS"].get(f"t_{word}", 0.0) - sum(s.get("dollars", 0.0) or 0.0 for s in book["steps"] if s.get("step") == "t" and s.get("word") == word)
+        most = w["STEPS"].get(f"t_{word}", 0.0) - sum(s.get("dollars", 0.0) or 0.0 for s in book["steps"] if s.get("step") == "t" and s.get("word") == word)
     else:
-        own = sum(w["STEPS"][s] - of_step(book, s) for s in CHAIN[:CHAIN.index(step) + 1])  # its own wall and what the steps before it left
-    return max(0.0, min(own, left))
+        before = [s for s in CHAIN[:CHAIN.index(step)] if not any(e.get("step") == s and e.get("month") for e in book["steps"])]
+        most = sum(w["STEPS"][s] - of_step(book, s) for s in (*before, step))  # its own wall and what the steps before it left
+    return max(0.0, min(most, left))
 
 
 def ran(book: dict, step: str, word: str = "") -> bool:
@@ -363,7 +513,8 @@ def ran(book: dict, step: str, word: str = "") -> bool:
 
 def in_order(book: dict, step: str, word: str = "") -> str:
     """The owner's order: a, then b (all twelve clips again), fetch, judge and choose from b's tries, then c; d, e and f after c. Empty: it may begin.
-    A test (t) waits for no step, only for the owner: without its own wall it does not begin."""
+    A test (t) waits for no step, only for the owner: without its own wall it does not begin. Each avatar has an order of its own."""
+    book = own(book)
     if step == "t":
         return "" if walls()["STEPS"].get(f"t_{word}") else f"The owner has given no limit for this test yet (steps.t_{word} in the private walls file): nothing starts without it."
     if step in CHAIN and (later := [s for s in CHAIN[CHAIN.index(step) + 1:] if any(e.get("step") == s for e in book["steps"])]):
@@ -374,8 +525,9 @@ def in_order(book: dict, step: str, word: str = "") -> str:
         if not ran(book, "b", "jobs"):
             return "Step c waits for step b: all twelve clips are made again first (none of prompt 10 is final)."
         if "b" not in book.get("judged", {}) or not book.get("chosen_from_b"):
-            return ("Step c waits for the choice from b's tries: python -m trainer gpu fetch b-twelve, the judges look "
-                    "(python -m trainer gpu judge b good|bad), then python -m trainer gpu choose up_2=b-twelve,...")
+            name = next((str(s["run"]) for s in reversed(book["steps"]) if s.get("step") == "b" and s.get("run")), "<run>")
+            return (f"Step c waits for the choice from b's tries: python -m trainer gpu fetch {name}, the judges look "
+                    f"(python -m trainer gpu judge b good|bad), then python -m trainer gpu choose up_2={name},...")
     if step in ("d", "e", "f") and not ran(book, "c"):
         return f"Step {step} waits for step c."
     if step == "d" and word == "measure" and not ran(book, "d", "jobs"):
@@ -387,10 +539,7 @@ def judge(step: str, verdict: str) -> dict:
     """What the judges said about a step: e begins only after "c good"."""
     if verdict not in ("good", "bad"):
         raise Refused("Say good or bad.")
-    book = ledger()
-    book.setdefault("judged", {})[step] = verdict
-    _save(book)
-    return book["judged"]
+    return keep_own(ledger(), judged={step: verdict})["judged"]
 
 
 def practice_wall(book: dict) -> float:
@@ -428,7 +577,7 @@ def run_app(word: str, order: dict, seconds: float, shown: Callable[[str], None]
     order = {"call": f"{datetime.now():%m%d-%H%M%S}"} | order  # one start: the watch in the container counts it anew
     env = environment() | ({"UAVATAR_FAST": "1"} if word == "fast" else {}) | {"UAVATAR_LIVE_GPU": GPU if order.get("gpu") else "", "UAVATAR_LIVE_TIMEOUT": str(int(order.get("deadline", 600)) + 60)}
     program = subprocess.Popen([python(), "-X", "utf8", APP, word, json.dumps(order)], cwd=REPO, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+                               stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", creationflags=no_window())
     RUNNING[word] = program
     timer = threading.Timer(seconds + 300, program.kill)
     timer.start()
@@ -521,7 +670,7 @@ def _before_a_start(book: dict, step: str = "", word: str = "") -> tuple[str, di
     A run whose driver was lost and that has ended since is settled first, from the watch in the Volume."""
     seen = proof(tries=1, volumes=False)
     going = _open(book)
-    if not seen["nothing_runs"]:
+    if ours_run(seen):
         same = [(k, e) for k, e in going if e.get("step") == step and e.get("word") == word and step]
         if same:
             return same[-1]
@@ -562,14 +711,14 @@ def _follow(kind: str, e: dict, shown: Callable[[str], None]) -> dict:
                 answer = run_app("follow", {"call_id": e["call_id"], "deadline": max(30.0, left())}, max(30.0, left()), shown)
             else:
                 answer = {"problem": "no call to follow (the live bridge, or its number never came back): waited for its wall"}
-                while left() > 0 and not proof(tries=1, volumes=False)["nothing_runs"]:
+                while left() > 0 and ours_run(proof(tries=1, volumes=False)):
                     time.sleep(min(30.0, max(1.0, left())))
     except KeyboardInterrupt:
         answer = {"problem": "broken off by hand"}
     except Exception as x:  # noqa: BLE001
         answer = {"problem": keys.hide(f"{type(x).__name__}: {x}")}
     used = (datetime.now() - began).total_seconds()
-    runs = not end.get("proof", {}).get("nothing_runs", False)
+    runs = ours_run(end.get("proof", {}))
     return _change(kind, e["id"], open=runs, followed=True, seconds=round(used), answer=answer, proof=end.get("proof"), nothing_runs=not runs,
                    dollars=round(float(e["reserved"]) if runs else min(float(e["reserved"]), used / 3600 * float(e["hourly"])), 3))
 
@@ -588,7 +737,7 @@ def _run(kind: str, entry: dict, word: str, order: dict, shown: Callable[[str], 
     except Exception as e:  # noqa: BLE001 - the line is settled by the proof, not left open with its whole wall
         answer = {"problem": keys.hide(f"{type(e).__name__}: {e}")}
     used = time.monotonic() - began
-    runs = not end.get("proof", {}).get("nothing_runs", False)
+    runs = ours_run(end.get("proof", {}))
     return _change(kind, entry["id"], open=runs, seconds=round(used), nothing_runs=not runs, proof=end.get("proof"), answer=answer,
                    dollars=round(entry["reserved"] if runs else min(entry["reserved"], used / 3600 * entry["hourly"]), 4))
 
@@ -598,22 +747,23 @@ def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = p
     The same step again while it still runs (its driver was lost) follows it and never starts a second one."""
     with one_at_a_time():
         book = ledger()
-        if going := _before_a_start(book, step, word):
+        if going := _before_a_start(book, step, word):  # it is followed to its end and stopped, whatever the limits say today
             return _follow(*going, shown)
+        of_this_month()
         book, parts, r = ledger(), bill_parts(), rates()
         stored = stored_dollars(book, r, parts)
         so_far = spent(book, parts["all"], parts["volumes"])
         hourly = per_hour(r, gpu=True)
         if why := in_order(book, step, word):
             raise Refused(why)
-        most = wall(step, so_far, book, stored, word) if dollars is None else min(dollars, wall(step, so_far, book, stored, word))
+        most = min(wall(step, so_far, book, stored, word, order.get("run", "")), math.inf if dollars is None else dollars)
         deadline = min(seconds_for(most, hourly), LONGEST * (TESTS[word] if step == "t" else ESTIMATE[step]))
         most = min(most, deadline / 3600 * hourly / SHARE)  # only what the time limit can cost is reserved
         if deadline < 120:
             raise Refused(f"Step {step} does not begin: its wall leaves {most:.2f} dollars; {so_far:.2f} of {walls()['MONTH']:.0f} are spent this month, the Volumes take {stored:.2f}.")
         call = f"{datetime.now():%m%d-%H%M%S}"
         order = order | {"gpu": True, "deadline": deadline, "call": call}
-        entry = {"id": f"{step}-{word}-{call}", "step": step, "word": word, "run": order.get("run", ""), "call": call, "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
+        entry = {"id": f"{step}-{word}-{call}", "step": step, "word": word, "who": who(), "run": order.get("run", ""), "call": call, "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
                  "wall": round(most, 2), "deadline_s": deadline, "hourly": round(hourly, 3), "bill_before": parts["all"], "stored": stored, "dollars": round(most, 3),
                  "clips": order.get("clips", [])}
         log(f"step {step} {word}: wall {most:.2f} $, {deadline} s at {hourly:.2f} $/h, {so_far:.2f} $ spent, the Volumes {stored:.2f} $")
@@ -626,6 +776,7 @@ def cpu_step(what: str, word: str, order: dict, shown: Callable[[str], None] = p
         book = ledger()
         if _before_a_start(book):
             raise Refused("Something still runs at Modal.")
+        of_this_month()
         book, r = ledger(), rates()
         hourly = (FILL_CPU * r["cpu"] + FILL_MEMORY_GIB * r["memory"]) if word == "fill" else per_hour(r, gpu=False)
         most = min(practice_wall(book), room(book))  # the month and e's wall too, not only the practice wall
@@ -637,6 +788,8 @@ def cpu_step(what: str, word: str, order: dict, shown: Callable[[str], None] = p
         entry = {"id": f"practice-{word}-{call}", "what": what, "word": word, "run": order.get("run", ""), "call": call, "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
                  "deadline_s": deadline, "hourly": round(hourly, 4), "dollars": round((deadline + 120) / 3600 * hourly, 4)}
         practice_may(book, entry["dollars"])
+        if word == "fill" and (again := [part for part in book.get("deleted", {}) if {"wan": "clips-full", **OWN_FILL}.get(part, "") in order.get("ids", [])]):
+            _save(book | {"deleted": {part: at for part, at in book["deleted"].items() if part not in again}})  # it is stored again, so it costs again
         return _run("practice", entry, word, order, shown, what)
 
 

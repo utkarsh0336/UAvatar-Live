@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Callable
 
 from .. import store
-from ..settings import REPO, data
+from ..settings import REPO, data, no_window
 from . import cloud
 
 RUN, PRACTICE = "fast-1", "practice-fast"
@@ -222,7 +222,7 @@ def eight_bit() -> dict:
     model = store.folder("live-face")
     if not (model / "code/flash_head/fp8_gemm.py").is_file():
         return {"left_out": "the code of the makers is not here"}
-    done = subprocess.run([store.python("face-fast"), "-X", "utf8", REPO / "trainer/gpu/face_server/engine.py", model], capture_output=True, encoding="utf-8", timeout=300)
+    done = subprocess.run([store.python("face-fast"), "-X", "utf8", REPO / "trainer/gpu/face_server/engine.py", model], capture_output=True, encoding="utf-8", timeout=300, creationflags=no_window())
     last = (done.stdout.strip().splitlines() or [""])[-1]
     return json.loads(last) if done.returncode == 0 and last.startswith("{") else {"problem": (done.stderr.strip().splitlines() or ["it ended without an answer"])[-1][:400]}
 
@@ -234,7 +234,7 @@ def film(name: str, paced: bool, heard: Path, voice: Path, start: Path, out: Pat
     if compiled:
         env |= {"TORCHINDUCTOR_CACHE_DIR": str(compiled), "TORCHINDUCTOR_FX_GRAPH_CACHE": "1"}
     program = subprocess.Popen([store.python("face-fast"), "-X", "utf8", REPO / "trainer/gpu/face_server/measure.py", store.folder("live-face"), store.folder("live-face-ear"),
-                                start, heard, voice, out, str(left)], stdout=subprocess.PIPE, encoding="utf-8", env=env)
+                                start, heard, voice, out, str(left)], stdout=subprocess.PIPE, encoding="utf-8", env=env, creationflags=no_window())
     last = ""
     try:
         for line in program.stdout:

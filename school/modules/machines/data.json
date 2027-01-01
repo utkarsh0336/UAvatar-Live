@@ -21,6 +21,17 @@
       "what": {"en": "Alarms", "he": "התראות", "ar": "الإنذارات"},
       "group": "technical", "where": "this_pc", "keep": "technical",
       "columns": {"id": "key", "read_by": "key", "acknowledged_by": "key", "uid": "id_number", "kind": "setting", "about": "setting", "level": "setting", "why": "setting", "practice": "setting", "note": "content", "raised_at": "time", "cleared_at": "time", "read_at": "time", "acknowledged_at": "time"}
+    },
+    "machines.place_rule": {
+      "what": {"en": "Switch and limits for the graphics cards of the live faces", "he": "מתג ומגבלות לכרטיסים הגרפיים של הפנים החיות", "ar": "مفتاح وحدود بطاقات الرسوميات للوجوه الحية"},
+      "group": "technical", "where": "this_pc", "keep": "technical",
+      "columns": {"one": "key", "is_on": "setting", "provider": "setting", "places": "setting", "idle_seconds": "setting", "longest_minutes": "setting", "hour_price": "money", "per_hour": "money", "per_day": "money", "per_month": "money", "changed_at": "time", "changed_by": "key"}
+    },
+    "machines.place": {
+      "what": {"en": "Which lesson had a graphics card for the live face, and how long", "he": "לאיזה שיעור היה כרטיס גרפי לפנים החיות, ולכמה זמן", "ar": "أي درس كانت له بطاقة رسوميات للوجه الحي، وكم دامت"},
+      "self": {"en": "Deleted after 400 days. No personal data.", "he": "נמחק אחרי 400 ימים. ללא מידע אישי.", "ar": "تُحذف بعد 400 يوم. بلا بيانات شخصية."},
+      "group": "technical", "where": "this_pc", "keep": "technical",
+      "columns": {"id": "key", "school_id": "key", "session_id": "key", "state": "setting", "why": "setting", "practice": "setting", "provider": "setting", "address": "setting", "hour_price": "money", "asked_at": "time", "wanted_at": "time", "started_at": "time", "ready_at": "time", "ends_by": "time", "ending_at": "time", "ended_at": "time"}
     }
   }
 }

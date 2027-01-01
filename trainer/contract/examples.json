@@ -14,6 +14,9 @@
   "created": "2026-12-25T09:00:00Z",
   "version": 0,
   "voice_words": "calm, about 35",
+  "clothes": "",
+  "short": false,
+  "without": [],
   "voice": "calm",
   "consent": null,
   "yes": {
@@ -735,7 +738,8 @@
     "inr": 2518.0,
     "reserve_inr": 504.0
    }
-  ]
+  ],
+  "training_short": null
  },
  "Stopped": {
   "place": "runpod",
@@ -775,6 +779,32 @@
   },
   "item": "movements/write2_1"
  },
+ "Leads": {
+  "leads": [
+   {
+    "movement": "to_board",
+    "name": "Turning to the board",
+    "clips": 3,
+    "there": true,
+    "on": false,
+    "at": "2026-12-25T09:00:00Z",
+    "seconds": 3.1
+   }
+  ],
+  "missing": "The video model that follows a film is not at the rented place yet."
+ },
+ "Lead": {
+  "movement": "to_board",
+  "name": "Turning to the board",
+  "clips": 3,
+  "there": true,
+  "on": false,
+  "at": "2026-12-25T09:00:00Z",
+  "seconds": 3.1
+ },
+ "UseLead": {
+  "on": true
+ },
  "MovePhoto": {
   "place": "head_45_left"
  },
@@ -797,7 +827,8 @@
  "GoOnWith": {
   "place": null,
   "gpus": null,
-  "limit_inr": 2000.0
+  "limit_inr": 2000.0,
+  "leave_out": false
  },
  "Verdict": {
   "part": "writing",

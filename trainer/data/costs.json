@@ -1,14 +1,21 @@
 {
- "about": "Prices of 25 December 2026. All results are estimates until prompt 14 has measured the first real clip. Read the prices again before every run.",
+ "about": "Prices of 25 December 2026, for Modal the price that the runs of December 2026 were counted with. Measured is only what stands in measured; everything else is an estimate. Read the prices again before every run.",
  "rupees_per_dollar": 92.9061,
  "rule": "The first place that can do a job gets it: practice, desktop, then the rented place that I chose. Nothing is rented without my yes to this one run, with a limit in rupees.",
  "places": [
   {"id": "practice", "name": "Practice mode", "usd_per_hour": 0, "note": "Sample files on this device."},
   {"id": "desktop", "name": "My desktop: RTX 3050 8 GB, 16 cores, 32 GB", "usd_per_hour": 0, "note": "Only electricity. 6.7 of the 8 GB were free without Unreal Editor, 3.8 with it."},
   {"id": "amd", "name": "AMD Developer Cloud, MI300X 192 GB", "usd_per_hour": 2.0, "note": "100 dollars of credit for members of the AMD AI Developer Program, about 50 hours, valid for 30 days: ask for it only when the work is ready. I make the machine by hand. ROCm: pictures, clips and voice, no live face. A machine that is only switched off still uses credit: delete it. Not for a service to others."},
-  {"id": "modal", "name": "Modal, RTX PRO 6000", "usd_per_hour": 3.87, "note": "With 2 cores and 48 GB. 30 dollars of credit each month, unused credit is lost at the end of the month. Needs a payment card. Set the workspace budget to 30 dollars: it counts before the credit, so nothing is charged. Ten GPUs at once.", "small": {"name": "L4 24 GB", "usd_per_second": 0.000206}},
+  {"id": "modal", "name": "Modal, RTX PRO 6000", "usd_per_hour": 3.963, "note": "With 4 cores and 48 GB. Until 31 December 2026 3.87 stood here, with 2 cores. 30 dollars of credit each month, unused credit is lost at the end of the month. Needs a payment card. Set the workspace budget to 30 dollars: it counts before the credit, so nothing is charged. Ten GPUs at once.", "small": {"name": "L4 24 GB", "usd_per_second": 0.000206}},
   {"id": "runpod", "name": "RunPod, RTX 5090", "usd_per_hour": 1.39, "note": "Paid in advance. The stock of RTX 5090 is often low.", "small": {"name": "RTX 3090 24 GB", "usd_per_hour": 0.5}}
  ],
+ "measured": {"place": "modal", "what": "one try of a clip at 960 with everything: making, masks, finishing, checks", "seconds": 377, "usd": 0.415, "from": "nine clips in 56.5 minutes, December 2026"},
+ "calculated_from_measured": [
+  {"case": "the 16 clips of the one fixed camera, one try each", "gpu_hours": 1.7, "modal_usd_before_credit": 6.6},
+  {"case": "the 16 clips of the one fixed camera, one in four is good", "gpu_hours": 6.7, "modal_usd_before_credit": 26.6},
+  {"case": "all 96 clips, one in four is good", "gpu_hours": 40.2, "modal_usd_before_credit": 159.3}
+ ],
+ "training_on_six_gpus_note": "The four cases below are the guesses of 25 December 2026, with 90 or 27 seconds for one try. Measured are 377 at Modal, so they are too low for Modal.",
  "training_on_six_gpus": [
   {"case": "careful: 90 s a try, one in four is good", "gpu_hours": 15.6, "runpod_usd": 27.1, "runpod_inr": 2518, "modal_usd_before_credit": 75.4},
   {"case": "fast: 27 s a try, one in four is good", "gpu_hours": 8.7, "runpod_usd": 15.1, "runpod_inr": 1404, "modal_usd_before_credit": 42.1},

@@ -1,6 +1,15 @@
 {
  "about": "The 27 pictures of one avatar and the text for each. The picture model gets one to three pictures of the person that exist, then: start + text + end. {person} is 'man' or 'woman'. 'left' and 'right' are the sides of the picture.",
  "start": "A photo of exactly the same {person} as in the pictures: same face, same hair, same clothes.",
+ "about_clothes": "When other clothes are chosen for the avatar, the picture from the front is made first with start_other, and every other picture follows it with start_dressed. Long sleeves only, because the steps for the arms look for the cuff; no green, because of the green wall, and no white, because of the white stylus. Written on 1 January 2027, never tried with the real picture model yet.",
+ "start_other": "A photo of exactly the same {person} as in the pictures: same face, same hair. Only the clothes are others: the {person} wears {clothes}.",
+ "start_dressed": "A photo of exactly the same {person} as in the pictures: same face, same hair, same clothes: {clothes}.",
+ "clothes": {
+  "shirt": "a plain long-sleeved {colour} shirt with a collar and without a breast pocket, plain dark trousers and dark shoes",
+  "jacket": "a plain {colour} jacket over a light grey shirt, plain dark trousers and dark shoes",
+  "sweater": "a plain {colour} sweater with long sleeves, plain dark trousers and dark shoes"
+ },
+ "colours": {"blue": "light blue", "navy": "dark blue", "grey": "grey", "red": "dark red"},
  "end": "Plain light grey wall, soft even light, sharp, natural skin, photo of a real camera. Nobody else in the picture.",
  "end_for_board_pictures": "Bright classroom, soft even light, sharp, natural skin, photo of a real camera. Nobody else in the picture, nothing written on the board.",
  "pictures": [

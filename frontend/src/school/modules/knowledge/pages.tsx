@@ -3,6 +3,7 @@ import { call, Refused, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { go, useAddress } from "../../kit/router";
 import { subjectName, useTexts } from "../../kit/texts";
+import { LANGUAGES } from "../../kit/texts-core";
 import { Busy, Button, Card, Check, Dialog, Empty, Icon, Notice, PageHead, Pill, Select, Table, TextInput, Wrong } from "../../kit/ui";
 import "./knowledge.css";
 import { send } from "./upload";
@@ -96,7 +97,7 @@ interface Overview {
 
 const TABS = ["avatars", "books", "sets", "try", "proposals", "history"] as const;
 type Tab = (typeof TABS)[number];
-const LANGS = ["en", "he", "ar"];
+const LANGS = LANGUAGES.map((l) => l.code);
 /** "0.4 MB" says nothing about a page of text: below one MB the page counts in KB. */
 const size = (bytes: number, t: (key: string, values?: Record<string, string | number>) => string) =>
   bytes < 1048576 ? t("knowledge.upload.size_kb", { kb: Math.max(1, Math.round(bytes / 1024)) }) : t("knowledge.upload.size", { mb: (bytes / 1048576).toFixed(1) });
@@ -257,7 +258,7 @@ function Upload({ replaces, done }: { replaces?: Book; done: (book: Book) => voi
         <Icon name="upload" size={28} />
         <b>{file ? file.name : t("knowledge.upload.drop")}</b>
         <span className="kn-muted">{file ? size(file.size, t) : t("knowledge.upload.kinds")}</span>
-        <input ref={input} type="file" className="ks-hidden" accept=".pdf,.docx,.pptx,.txt,.png,.jpg,.jpeg,.webp,.gif" onChange={(e) => choose(e.target.files?.[0])} aria-label={t("knowledge.upload.choose")} />
+        <input ref={input} type="file" className="ks-hidden" accept=".pdf,.docx,.pptx,.epub,.imscc,.zip,.txt,.png,.jpg,.jpeg,.webp,.gif" onChange={(e) => choose(e.target.files?.[0])} aria-label={t("knowledge.upload.choose")} />
         <Button small onClick={() => input.current?.click()}>{file ? t("knowledge.upload.another") : t("knowledge.upload.choose")}</Button>
       </div>
       {file && (
@@ -755,7 +756,7 @@ function Material({ me }: { me: Me }) {
               <b>{file ? file.name : t("knowledge.upload.drop")}</b>
               <span className="kn-muted">{t("knowledge.upload.kinds")}</span>
               <span className="kn-choose">{t("knowledge.upload.choose")}</span>
-              <input type="file" className="ks-hidden" accept=".pdf,.docx,.pptx,.txt,.png,.jpg,.jpeg,.webp,.gif" onChange={(e) => (setFile(e.target.files?.[0]), setSent(false))} />
+              <input type="file" className="ks-hidden" accept=".pdf,.docx,.pptx,.epub,.imscc,.zip,.txt,.png,.jpg,.jpeg,.webp,.gif" onChange={(e) => (setFile(e.target.files?.[0]), setSent(false))} />
             </label>
             <TextInput label={t("knowledge.book.title")} name="title" maxLength={200} />
             <div className="kn-three">

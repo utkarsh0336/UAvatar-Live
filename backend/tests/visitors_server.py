@@ -3,6 +3,7 @@
     python -m tests.visitors_server <port> <dist> <seconds of a call> <voice|video> <folder of pictures or ->
 
 The company is the made-up one of fixtures/brain_cards.json. The ear hears what is written to the standard input, one line for each turn.
+SEES=1 in the environment: the page may ask whether it may notice reactions (seeing.py), for frontend/scripts/verify-seeing.mjs.
 The face is a plain test picture (local_video_fixture.py), no avatar. Port+1 to port+5 are five visitors with addresses of their own.
 """
 from __future__ import annotations
@@ -145,7 +146,7 @@ def main() -> None:
         (Path(d) / "spm").mkdir()
         (Path(d) / "spm" / "cards.json").write_text((Path(__file__).parent / "fixtures" / "brain_cards.json").read_text("utf-8"), "utf-8")
         app = App(Settings(port=port, knowledge="spm", knowledge_dir=d, static_dir=dist, media_dir="" if media == "-" else media, trust_proxy=True,
-                           public_calls=True, public_call_s=seconds, visitors_file=str(Path(d) / "visitors.json")), Ear(), Voice(), FixtureLLM(0, 0, "It is a nice day."))
+                           public_calls=True, public_call_s=seconds, sees=os.environ.get("SEES") == "1", visitors_file=str(Path(d) / "visitors.json")), Ear(), Voice(), FixtureLLM(0, 0, "It is a nice day."))
         app.visitors.gap_s = int(os.environ.get("TEST_GAP_S", "60"))
         if kind == "video":
             pictures(Path(d))

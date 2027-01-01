@@ -14,10 +14,10 @@ from school import db
 from school.modules.safety import datamap, logbook, words
 from school.settings import REPO
 
-EVENT = re.compile(r"[a-z]+\.[a-z_]+")
+EVENT = re.compile(r"[a-z]+\.[a-z_]*[a-z]")
 WRITERS = {"audit", "_audit", "logged", "note", "_platform_note", "_state"}  # the functions with which modules write a line; the word stands in one of their arguments, or in a constant of the file
 OTHER_CALLS = {"ask", "there", "record", "getLogger", "execute"}  # what stands in their arguments looks like an event and is none
-NO_EVENT = re.compile(r"(core\..*|.*\.(json|csv|xlsx|zip|jpg|png|read)|ask\.class|.*_id)")  # tables of the core, names of files, the rights of a key, a text of module 21, columns in SQL
+NO_EVENT = re.compile(r"(core\..*|.*\.(json|csv|xlsx|zip|html|jpg|png|read)|ask\.class|.*_id)")  # tables of the core, names of files, the rights of a key, a text of module 21, columns in SQL
 NEVER_SHOWN = {"text", "licence", "allowed_by", "say", "tenant", "call", "answer", "lesson", "fields", "scopes", "alarms", "source", "remark"}  # logbook.SHOWN does not let them out
 VALUES = {"uavatar", "office", "in_address", "key", "excel", "oneroster", "student", "class", "subject", "school", "day", "trustee", "teacher", "guardian", "school_admin", "principal", "class_in_charge",
           "password", "factor", "start", "down", "memory", "disk", "gpu_long", "may_run", "ledger", "money", "modal", "lesson_over", "other_place", "gone", "alone", "no_yes"}
@@ -50,7 +50,8 @@ def written() -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
             for c in calls:
                 if name(c) == "_saved" and len(c.args) > 2 and isinstance(c.args[2], ast.Constant):
                     events |= {f"masters.{c.args[2].value}_{e}": where for e in ("added", "changed")}
-    return events, details, values
+    recorded = {k for file in (REPO / "school").rglob("events.json") for k in json.loads(file.read_text("utf-8"))}  # what happens in a lesson stands in core.event, not in the log
+    return {k: v for k, v in events.items() if k not in recorded}, details, values
 
 
 def _missing(language: str, front: str, wanted) -> list[str]:

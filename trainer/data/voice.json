@@ -162,6 +162,11 @@
   {"tone": "lead", "say": "Take a deep breath, and then try once more."},
   {"tone": "lead", "say": "Let us repeat the three rules aloud."}
  ],
+ "lips_text": [
+  "Hello, class. My name is {name}.",
+  "Please bring the blue map to my board, and put both pens beside it.",
+  "Is it clear now? Then we begin."
+ ],
  "test_text": [
   "A shadow is longest in the early morning and in the late evening.",
   "Nine plus sixteen equals twenty-five.",

@@ -9,6 +9,15 @@ import re
 import psycopg
 
 
+def shown_words(target: str, language: str) -> str:
+    """What a picture or a drawing on the board shows (`target` of a step "board.show"), in words, for who does not see it. "" when it cannot be read."""
+    from . import shown  # noqa: PLC0415
+    try:
+        return shown.words(shown.read(target), language)
+    except ValueError:
+        return ""
+
+
 def for_door(c: psycopg.Connection, topic: str, level: str, language: str, set_ids: list[str]) -> dict | None:
     """An approved lesson in the form `Lesson` of trainer/contract/openapi.json, made from one of these sets, or None. Never a draft: without
     approval nobody can start a lesson. Its book must be in that set of its avatar now, as UAvatar's knowledge admin decides it today: a lesson

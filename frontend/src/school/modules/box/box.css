@@ -74,3 +74,21 @@ a.box-sign:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
   .box-sign__more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* on a phone only the mode is seen; a screen reader still says what waits */
   .box-now { padding: var(--uav-s-4); }
 }
+
+/* On a page without the header, over the picture of the class: one line, only while there is something to say. */
+.box-class { position: fixed; inset-block-start: 8px; /* above the board: never on what he writes */ inset-inline: 0; z-index: 30; inline-size: fit-content; max-inline-size: min(92vw, 640px); margin: 0 auto; pointer-events: none; }
+.box-class:empty { display: none; }
+.box-class[data-mode] { display: flex; align-items: center; gap: 10px; padding: 7px 18px; border-radius: 999px; background: rgb(23 18 38 / 0.92); color: #fff; font-size: 1rem; font-weight: 600; box-shadow: 0 6px 22px rgb(0 0 0 / 0.28); }
+.box-class[data-mode="offline"] svg, .box-class[data-mode="weak"] svg { color: #ffd479; }
+.box-class[data-mode="back"] svg { color: #8ee6b4; }
+.box-class svg { flex: none; }
+:root:has(.box-class[data-mode="offline"]) .cl-banner--line { display: none; } /* one sign says it, not two */
+@media (max-width: 620px) { .box-class { inset-block-start: 58px; } .box-class[data-mode] { padding: 6px 14px; border-radius: 16px; font-size: 0.8125rem; } } /* above his face */
+
+/* The boxes of the school (State.tsx) */
+.box-code { margin: 0; padding: 20px; border-radius: var(--sf-r); background: var(--sf-wash); color: var(--sf-deep); font-size: 2.25rem; font-weight: 700; letter-spacing: 0.06em; text-align: center; user-select: all; }
+.box-log { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.box-log li { display: flex; gap: 12px; }
+.box-log time { min-inline-size: 4.5em; font-variant-numeric: tabular-nums; opacity: 0.75; }
+.box-ahead { display: flex; align-items: center; gap: .45rem; margin: 0; }
+.box-ahead svg { flex: none; }

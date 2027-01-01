@@ -154,13 +154,13 @@ function Change({ before, after }: { before: string; after: string }) {
   );
 }
 
-function Faults({ preview }: { preview: Preview }) {
+export function Faults({ preview, comes }: { preview: Preview; comes?: boolean }) {
   const { t } = useTexts();
   const [page, setPage] = useState(1);
   return (
     <>
       <Notice kind="bad" title={t("links.lists.faults", { n: preview.faults.length + preview.more_faults })}>
-        <p>{t("links.lists.faults_about")}</p>
+        <p>{t(comes ? "links.source.faults" : "links.lists.faults_about")}</p>
       </Notice>
       <Table
         title={t("links.lists.faults_title")}
@@ -185,7 +185,7 @@ function FaultText({ fault }: { fault: Fault }) {
 }
 
 /** Who is who, where the list does not say it for certain. Nothing is decided here without the office, and nothing is saved while a question is open. */
-function Questions({ questions, said, busy, send }: { questions: Question[]; said: Answers; busy: boolean; send: (answers: Answers) => void }) {
+export function Questions({ questions, said, busy, send }: { questions: Question[]; said: Answers; busy: boolean; send: (answers: Answers) => void }) {
   const { t, language } = useTexts();
   const [page, setPage] = useState(1);
   const [now, setNow] = useState<Answers>(() => Object.fromEntries(questions.filter((q) => q.answer).map((q) => [q.key, q.answer])));
@@ -255,7 +255,25 @@ function About({ x, named }: { x: Partial<Choice>; named?: boolean }) {
   );
 }
 
-function Plan({ preview }: { preview: Preview }) {
+/** Teachers, parents and who would go: only in the lists that come by themselves (crew.py). */
+export function People({ preview: p }: { preview: Preview }) {
+  const { t, language } = useTexts();
+  const n = (rows?: unknown[]) => ({ n: new Intl.NumberFormat(language).format(rows?.length ?? 0) });
+  const name = { title: t("links.lists.name"), cell: ({ row }: { row: Partial<Named> }) => <Name p={row} /> }, kind = { title: t("links.people.kind"), cell: ({ row }: { row: { kind: string } }) => t(`links.people.${row.kind}`) };
+  const on = (yes: boolean) => <Pill kind={yes ? "good" : "warning"}>{t(yes ? "links.people.comes" : "links.people.goes")}</Pill>;
+  return (
+    <>
+      {!!p.unclear?.length && <Notice kind="warning" title={t("links.people.unclear", n(p.unclear))}><ul className="lk-names">{p.unclear.slice(0, 50).map((u, i) => <li key={i}><bdi>{u.name}</bdi> ({t(`links.people.${u.kind}`)}): {t(`links.people.why.${u.why}`)}</li>)}</ul></Notice>}
+      <Section title={t("links.people.gone", n(p.gone))} rows={p.gone ?? []} columns={[name, kind]} />
+      <Section title={t("links.people.new", n(p.adults))} rows={p.adults ?? []} columns={[name, kind, { title: t("links.lists.email"), cell: ({ row }) => <Auto>{row.email}</Auto> }]} />
+      <Section title={t("links.people.changed", n(p.adults_changed))} rows={p.adults_changed ?? []} columns={[name, kind, { title: t("links.lists.change"), cell: ({ row }) => <span className="lk-fields">{row.fields.map((f) => <span key={f.field}><span className="uav-muted uav-small">{t(`links.lists.field_${f.field}`)}</span> <Change before={f.before} after={f.after} /></span>)}</span> }]} />
+      <Section title={t("links.people.children", n(p.children))} rows={p.children ?? []} columns={[{ title: t("links.people.guardian"), cell: ({ row }) => <Auto>{row.parent}</Auto> }, { title: t("links.people.student"), cell: ({ row }) => <Auto>{row.child}</Auto> }, { title: t("links.lists.change"), cell: ({ row }) => on(row.on) }]} />
+      <Section title={t("links.people.teaching", n(p.teaching))} rows={p.teaching ?? []} columns={[{ title: t("links.people.staff"), cell: ({ row }) => <Auto>{row.teacher}</Auto> }, { title: t("links.lists.class"), cell: ({ row }) => <Auto>{row.class_name}</Auto> }, { title: t("links.people.subject"), cell: ({ row }) => <Auto>{row.subject_name}</Auto> }, { title: t("links.lists.change"), cell: ({ row }) => on(row.on) }]} />
+    </>
+  );
+}
+
+export function Plan({ preview }: { preview: Preview }) {
   const { t, date, language } = useTexts();
   const c = preview.counts;
   const n = (value: number) => ({ n: new Intl.NumberFormat(language).format(value) });

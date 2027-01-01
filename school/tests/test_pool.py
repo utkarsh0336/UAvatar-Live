@@ -30,7 +30,7 @@ def test_a_connection_back_in_the_pool_is_nobody(haifa):
     with db.school(haifa) as c:
         c.commit()
     for _ in range(3):  # the pool has more than one connection
-        with db.pool().connection() as c:
+        with db.front().connection() as c:
             row = c.execute("select current_user = session_user as own, current_setting('app.school', true) as school, current_setting('app.person', true) as person").fetchone()
             assert row == {"own": True, "school": "", "person": ""}
     with db._as("school_app") as c:

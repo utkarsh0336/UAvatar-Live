@@ -25,8 +25,8 @@ from school.settings import practice
 from . import rules
 
 router = APIRouter()
-Key = Literal["quizzes", "reports", "offline", "assistant", "camera", "api", "knowledge_office"]
-PlanFunction = Literal["quizzes", "reports", "offline", "assistant", "camera", "api"]
+Key = Literal["quizzes", "reports", "offline", "assistant", "camera", "api", "avatars", "knowledge_office"]
+PlanFunction = Literal["quizzes", "reports", "offline", "assistant", "camera", "api", "avatars"]
 Money = Decimal
 LOGGED = ("licence.%", "plan.%", "switch.%", "invoice.%")
 TOP = Decimal("999999999999.99")  # the largest total of one invoice that the table keeps
@@ -251,7 +251,7 @@ def _overview(c: psycopg.Connection, only: object = None) -> list[School]:
     use = {str(r["school_id"]): r for r in c.execute("select * from licences.usage()").fetchall()}  # this month of each school, in its own time zone
     on = {str(r["school_id"]): r["n"] for r in c.execute("select school_id, count(*) as n from licences.switch where is_on group by school_id").fetchall()}
     unpaid = {str(r["school_id"]): r["n"] for r in c.execute("select school_id, count(*) as n from licences.invoice where paid_on is null group by school_id").fetchall()}
-    rows = c.execute("select id, uid, name, country, state from core.school where %s::uuid is null or id = %s order by name", (only, only)).fetchall()
+    rows = c.execute("select id, uid, name, country, state from core.school where (%s::uuid is null and state <> 'closed') or id = %s order by name", (only, only)).fetchall()
     found = []
     for s in rows:
         id = str(s["id"])
@@ -284,7 +284,7 @@ def one_school(id: UUID, me: Person = Depends(admin)) -> OneSchool:
 # ---- plans
 
 PLANS = """select p.id, p.code, p.name, p.price, p.currency, p.functions, p.hours_month, p.active,
-                  (select count(distinct l.school_id) from licences.licence l join core.school s on s.id = l.school_id
+                  (select count(distinct l.school_id) from licences.licence l join core.school s on s.id = l.school_id and s.state <> 'closed'
                    where l.plan_id = p.id and (now() at time zone s.time_zone)::date <= coalesce(l.ended_on, l.ends_on))::int as schools
            from licences.plan p"""
 

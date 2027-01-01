@@ -247,6 +247,8 @@ class Place(Model):
     """For the avatar that was asked for. null: nothing is open."""
     training: list[Estimate] = []
     """For 1, 2, 3 ... GPUs."""
+    training_short: Estimate | None = None
+    """The same for one GPU, with `short`. null: nothing of it is open."""
 
 
 class Stopped(Model):
@@ -302,6 +304,12 @@ class Avatar(Short):
     """Counts up each time that I publish it."""
     voice_words: str = ""
     """My own words about the voice."""
+    clothes: str = ""
+    """What he wears: a piece and a colour of trainer/data/picture_texts.json, for example "shirt navy". Empty: what he wears on my photos."""
+    short: bool = False
+    """Only what a class with the one fixed camera cannot do without (18 of the 80 movements, and the calm face). He is ready with these; the others can follow with a later run."""
+    without: list[str] = []
+    """Movements and faces that did not succeed, and that I left out: he is ready without them, and the lesson does something else there."""
     voice: str = ""
     """The voice that I chose."""
     consent: Consent | None = None
@@ -346,6 +354,31 @@ class MovePhoto(Model):
     place: str
 
 
+class Lead(Model):
+    """One large movement, and the film of a real adult that leads it. The film is not kept: only the points of the joints, and the signed form."""
+
+    movement: str
+    """As in trainer/service/leads.py, for example "to_board"."""
+    name: str
+    clips: int
+    """So many of his movements follow it."""
+    there: bool
+    on: bool
+    """It leads at a real place. Never tried with the real model yet, so nothing switches it on by itself."""
+    at: Time | None = None
+    seconds: float = 0.0
+
+
+class Leads(Model):
+    leads: list[Lead]
+    missing: str = ""
+    """Why no film can lead yet: the video model for it is not at the rented place. "": nothing is missing."""
+
+
+class UseLead(Model):
+    on: bool
+
+
 class Delete(Model):
     """Everything of the avatar goes. It needs the name, typed by me."""
 
@@ -380,6 +413,8 @@ class GoOnWith(Model):
     place: PlaceId | None = None
     gpus: Annotated[int, Field(ge=1, le=8)] | None = None
     limit_inr: Rupees | None = None
+    leave_out: bool = False
+    """After a training that broke off because some movements or faces did not succeed: without them."""
 
 
 class Verdict(Model):

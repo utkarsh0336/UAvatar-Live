@@ -20,7 +20,7 @@ class Used(NamedTuple):
 ENGINES: dict[str, tuple[list[Used], list[tuple[str, str]]]] = {
     "mind": ([Used("", "", "service", "school/modules/knowledge/find.py", "SPEAKER: Speaker = Extract()"),
               Used("Qwen3.5-4B", "Apache 2.0", "pc", "trainer/live/knowledge.py", "qwen3.5:4b")], []),
-    "ears": ([Used("Whisper base.en, small.en", "MIT", "pc", "trainer/live/ear.py", '"whisper-base.en", "whisper-small.en"')],
+    "ears": ([Used("Whisper base.en, small.en", "MIT", "pc", "trainer/voice_models.py", '"whisper-small.en/model.bin"')],
              [("Whisper large-v3-turbo", "MIT"), ("ivrit-ai whisper-large-v3-turbo", "Apache 2.0")]),
     "voice": ([Used("VoxCPM2", "Apache 2.0", "pc", "trainer/live/speech.py", "VoxCPM2"), Used("Kokoro", "Apache 2.0", "pc", "trainer/voice_models.py", "kokoro-v1.0.onnx")],
               [("Chatterbox Multilingual", "MIT")]),

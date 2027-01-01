@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BATCH, isDue, Memory, rests, Safe, sendAll, uuid7, type Kept, type Outcome, type Round, type Store, type Taken } from "./outbox.ts";
 import { asksFor, nextShown, stateOf, type Arrived, type Questions, type Shown } from "./view.ts";
+import { quizzesAhead } from "./ahead.ts";
+import { filesOf, keyOf } from "./lesson.ts";
 import { add, Hold, judge, LIMITS, measure, Pause, practised, PRACTISED, type Probe } from "./watch.ts";
 import { clean, Leaving, MINE, nextAsk, OUT, WISH, type Drawer } from "../../kit/leave.ts";
 
@@ -355,4 +357,26 @@ test("an answer is never blank again: kept on the device, on its way, saved, or 
   assert.deepEqual(stateOf("box-1", null, old, [], way, NOW), { is: "open" }, "without a lesson the questions can be tried again");
   const no = kept(1, 2, "L1", { refused: "not_your_lesson" });
   assert.deepEqual(stateOf("box-1", lesson, [], [no], []), { is: "refused", choice: 2, piece: no }, "also after a reload");
+});
+
+test("the files of a lesson: his voice first, then pictures, clips, where his pen is, and the films; each once and no empty name", () => {
+  const script = {
+    steps: [{ audio: "lesson/a.wav" }, { audio: "" }, { audio: "lesson/b.wav" }, { audio: "lesson/a.wav" }],
+    not_sure: { audio: "lesson/no.wav" },
+    films: [{ file: "lesson/speaking/1/clip.mp4" }],
+    still: {},
+    teacher: { clips: { talk_open: "clips/talk_open/try-01/clip.mp4", write2_1: "clips/write2_1/try-02/clip.mp4" }, poses: { ready: "poses/ready/try-01/pose.webp" } },
+  } as unknown as Parameters<typeof filesOf>[0];
+  assert.deepEqual(filesOf(script), ["lesson/a.wav", "lesson/b.wav", "lesson/no.wav", "poses/ready/try-01/pose.webp", "clips/talk_open/try-01/clip.mp4", "clips/write2_1/try-02/clip.mp4", "clips/write2_1/try-02/clip.json", "lesson/speaking/1/clip.mp4"]);
+  assert.deepEqual(filesOf({ ...script, films: undefined } as unknown as typeof script).filter((f) => f.includes("speaking")), []);
+});
+
+test("two practice people in one browser do not share a lesson", () => {
+  assert.notEqual(keyOf("/x", "student1@haifa"), keyOf("/x", "student2@haifa"));
+  assert.equal(keyOf("/x", ""), "/x");
+});
+
+test("loaded before: open quizzes for at home without a time limit, and nothing that is handed in, closed or done in class", () => {
+  const q = (id: string, more = {}) => ({ id, state: "open", place: "home", minutes: null, sent: false, ...more });
+  assert.deepEqual(quizzesAhead([q("a"), q("b", { sent: true }), q("c", { state: "closed" }), q("d", { place: "class" }), q("e", { minutes: 20 })]), ["/learning/quizzes/a/play"]);
 });

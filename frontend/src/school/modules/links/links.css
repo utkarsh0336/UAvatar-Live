@@ -90,3 +90,18 @@
   .lk-sides { grid-template-columns: minmax(0, 1fr); }
   .lk-tile { padding: var(--uav-s-5); }
 }
+
+/* the other programs of a school (programs.tsx, rooms.tsx, arrive.tsx) */
+.lk-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lk-address { overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; }
+.lk-more > summary { gap: 8px; }
+.lk-more[open] > summary .sf-turn { transform: rotate(180deg); }
+.lk-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
+.lk-side { display: flex; flex-direction: column; gap: 14px; }
+.lk-with { display: flex; flex-direction: column; gap: 10px; margin-block-start: 14px; }
+/* on a phone the buttons of a line stand under its words */
+@media (max-width: 560px) {
+  .sf-line:has(> .lk-acts) { flex-wrap: wrap; }
+  .sf-line:has(> .lk-acts) > .sf-line__t { flex-basis: calc(100% - 40px); }
+  .lk-acts { flex-wrap: wrap; padding-inline-start: 36px; }
+}

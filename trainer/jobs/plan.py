@@ -4,6 +4,7 @@ Nothing here reads a file of the avatar or knows what runs: the same avatar alwa
 """
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from functools import cache
 
@@ -11,7 +12,7 @@ from ..contract import Avatar, Job, Lesson, Phase, PlaceId, Result
 from ..lists import load
 from ..live import rules, timeline
 from ..live.chooser import AtRandom
-from ..names import OTHERS, PICTURES
+from ..names import OPTIONAL, OTHERS, PICTURES
 
 # Seconds of one try on an RTX 5090, with loading, checking and saving, and gigabytes on the card. From the time table of the plan: prompts 9 to 14 measure them.
 SECONDS = {"picture.make": 40, "voice.make": 60, "look.train": 3600, "pose.make": 60, "voice.read": 600, "clip.make": 115, "voice.train": 1500, "voice.prove": 300,
@@ -21,9 +22,9 @@ MEMORY_GB = {"look.train": 12, "voice.train": 16, "face.film": 24}  # all others
 # 310 seconds for 17 pictures and 740 for 81, about the average over all 96. The voice: prompt 11 (1.7 s for one sentence and about 1 s to hear it; the training
 # calculated from four steps). What is not in here it cannot do yet.
 ON_DESKTOP = {"picture.make": 130, "pose.make": 130, "clip.make": 620, "voice.make": 45, "voice.read": 400, "voice.train": 500, "voice.prove": 90, "lesson.make": 180}
-# On Modal (RTX PRO 6000, the whole Wan2.2 with 20 steps and guidance, made at 960 and made small again): b took 50 to 300 s for each clip at 640 with everything, about 160 on
-# average; the model is about two thirds of it, and at 960 it takes 3 to 3.5 times as long
-ON_MODAL = {"clip.make": 420}
+# On Modal (RTX PRO 6000, the whole Wan2.2 with 20 steps and guidance, made at 960 and made small again). Measured in December 2026: nine clips in 56.5 minutes with
+# everything. Before that run 420 was calculated from the clips at 640. What is not in here was never measured at Modal
+ON_MODAL = {"clip.make": 377}
 GUESS = {"clip.make": 4}  # so many tries until one is good; all others one
 MOST_TRIES = {"clip.make": load("checks")["tries"]["clip"]}  # then it is given up; all others 4
 # Where a pose begins at a real place (steps/poses.py): the photos that show nearly this pose, with a straight head. The other poses begin with "write2".
@@ -46,8 +47,8 @@ def plan(a: Avatar, phase: Phase, place: PlaceId, failed: bool = False) -> list[
 
 
 def is_there(r: Result, place: PlaceId) -> bool:
-    """A stand-in from practice mode counts only in practice mode."""
-    return r.state == "done" and (place == "practice" or not r.practice)
+    """A stand-in from practice mode counts only in practice mode, and where a real place is tried with stand-ins (steps.stands_in)."""
+    return r.state == "done" and (place == "practice" or not r.practice or os.environ.get("TRAINER_STAND_IN") == "1")
 
 
 def there(a: Avatar, place: PlaceId) -> set[str]:
@@ -78,6 +79,19 @@ def home(job: Job) -> tuple[str, str]:
 
 
 @cache
+def short() -> frozenset[str]:
+    """What is made for an avatar with `short`: these movements, and the calm face."""
+    return frozenset((*load("movements")["short"], load("expressions")["expressions"][0]["id"]))
+
+
+def wanted(a: Avatar, r: Result, place: PlaceId = "practice") -> bool:
+    """Whether he needs this movement or expression: all of them, or with `short` only those, and what is there besides. A stand-in from practice mode is not there for a real place."""
+    if r.id in a.without and not r.file:
+        return False
+    return not a.short or r.id in short() or r.state == "running" or bool(r.file) and (not r.practice or is_there(r.model_copy(update={"state": "done"}), place))
+
+
+@cache
 def movements_in_order() -> list[dict]:
     """First the twelve that carry a short lesson, then what the sample lesson cannot do without, then what may fill it, then all others."""
     moves, lesson = load("movements"), Lesson(**load("sample_lesson"))
@@ -89,10 +103,28 @@ def movements_in_order() -> list[dict]:
 type Row = tuple[str, str, Result, list[str], dict[str, str], dict]  # step, kind, what it makes, needs, inputs (files of the avatar), settings
 
 
+def dressed(clothes: str) -> str:
+    """"shirt navy" in the words for the picture model; "": he wears what my photos show, or nobody knows this word."""
+    texts, (piece, _, colour) = load("picture_texts"), clothes.partition(" ")
+    return texts["clothes"][piece].format(colour=texts["colours"][colour]) if piece in texts["clothes"] and colour in texts["colours"] else ""
+
+
 def _checking(a: Avatar, place: PlaceId) -> Iterator[Row]:
     """Step 2: the pictures that I did not upload, and four voices to choose from."""
     texts, own, made = load("picture_texts"), {p.id: p.file for p in a.pictures if p.by_me}, {p.id: p for p in a.pictures}
-    for p in texts["pictures"]:
+    from ..service.overview import best_photo
+
+    wears, photo_of = dressed(a.clothes), {name: photo.file for name in PICTURES if (photo := best_photo(a, name))}
+    for p in texts["pictures"] if wears else []:
+        end = texts["end_for_board_pictures" if p["id"].startswith("board") else "end"]
+        mine = {name: photo_of[name] for name in dict.fromkeys((*[n for n in (p["id"], *p["use_first"]) if n in photo_of][:2], "head_front")) if name in photo_of}
+        if p["id"] == "head_front" or place == "practice":  # from my photos, in the other clothes. A stand-in shows the old ones
+            files, needs, start = mine, [], texts["start_other"]
+        else:  # everything else follows what was made first, or each picture would invent clothes of its own
+            first = ["head_front", *[WHOLE] * (WHOLE in p["use_first"])]
+            files, needs, start = {n: made[n].file for n in reversed(first)}, [f"pictures/{n}" for n in first], texts["start_dressed"]
+        yield "check", "picture.make", made[p["id"]], needs, files, {"text": f"{start} {p['text']} {end}".format(person=a.look, clothes=wears)}
+    for p in [] if wears else texts["pictures"]:
         near = [*[name for name in p["use_first"] if name in own][:2], "head_front"]  # the picture model gets one to three pictures of the person
         files, needs = {name: own.get(name, "") for name in near}, []
         if place != "practice" and WHOLE in p["use_first"]:  # only this one shows the trousers and the shoes: without it they are others in every picture
@@ -117,7 +149,8 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
         return step, "clip.make", r, [f"poses/{p}" for p in dict.fromkeys((start, end))], files, {
             "text": text, "frames": frames, "frames_per_second": moves["frames_per_second"], "size": 640, "seed": r.tries + 1}
 
-    yield "look", "look.train", other["look"], [], {id: pictures[id].file for id in PICTURES}, {}
+    if place == "practice":  # names.OPTIONAL: no tool makes it at a real place yet, and nothing there waits for it
+        yield "look", "look.train", other["look"], [], {id: pictures[id].file for id in PICTURES}, {}
     for p in texts["poses"]:
         needs = []
         if place == "practice":
@@ -147,7 +180,7 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
                 row[3].append("poses/ready")
             row[5].update(there_and_back=True, person=a.look, point=m["height"] if points else 0)
         if place != "practice" and (m.get("half_way") or m.get("backwards")):  # from the front to the back the stylus went to pieces: it gets a picture of the person half turned
-            there_ = m.get("backwards")
+            there_ = m.get("backwards") if m.get("backwards") not in a.without else None  # the turn was left out: then the way back is a movement of its own
             if there_ and not clips[m["id"]].tries and not clips[m["id"]].again:  # the same turn, made already: only the order of its pictures is another
                 file = clips[there_].file
                 row[3].append(f"movements/{there_}")
@@ -158,12 +191,15 @@ def _training(a: Avatar, place: PlaceId) -> Iterator[Row]:
                 row[5].update(half_way=True, person=a.look)
         if place != "practice" and (m["group"] == "back" or facing[m["from"]] != facing[m["to"]]):  # his face is seen half from the side: it is compared with photos from there
             row[4].update(turned_head=pictures["head_45_right"].file, turned_body=pictures["body_45_right"].file)
-        yield row
+        if wanted(a, clips[m["id"]], place):
+            yield row
     yield "voice", "voice.train", other["voice_addon"], ["others/voice_text"], {"voice": voice, "sound": other["voice_text"].file}, {}
     yield "voice", "voice.prove", other["voice_test"], ["others/voice_addon"], {"voice": voice, "addon": other["voice_addon"].file}, {}
-    for e, r in zip(faces["expressions"], a.expressions):
+    for e, r in ((e, r) for e, r in zip(faces["expressions"], a.expressions) if wanted(a, r, place)):
         yield clip("face", r, "face", "face", 81, f"{e['text'].format(**words)} {faces['add_to_every_text']}")
-    yield "face", "face.film", other["lips"], ["others/voice_addon", "poses/face"], {"addon": other["voice_addon"].file, "first": poses["face"].file, "last": poses["face"].file}, {
-        "frames": 81, "frames_per_second": moves["frames_per_second"]}
-    everything = [f"{name}/{r.id}" for name in LISTS["training"] for r in getattr(a, name) if r.id != "lesson"]
+    faces_ = {"front": pictures["head_front"].file, "front_body": pictures["body_front"].file} if place != "practice" else {"last": poses["face"].file}
+    yield "face", "face.film", other["lips"], ["others/voice_addon", "poses/face"], {"addon": other["voice_addon"].file, "first": poses["face"].file, "voice": voice} | faces_, {
+        "frames": 81, "frames_per_second": moves["frames_per_second"], "say": [s.format(name=a.name) for s in load("voice")["lips_text"]], "names": a.name.split()}
+    everything = [f"{name}/{r.id}" for name in LISTS["training"] for r in getattr(a, name) if r.id != "lesson" and (place == "practice" or r.id not in OPTIONAL)
+                  and (name not in ("movements", "expressions") or wanted(a, r, place))]
     yield "teach", "lesson.make", other["lesson"], everything, {"voice": voice, "addon": other["voice_addon"].file}, {}

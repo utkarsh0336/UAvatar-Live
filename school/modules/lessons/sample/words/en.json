@@ -1,0 +1,228 @@
+{
+ "about": "Questions that the ten lessons have prepared, with the answer and a simpler way to say it. The lessons themselves are in class8.py. Written by an AI (Claude).",
+ "lessons": {
+  "class8-01-adding-integers": {
+   "questions": [
+    {
+     "id": "q1",
+     "question": "What is a neutral pair?",
+     "answer": ["A neutral pair is one positive and one negative.", "Together they make zero."],
+     "help": "Think of one step forward and one step back. You stand where you began."
+    },
+    {
+     "id": "q2",
+     "question": "Why is minus three plus minus five minus eight?",
+     "answer": ["Both numbers are negative.", "Three negatives and five negatives are eight negatives."],
+     "help": "You owe three, and then you owe five more. Now you owe eight."
+    },
+    {
+     "id": "q3",
+     "question": "How do I know the sign of the sum?",
+     "answer": ["With the same signs, the sum keeps that sign.", "With different signs, take the sign of the larger group."],
+     "help": "Ask which side has more counters. That side decides the sign."
+    }
+   ]
+  },
+  "class8-02-multiplying-integers": {
+   "questions": [
+    {
+     "id": "q1",
+     "question": "Why is minus times minus positive?",
+     "answer": ["Same signs give a positive product.", "Minus five times minus three is the opposite of minus five times three, so it is fifteen."],
+     "help": "The first minus turns the number round. The second minus turns it back."
+    },
+    {
+     "id": "q2",
+     "question": "How can I check a division?",
+     "answer": ["Multiply the answer by the number you divided by.", "You have to get the first number again."],
+     "help": "Twenty-five times minus four is minus one hundred. So the division was right."
+    },
+    {
+     "id": "q3",
+     "question": "What is a quotient?",
+     "answer": ["The quotient is the answer of a division.", "In minus twenty-seven divided by three, the quotient is minus nine."],
+     "help": "Product belongs to times. Quotient belongs to divided by."
+    }
+   ]
+  },
+  "class8-03-adding-fractions": {
+   "questions": [
+    {
+     "id": "q1",
+     "question": "Why do we need a common denominator?",
+     "answer": ["Halves and thirds are pieces of different size.", "With a common denominator all pieces have the same size, and we can count them."],
+     "help": "You cannot count big and small pieces together. First cut them to the same size."
+    },
+    {
+     "id": "q2",
+     "question": "How do I find the least common denominator?",
+     "answer": ["Write the multiples of both denominators.", "The smallest number in both lists is the one we need."],
+     "help": "For four and six: four, eight, twelve. Six, twelve. Twelve is in both lists."
+    },
+    {
+     "id": "q3",
+     "question": "Do we add the denominators too?",
+     "answer": ["No, we add only the numerators.", "The denominator says how big the pieces are, and that does not change."],
+     "help": "Three sixths plus two sixths: we count sixths. Five of them."
+    }
+   ]
+  },
+  "class8-04-fractions-as-decimals": {
+   "questions": [
+    {
+     "id": "q1",
+     "question": "Why does the fraction bar mean division?",
+     "answer": ["Three quarters means three wholes, shared by four.", "That is three divided by four."],
+     "help": "Share three cakes among four children. Each one gets three quarters."
+    },
+    {
+     "id": "q2",
+     "question": "What is a repeating decimal?",
+     "answer": [
+      "It is a decimal in which a digit or a group of digits comes again and again.",
+      "Four thirds is one point three three three, and it never ends."
+     ],
+     "help": "The division never comes to zero. The same digit comes every time."
+    },
+    {
+     "id": "q3",
+     "question": "How do I compare a fraction with a decimal?",
+     "answer": ["Write the fraction as a decimal first.", "Then compare the digits from left to right."],
+     "help": "Five eighths is zero point six two five. That is a little more than zero point six."
+    }
+   ]
+  },
+  "class8-05-ratios-and-rates": {
+   "questions": [
+    {
+     "id": "q1",
+     "question": "What is the difference between a ratio and a rate?",
+     "answer": ["A ratio compares two quantities with the same unit.", "A rate compares two quantities with different units."],
+     "help": "Boys to girls is a ratio. Kilometres in an hour is a rate."
+    },
+    {
+     "id": "q2",
+     "question": "How do I find a unit rate?",
+     "answer": ["Divide the first quantity by the second one.", "One hundred and eighty divided by three is sixty."],
+     "help": "You want to know it for one. So share it equally."
+    },
+    {
+     "id": "q3",
+     "question": "Why is twelve to twenty the same as three fifths?",
+     "answer": ["Twelve and twenty can both be divided by four.", "Twelve divided by four is three, and twenty divided by four is five."],
+     "help": "Make groups of four. You get three groups and five groups."
+    }
+   ]
+  },
+  "class8-06-percent": {
+   "questions": [
+    {
+     "id": "q1",
+     "question": "What does percent mean?",
+     "answer": ["Percent means per hundred.", "Thirty-six percent is thirty-six out of one hundred."],
+     "help": "Think of a square with one hundred small squares. Thirty-six of them are coloured."
+    },
+    {
+     "id": "q2",
+     "question": "How do I change a fraction to a percent?",
+     "answer": ["Write the fraction with the denominator one hundred.", "Then the numerator is the percent."],
+     "help": "One quarter is twenty-five hundredths. So it is twenty-five percent."
+    },
+    {
+     "id": "q3",
+     "question": "Why is six percent zero point zero six?",
+     "answer": ["Six percent is six hundredths.", "The second place after the point is the place of the hundredths."],
+     "help": "Zero point six would be sixty hundredths. That is sixty percent."
+    }
+   ]
+  },
+  "class8-07-equations-both-sides": {
+   "questions": [
+    {
+     "id": "q1",
+     "question": "Why do we do the same on both sides?",
+     "answer": ["An equation is like a balance.", "If we change only one side, the two sides are no longer equal."],
+     "help": "Take one stone from the left pan, and one from the right. The balance stays level."
+    },
+    {
+     "id": "q2",
+     "question": "How do I check my answer?",
+     "answer": ["Put your number in the place of x, on both sides.", "If both sides give the same number, your answer is right."],
+     "help": "With minus three, both sides give minus sixteen. So minus three fits."
+    },
+    {
+     "id": "q3",
+     "question": "Can I take away seven x instead of six x?",
+     "answer": ["Yes, the answer is the same.", "But then you get minus x, and that needs one more step."],
+     "help": "Take away the smaller one. Then you stay with a positive x."
+    }
+   ]
+  },
+  "class8-08-angles-and-triangles": {
+   "questions": [
+    {
+     "id": "q1",
+     "question": "What is a hypotenuse?",
+     "answer": ["It is the longest side of a right triangle.", "It lies opposite the right angle."],
+     "help": "Look for the right angle. The side that does not touch it is the hypotenuse."
+    },
+    {
+     "id": "q2",
+     "question": "Does the theorem work in every triangle?",
+     "answer": ["No, only in a right triangle.", "There has to be an angle of ninety degrees."],
+     "help": "No right angle, no Pythagorean Theorem."
+    },
+    {
+     "id": "q3",
+     "question": "How do I find the third angle of a triangle?",
+     "answer": ["Add the two angles that you know.", "Then take the sum away from one hundred and eighty degrees."],
+     "help": "Fifty-five plus eighty-two is one hundred and thirty-seven. Forty-three degrees are left."
+    }
+   ]
+  },
+  "class8-09-polynomials": {
+   "questions": [
+    {
+     "id": "q1",
+     "question": "What are like terms?",
+     "answer": ["Like terms have the same letter with the same exponent.", "Three x squared and x squared are like terms."],
+     "help": "Apples go with apples. X squared goes only with x squared."
+    },
+    {
+     "id": "q2",
+     "question": "What is the degree of a polynomial?",
+     "answer": ["Look at the exponents of all its terms.", "The highest one is the degree."],
+     "help": "In x squared minus four x plus one, the highest exponent is two."
+    },
+    {
+     "id": "q3",
+     "question": "Can I add x squared and x?",
+     "answer": ["No, they are not like terms.", "They stay side by side in the answer."],
+     "help": "If x is three, x squared is nine. They are different things."
+    }
+   ]
+  },
+  "class8-10-distributive-property": {
+   "questions": [
+    {
+     "id": "q1",
+     "question": "Why does the number multiply every term?",
+     "answer": ["Three times a bracket means the whole bracket, three times.", "So we have three x and three times four."],
+     "help": "Three bags, each with one apple and four nuts. That is three apples and twelve nuts."
+    },
+    {
+     "id": "q2",
+     "question": "What if there is a minus in the brackets?",
+     "answer": ["Then the minus stays with its term.", "Three times, in brackets, x minus four is three x minus twelve."],
+     "help": "Multiply as always. Only the sign in the middle is a minus."
+    },
+    {
+     "id": "q3",
+     "question": "Can I add inside the brackets first?",
+     "answer": ["With numbers, yes: three times nine is twenty-seven.", "With x and four we cannot, because they are not like terms."],
+     "help": "You do not know yet how much x is. So keep both parts."
+    }
+   ]
+  }
+ }
+}

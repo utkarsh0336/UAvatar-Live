@@ -18,7 +18,9 @@ export function Dash() {
   if (error && !data) return <Wrong error={error} again={again} />;
   if (!data) return <Busy />;
   const day = (d: string) => date(`${d}T12:00:00`, { day: "numeric", month: "long" }), alarms = data.steps.find((s) => s.key === "alarms")?.n ?? 0;
+  const helps = data.steps.find((s) => s.key === "helps")?.n ?? 0;
   const needs = [
+    ...(helps ? [<Need key="h" icon="info" kind="warn" text={t("home.step.helps", { n: helps })} act={t("um.help.answer")} href="/um/help" />] : []),
     ...(money.data?.schools ?? []).filter((s) => s.licence?.state === "ending" || s.licence?.state === "ended").map((s) => (
       <Need key={`l${s.id}`} icon="card" kind={s.licence!.state === "ended" ? "bad" : "warn"} text={t(`um.need.${s.licence!.state}`, { school: s.name, day: day(endOf(s.licence!)) })} act={t("um.act.renew")} href={`/um/plans/${s.id}`} />)),
     ...(schools.data ?? []).flatMap((s) => s.admins.filter((a) => a.until).map((a) => (
@@ -43,8 +45,8 @@ export function Dash() {
         {running.length ? (
           <Cards n={3} grow>
             {running.slice(0, 3).map((l, i) => (
-              <Tile key={l.school_id + l.class_name + l.subject} none onClick={() => setOpen(l)}>
-                <span className="um-pic"><Stage fill pose={(["points", "explains", "writes"] as const)[i]} lines={board(l)} live={l.paused ? undefined : t("um.live")} size={1.4} x={46} y={16} /></span>
+              <Tile key={`${l.school_id}${l.class_name}${i}`} none onClick={() => setOpen(l)}>
+                <span className="um-pic"><Stage alt="" fill pose={(["points", "explains", "writes"] as const)[i]} lines={board(l)} live={l.paused ? undefined : t("um.live")} size={1.4} x={46} y={16} /></span>
                 <span className="um-run"><b dir="auto">{l.class_name}</b><span dir="auto">{l.school}<small>{l.subject}</small></span></span>
               </Tile>
             ))}
@@ -68,7 +70,7 @@ export function Dash() {
         <Say kind="info" icon="lock">{t("um.learn_total")}</Say>
       </Sheet>
       <Sheet open={open === "all"} title={t("um.running")} onClose={close} foot={<Btn kind="primary" onClick={close}>{t("kit.close")}</Btn>}>
-        <Lines>{running.map((l) => <Line key={l.school_id + l.class_name + l.subject} icon="live" name={`${l.class_name}, ${l.school}`} sub={l.subject} />)}</Lines>
+        <Lines>{running.map((l, i) => <Line key={`${l.school_id}${l.class_name}${i}`} icon="live" name={`${l.class_name}, ${l.school}`} sub={l.subject} />)}</Lines>
       </Sheet>
       {typeof open === "object" && (
         <Sheet title={`${open.class_name}, ${open.school}`} sub={open.subject} onClose={close} width={620} foot={<Btn kind="primary" onClick={close}>{t("kit.close")}</Btn>}>

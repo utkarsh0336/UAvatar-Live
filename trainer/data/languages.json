@@ -1,0 +1,14 @@
+{
+ "about": "The languages of the AI teacher: the one list for the avatar's service and for the service of the school (school/languages.py). A new language is one more row here and one in frontend/src/school/kit/texts-core.ts; the tests name every place that still has a list of its own.",
+ "ears": "Folders in the private folder of models, in the order in which they are asked: the next one hears again what the one before is unsure of. Another choice without changing this file: TRAINER_EAR_HE=whisper-other, or =off.",
+ "voices": "Who may speak this language here, the best first. own: VoxCPM2, the avatar's own voice. Another choice: TRAINER_VOICE_HE=windows, or =off.",
+ "languages": [
+  {"code": "en", "name": "English", "called": "English", "dir": "ltr", "voices": ["own", "kokoro", "windows"], "voice_heard": true,
+   "ears": [{"folder": "whisper-base.en", "from": "Systran/faster-whisper-base.en", "gb": 0.15, "licence": "MIT", "yes": true},
+            {"folder": "whisper-small.en", "from": "Systran/faster-whisper-small.en", "gb": 0.5, "licence": "MIT", "yes": true}]},
+  {"code": "he", "name": "עברית", "called": "Hebrew", "dir": "rtl", "voices": ["own", "windows"], "voice_heard": false,
+   "ears": [{"folder": "whisper-he", "from": "ivrit-ai/whisper-large-v3-turbo-ct2", "gb": 1.6, "licence": "Apache 2.0", "yes": false}]},
+  {"code": "ar", "name": "العربية", "called": "Arabic", "dir": "rtl", "voices": ["own", "windows"], "voice_heard": false,
+   "ears": [{"folder": "whisper-ar", "from": "deepdml/faster-whisper-large-v3-turbo-ct2", "gb": 1.6, "licence": "MIT", "yes": false}]}
+ ]
+}

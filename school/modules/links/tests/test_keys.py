@@ -87,7 +87,7 @@ def test_wrong_roles_make_no_keys(client, as_):
     for who in ("teacher@haifa", "student1@haifa", "parent@haifa", "trustee@haifa"):
         assert client.get("/links/keys", headers=as_(who)).status_code == 403, who
         assert client.post("/links/keys", headers=as_(who), json=NEW).status_code == 403, who
-    assert client.post("/links/keys", headers=as_("admin@haifa"), json=NEW | {"scopes": ["students.write"]}).status_code == 422
+    assert client.post("/links/keys", headers=as_("admin@haifa"), json=NEW | {"scopes": ["marks.write"]}).status_code == 422
     assert client.post("/links/keys", headers=as_("admin@haifa"), json=NEW | {"days": 400}).status_code == 422
     assert client.post("/links/keys", headers=as_("admin@haifa"), json=NEW | {"name": "a\x00b"}).status_code == 422
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from school.languages import RIGHT_TO_LEFT
 from . import xlsx
 
 WORDS = {
@@ -151,7 +152,7 @@ def sheets(kind: str, report: dict, language: str, who: str = "") -> tuple[str, 
     info = [[w[kind]], [w["about"], name], *([[w["level_"], level]] if level else []), [w["period"], period], [w["made"], made], [w["by"], who],
             *([[w["practice"]]] if report.get("practice") else []), [w["trustee_rule"] if kind == "trustee" or report.get("level") == "trustee" else w["rule"]]]
     stem = " - ".join(x for x in (w[kind], name, level, period, f"{w['made']} {p['made_local'].replace(':', '.')}") if x)
-    return f"{stem}.xlsx", xlsx.workbook(out, rtl=language in ("he", "ar"), info=info)
+    return f"{stem}.xlsx", xlsx.workbook(out, rtl=language in RIGHT_TO_LEFT, info=info)
 
 
 def _guarded_head(w: dict) -> list[str]:

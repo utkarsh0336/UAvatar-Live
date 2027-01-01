@@ -34,5 +34,5 @@ def test_another_program_gets_only_who_said_yes(client, as_, key):  # noqa: F811
     read = lambda: {s["id"] for s in client.get(f"/links/v1/classes/{group}/students", headers=bearer(key["key"])).json()}
     who = by_email("student1@haifa.example")
     assert who.uid in read()
-    client.put(f"/people/agreed/{who.id}", headers=as_("admin@haifa"), json={"yes": ["voice", "camera", "history", "photo"]})
+    client.put(f"/people/agreed/{who.id}", headers=as_("admin@haifa"), json={"yes": ["voice", "camera", "history"]})
     assert who.uid not in read()

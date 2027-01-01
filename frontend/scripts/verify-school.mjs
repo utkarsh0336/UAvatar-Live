@@ -94,7 +94,9 @@ async function walk(screen, viewport, language) {
   await context.close();
 }
 // Six walks: a computer and a phone, in three languages. At GitHub two side by side, on a PC one after the other because of the memory (SIDE=2 for two there).
-const walks = Object.entries(SCREENS).flatMap(([screen, viewport]) => ["en", "he", "ar"].map((language) => () => walk(screen, viewport, language)));
+// SCREEN=computer or SCREEN=phone: only the walks of this one, for two machines at the same time.
+if (process.env.SCREEN && !SCREENS[process.env.SCREEN]) throw new Error(`SCREEN is ${Object.keys(SCREENS).join(" or ")}, not ${process.env.SCREEN}`);
+const walks = Object.entries(SCREENS).filter(([screen]) => !process.env.SCREEN || screen === process.env.SCREEN).flatMap(([screen, viewport]) => ["en", "he", "ar"].map((language) => () => walk(screen, viewport, language)));
 await Promise.all(Array.from({ length: Number(process.env.SIDE ?? (process.env.CI ? 2 : 1)) }, async () => {
   for (let next = walks.shift(); next; next = walks.shift()) await next();
 }));

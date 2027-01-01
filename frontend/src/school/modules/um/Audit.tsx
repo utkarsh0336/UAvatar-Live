@@ -4,6 +4,7 @@ import { Badge, Btn, Cards, Chips, Ic, Line, Lines, Link, Need, None, Note, Page
 import { useTexts } from "../../kit/texts";
 import { Busy, Select, TextInput, Wrong } from "../../kit/ui";
 import { LogList, fetchFile, useHappened, type Happened } from "../safety/offers";
+import { Ends, Looks, waitsForUs, type Ending, type Look } from "./Ends";
 import { useDo } from "./bits";
 
 interface Asked { id: string; school_id: string; school: string; kind: "copy" | "correct" | "delete"; state: "open" | "agreed" | "done" | "refused"; asked_on: string; until: string; agreed_by: string; closed_at: string | null }
@@ -37,16 +38,21 @@ export function Audit({ params }: { params: Record<string, string> }) {
 
 function Log({ waits, look }: { waits: Asked[]; look: () => void }) {
   const { t, date, language } = useTexts(), { who, what, about, when } = useHappened(), unusual = useCall<Unusual[]>("/safety/log/unusual"), [open, setOpen] = useState<{ l: Happened; zone: string }>(), [odd, setOdd] = useState(false);
-  const wrong = unusual.data?.filter((u) => /^wrong|^refused/.test(u.kind)) ?? [], n = new Intl.NumberFormat(language);
+  const chain = useCall<{ whole: boolean; marks: string; marked_at: string | null }>("/safety/log/check").data;
+  const ends = useCall<Ending[]>("/safety/leavings"), looks = useCall<Look[]>("/safety/looks").data ?? [], [sheet, setSheet] = useState<"" | "ends" | "looks">("");
+  const ours = ends.data?.filter(waitsForUs) ?? [], wrong = unusual.data?.filter((u) => /^wrong|^refused/.test(u.kind)) ?? [], n = new Intl.NumberFormat(language);
   return (
     <>
-      {(wrong.length > 0 || waits.length > 0) && (
+      {chain && !chain.whole && <Note kind="bad" title={t("um.marks.broken")}>{t(`um.marks.why.${chain.marks === "good" || chain.marks === "none" ? "chain" : chain.marks}`)}</Note>}
+      {(wrong.length > 0 || waits.length > 0 || ours.length > 0 || looks.length > 0) && (
         <Cards n={2} gap={12}>
           {wrong[0] && <Need icon="lock" kind="bad" text={t(`safety.look.${wrong[0].kind}`, { n: wrong[0].n })} act={t("um.audit.look")} onClick={() => setOdd(true)} />}
           {waits.length > 0 && <Need icon="bin" kind="warn" text={waits.length === 1 ? t("um.audit.wants_one", { school: waits[0].school }) : t("um.audit.wants", { n: waits.length })} act={t("um.audit.look")} onClick={look} />}
+          {ours.length > 0 && <Need icon="out" kind="warn" text={t("um.ends.need", { school: ours[0].school })} act={t("um.audit.look")} onClick={() => setSheet("ends")} />}
+          {looks.length > 0 && <Need icon="eye" kind="acc" text={t("um.looks.need", { school: looks[0].school })} act={t("um.audit.look")} onClick={() => setSheet("looks")} />}
         </Cards>
       )}
-      <LogList open={(l, zone) => setOpen({ l, zone })} end={<span className="sf-row"><Say kind="off" icon="lock">{t("um.audit.kept")}</Say><Link href="/safety">{t("um.audit.all")}</Link></span>}
+      <LogList open={(l, zone) => setOpen({ l, zone })} end={<span className="sf-row">{chain?.whole ? <Say kind={chain.marked_at ? "good" : "off"} icon="lock">{chain.marked_at ? t("um.marks.good", { at: date(chain.marked_at, short) }) : t("um.marks.none")}</Say> : <Say kind="off" icon="lock">{t("um.audit.kept")}</Say>}{(ends.data?.length ?? 0) > 0 && <Btn kind="ghost" small onClick={() => setSheet("ends")}>{t("um.ends")}</Btn>}<Link href="/safety">{t("um.audit.all")}</Link></span>}
         groups={[{ value: "", label: t("um.audit.g.all") }, { value: "signins", label: t("um.audit.g.signins") }, { value: "changes", label: t("um.audit.g.changes") }, { value: "rights", label: t("um.audit.g.rights") }]} />
       {open && (
         <Sheet title={what(open.l)} sub={when(open.l.at, open.zone, true)} onClose={() => setOpen(undefined)} foot={<Btn kind="primary" onClick={() => setOpen(undefined)}>{t("kit.close")}</Btn>}>
@@ -58,6 +64,8 @@ function Log({ waits, look }: { waits: Asked[]; look: () => void }) {
           {open.l.practice && <Quiet>{t("um.audit.practice")}</Quiet>}
         </Sheet>
       )}
+      {sheet === "ends" && ends.data && <Ends rows={ends.data} again={ends.again} onClose={() => setSheet("")} />}
+      {sheet === "looks" && <Looks rows={looks} onClose={() => setSheet("")} />}
       {odd && (
         <Sheet title={t("um.audit.odd")} sub={t("um.audit.odd_sub")} onClose={() => setOdd(false)} foot={<><Btn href="/safety">{t("um.audit.all")}</Btn><Btn kind="primary" onClick={() => setOdd(false)}>{t("kit.close")}</Btn></>}>
           <Lines label={t("um.audit.odd")}>{wrong.slice(0, 5).map((u) => <Line key={u.kind + u.day + u.who + u.address} lead={<Badge icon="lock" kind="bad" />} name={t(`safety.look.${u.kind}`, { n: u.n })} sub={[u.who || u.address, date(`${u.day}T12:00:00`, short), u.practice && t("um.audit.practice")].filter(Boolean).join(" · ")} right={<b className="sf-big">{n.format(u.n)}</b>} />)}</Lines>

@@ -11,6 +11,7 @@ import { useSyncExternalStore } from "react";
 import { call, Refused, standIn } from "../../kit/api";
 import { MINE } from "../../kit/leave";
 import { isLasting, kept } from "./kept";
+import { belongsTo, wipe } from "./lesson";
 import { isDue, sendAll, uuid7, type Kept, type Outcome, type Round, type Taken } from "./outbox";
 import { add, Hold, judge, LIMITS, measure, Pause, practised, PRACTISED, type Mode, type Practice, type Probe } from "./watch";
 
@@ -153,6 +154,7 @@ export function start(me?: Who) {
     follow(apart);
     if (me && apart && state.practice) void goesOn(me.uid).then((on) => who?.uid === me.uid && (on ? join(true) : end()));
     void recount().then(() => (state.practice === "cut" ? say() : flush())); // in a practised cut only its last word, with what waits here
+    if (me) void belongsTo(me.uid, standsFor).catch(() => undefined); // the lesson of the person before goes from this device
   }
   if (started) return;
   started = true;
@@ -205,14 +207,23 @@ function beat(now = false) {
   if (at >= next && !state.checking && state.mode !== "offline") void flush();
 }
 
+/** How long the line itself took. The clock of the page also counts the time in which a slow computer was busy with the picture of the teacher, and then a good line would be called weak. */
+function took(address: string, clock: number): number {
+  const r = (performance.getEntriesByName(new URL(address, window.location.href).href, "resource") as PerformanceResourceTiming[]).at(-1);
+  if (count % 60 === 0) performance.clearResourceTimings(); // the browser keeps only 250 of them
+  return r?.requestStart && r.responseEnd > r.requestStart ? Math.min(clock, r.responseEnd - r.requestStart) : clock;
+}
+
 async function probe() {
   if (probing || state.practice === "cut") return;
   probing = true;
-  const size = ++count % 4 === 1 ? 24_000 : 0, began = performance.now();
+  const size = ++count % 4 === 1 ? 24_000 : 0, address = `/school-api/box/ping?size=${size}&n=${count}`;
+  let began = performance.now();
   let ok = false;
   try {
     if (state.practice === "slow") await new Promise((later) => setTimeout(later, 900));
-    const answer = await fetch(`/school-api/box/ping?size=${size}`, { cache: "no-store", signal: AbortSignal.timeout(2500) });
+    began = performance.now();
+    const answer = await fetch(address, { cache: "no-store", signal: AbortSignal.timeout(2500) });
     ok = answer.ok && typeof (await answer.json()).at === "string"; // the body too: the speed counts it, and a proxy without our service has none
   } catch {
     ok = false;
@@ -220,7 +231,7 @@ async function probe() {
   probing = false;
   probed = Date.now();
   if ((state.practice as Practice) === "cut") return; // cut meanwhile
-  const ms = performance.now() - began;
+  const ms = Math.max(1, took(address, performance.now() - began) + (state.practice === "slow" ? 900 : 0));
   add(probes, { ok, ms, kbps: ok && size ? Math.round((size * 8) / ms) : undefined }, hold.shown);
   const was = hold.shown, raw = judge(probes, navigator.onLine);
   const changed = hold.see(raw, probed, navigator.onLine ? LIMITS.hold : 0); // the browser itself says that there is no network: no need to wait
@@ -292,14 +303,20 @@ function goodbye() {
 export async function leaving() {
   bye = true;
   if (state.practice) end();
-  await Promise.race([say(false), new Promise((later) => setTimeout(later, 1500))]);
+  await Promise.race([Promise.allSettled([say(false), wipe(standsFor)]), new Promise((later) => setTimeout(later, 1500))]);
 }
 
 const post = (round: Round) => call<Taken>("POST", "/box/answers", round, { seconds: 10 });
 /** To the call of its own module (module 5: a quiz). A "no" of that module is shown to the person; no line, a sign-in that ran out or a mistake there is none. */
 async function toItsModule(piece: Kept): Promise<Outcome> {
   try {
-    const said = await call<{ already?: boolean } | undefined>("POST", piece.call!, { ...piece.answer, id: piece.id }, { seconds: 20 });
+    const send = () => call<{ already?: boolean } | undefined>("POST", piece.call!, { ...piece.answer, id: piece.id }, { seconds: 20 });
+    const said = await send().catch(async (no) => {
+      // a quiz for home that was opened without a line (ahead.ts): it is begun now, and then the answer is taken
+      if (!(no instanceof Refused) || no.problem.code !== "not_started" || !/^\/learning\/quizzes\/[^/]+\/answers$/.test(piece.call!)) throw no;
+      await call("POST", piece.call!.replace(/answers$/, "start"), undefined, { seconds: 20 });
+      return send();
+    });
     return { state: said?.already ? "had" : "saved" };
   } catch (e) {
     if (!(e instanceof Refused) || e.status === 0 || e.status === 401 || e.status === 408 || e.status === 429 || e.status >= 500) throw e;
@@ -359,12 +376,14 @@ export interface Piece {
   session_id?: string | null;
   /** the call of the module itself that takes it, e.g. "/learning/quizzes/…/answers": `answer` is its body, `id` is added */
   call?: string;
+  /** when the person did it, if that was before this moment */
+  made_at?: string;
 }
 /** Keeps one piece at once on this device and sends it when the line lets it. For other modules through offers.tsx. */
 export async function keep(me: { uid: string }, piece: Piece): Promise<Kept> {
   const made: Kept = {
-    id: uuid7(), to: piece.to, by: me.uid, session_id: piece.session_id ?? null, question: piece.question ?? "", answer: piece.answer, made_at: new Date().toISOString(),
-    waited: state.mode === "offline", ...(piece.call && { call: piece.call }),
+    id: uuid7(), to: piece.to, by: me.uid, session_id: piece.session_id ?? null, question: piece.question ?? "", answer: piece.answer, made_at: piece.made_at ?? new Date().toISOString(),
+    waited: state.mode === "offline" || !!piece.made_at, ...(piece.call && { call: piece.call }),
   };
   await kept.put(made);
   if (made.waited && made.to !== "line") landed(undefined); // now something waits again
@@ -372,6 +391,35 @@ export async function keep(me: { uid: string }, piece: Piece): Promise<Kept> {
   channel?.postMessage({});
   if (state.mode !== "offline") void flush({ now: true });
   return made;
+}
+
+const gone = () => state.mode === "offline" || state.practice === "cut";
+/** Resolves when the line is gone. `end` takes the ear away again. */
+function whenGone() {
+  let look = () => undefined as void;
+  const found = new Promise<"gone">((done) => listeners.add((look = () => void (gone() && done("gone")))));
+  return { found, end: () => void listeners.delete(look) };
+}
+/**
+ * What a student does in a running class: "here" (comes in), "hand", "question". The call of the class goes first, because its answer counts now. When none comes (no line,
+ * or the service is away) the piece is kept with the moment in which it was done, and the class gets it once when the line is back (`classroom/offline.py`).
+ * Gives back what the class said, or undefined: kept on this device. A "no" of the class is thrown, as by `call`.
+ */
+export async function inClass<T>(me: { uid: string }, session: string, what: "here" | "hand" | "question", said: Record<string, unknown>, path: string): Promise<T | undefined> {
+  const made_at = new Date().toISOString();
+  if (!gone()) {
+    const line = whenGone();
+    try {
+      const first = await Promise.race([call<T>("POST", path, said, { seconds: what === "question" ? 25 : 8 }), line.found]);
+      if (first !== "gone") return first as T;
+    } catch (e) {
+      if (!(e instanceof Refused) || (e.status && e.status < 500)) throw e;
+    } finally {
+      line.end();
+    }
+  }
+  await keep(me, { to: "classroom", question: what, answer: said, session_id: session, made_at });
+  return undefined;
 }
 
 /** What this person kept on this device and is not yet in the school, or was refused. */

@@ -193,7 +193,7 @@
   "knowledge.material.mine.other": "{n} הצעות שלכם",
   "problem.too_large": "הקובץ גדול מ-60 MB. פצלו אותו לכמה חלקים.",
   "problem.empty_file": "הקובץ ריק.",
-  "problem.unreadable": "אי אפשר לקרוא את הקובץ הזה. אפשר לקרוא PDF, Word (.docx), PowerPoint (.pptx), תמונות וטקסט פשוט.",
+  "problem.unreadable": "אי אפשר לקרוא את הקובץ הזה. אפשר לקרוא PDF,‏ Word (.docx),‏ PowerPoint (.pptx),‏ EPUB,‏ Common Cartridge, תמונות וטקסט פשוט.",
   "problem.picture_words": "כתבו כמה משפטים על התמונה.",
   "problem.no_book": "הספר הזה לא קיים.",
   "problem.wrong_state": "אי אפשר לעשות את זה במצב הנוכחי של הספר. טענו מחדש את הדף.",

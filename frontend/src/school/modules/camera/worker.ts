@@ -1,12 +1,14 @@
 import * as ort from "onnxruntime-web/wasm";
 import wasm from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
+import { faces, FACES } from "../../../seeing/faces";
 import { around, BODY, hand, LOOK, once, parts, people, type Counted, type Frame } from "./counting";
+import { cells, front as fronts, GRID } from "./heads";
 
 /**
  * The only place where a picture is looked at. It gets one picture, gives back numbers and frames, and forgets the picture.
  * Before the first picture comes, the ways out of here are taken away: no call, no line, no store. So neither our code nor that of a package sends a picture by mistake.
  */
-export type Ask = { models: { people: ArrayBuffer; arms: ArrayBuffer } } | { picture: ImageBitmap; id: number };
+export type Ask = { models: { people: ArrayBuffer; arms: ArrayBuffer } } | { heads: ArrayBuffer } | { picture: ImageBitmap; id: number; front?: boolean };
 export type Say = { ready: true } | { id: number; counted: Counted; ms: number } | { failed: string; id?: number };
 
 const here = self as unknown as { onmessage: (e: { data: Ask }) => void; postMessage: (say: Say) => void };
@@ -14,7 +16,7 @@ ort.env.wasm.numThreads = 1; // more would need a page that is cut off from all 
 ort.env.wasm.wasmPaths = { wasm };
 ort.env.logLevel = "error";
 
-let finds: ort.InferenceSession, bends: ort.InferenceSession;
+let finds: ort.InferenceSession, bends: ort.InferenceSession, turns: ort.InferenceSession | undefined; // the third one only where it is allowed (heads.ts)
 async function open(models: { people: ArrayBuffer; arms: ArrayBuffer }) {
   const how: ort.InferenceSession.SessionOptions = { executionProviders: ["wasm"], logSeverityLevel: 3 };
   finds = await ort.InferenceSession.create(new Uint8Array(models.people), how);
@@ -24,10 +26,26 @@ async function open(models: { people: ArrayBuffer; arms: ArrayBuffer }) {
 }
 
 const canvas = (side: number) => new OffscreenCanvas(side, side).getContext("2d", { willReadFrequently: true, alpha: false })!;
-const look = canvas(LOOK), body = canvas(BODY);
+const look = canvas(LOOK), body = canvas(BODY), many = canvas(FACES);
 const clean = (c: OffscreenCanvasRenderingContext2D, side: number) => ((c.fillStyle = "#000"), c.fillRect(0, 0, side, side), (c.imageSmoothingQuality = "high"));
 
-async function count(picture: ImageBitmap): Promise<Counted> {
+/** How many of these bodies have the head to the front, and how many clearly aside. */
+async function heads(picture: ImageBitmap, bodies: Frame[]) {
+  const n = FACES * FACES, seen = { front: 0, aside: 0 };
+  for (let i = 0; i < bodies.length; i += GRID * GRID) {
+    const of = cells(bodies.slice(i, i + GRID * GRID)), input = new Float32Array(3 * n);
+    clean(many, FACES);
+    for (const { body: b, k, x, y } of of) many.drawImage(picture, b.x, b.y, b.w, b.h, x, y, b.w * k, b.h * k);
+    const points = many.getImageData(0, 0, FACES, FACES).data;
+    for (let p = 0; p < n; p++) for (let c = 0; c < 3; c++) input[c * n + p] = points[4 * p + 2 - c];
+    const out = await turns!.run({ [turns!.inputNames[0]]: new ort.Tensor("float32", input, [1, 3, FACES, FACES]) });
+    for (const way of fronts(faces(out as never, 1, 0.4), of)) if (way) seen[way]++;
+  }
+  clean(many, FACES);
+  return seen;
+}
+
+async function count(picture: ImageBitmap, front = false): Promise<Counted> {
   const n = LOOK * LOOK, found: Frame[] = [];
   for (const part of parts(picture.width, picture.height)) {
     const scale = LOOK / Math.max(part.w, picture.height), input = new Float32Array(3 * n);
@@ -66,7 +84,7 @@ async function count(picture: ImageBitmap): Promise<Counted> {
   // what is left of the picture in the two drawing places goes too
   clean(look, LOOK);
   clean(body, BODY);
-  return { people: bodies.length, hands: bodies.filter((b) => b.up).length, bodies };
+  return { people: bodies.length, hands: bodies.filter((b) => b.up).length, bodies, ...(front && turns && (await heads(picture, bodies))) };
 }
 
 here.onmessage = async ({ data }) => {
@@ -75,7 +93,8 @@ here.onmessage = async ({ data }) => {
       await open(data.models);
       return here.postMessage({ ready: true });
     }
-    const begin = performance.now(), counted = await count(data.picture).finally(() => data.picture.close());
+    if ("heads" in data) return void (turns = await ort.InferenceSession.create(new Uint8Array(data.heads), { executionProviders: ["wasm"], logSeverityLevel: 3 }));
+    const begin = performance.now(), counted = await count(data.picture, data.front).finally(() => data.picture.close());
     here.postMessage({ id: data.id, counted, ms: performance.now() - begin });
   } catch (e) {
     here.postMessage({ failed: String(e), id: "id" in data ? data.id : undefined });

@@ -21,16 +21,17 @@ import numpy as np
 from PIL import Image
 
 from .. import store
-from ..contract import Avatar
+from ..contract import Avatar, Check, Job
 from ..files import write
 from ..lists import load
 from ..live.head import points_of
 from ..names import STARTS
-from ..settings import REPO, data
+from ..settings import REPO, data, no_window
 from ..tools import HAND, Ended, card_is_taken
 from ..video import read_clip
 
 EYES = ((159, 145, 33, 133), (386, 374, 362, 263))  # each: upper lid, lower lid, both corners
+SURE = 0.3  # of checks/lips.py: below it the distance between lips and voice says nothing
 BLINK = 4  # pictures before and after, at 25 a second
 LIPS_SHUT = 0.02  # of the face: as the check "mouth" of a pose
 SHOWS_TEETH = ("big_smile", "laugh")  # here an open mouth belongs to it
@@ -174,12 +175,51 @@ def film(sounds: list[bytes], picture: Path, out: Path) -> dict:
         on_wall(Image.open(picture), 512).save(start)
         out.parent.mkdir(parents=True, exist_ok=True)
         done = subprocess.run([store.python("face"), "-X", "utf8", REPO / "trainer/gpu/face_server/film.py", store.folder("live-face"), store.folder("live-face-ear"), start, heard, sound, out.resolve()],
-                              stdout=subprocess.PIPE, encoding="utf-8")
+                              stdout=subprocess.PIPE, encoding="utf-8", creationflags=no_window())
     last = (done.stdout.strip().splitlines() or [""])[-1]
     said = json.loads(last) if last.startswith("{") else {}
     if done.returncode or "problem" in said:
         raise SystemExit(said.get("problem") or "The program of the live face ended before the film was ready. The window shows why.")
     return said
+
+
+FACES_EVERY = 8  # of the film are compared with his photos
+
+
+def make(job: Job, given: Path, out: Path) -> tuple[dict[str, str], list[Check]]:
+    """The job face.film: a few sentences in his own voice, spoken by the live face from his close-up, and whether the lips fit. It is what a class will see of his face, as a
+    film that can be looked at before. First the voice, then the face: on a small card there is no room for both."""
+    from ..checks import clips, lips, photos, result
+    from ..live.sentences import make as sentence
+    from ..live.sentences import style, tone_of
+    from .voice import ask, _understood
+
+    say, file = list(job.settings["say"]), out / "lips.mp4"
+    addon = job.inputs.get("addon", "")
+    made = [sentence(ask, text, about=style(tone_of(text)), like=str(given / job.inputs["voice"]), addon=str(given / addon) if addon.endswith(".safetensors") else "",
+                     names=[w.strip(".,!?") for w in job.settings.get("names", [])], seed=1000 * job.attempt + n + 1) for n, text in enumerate(say)]
+    HAND.put_down()
+    try:
+        film([m.sound for m in made], given / job.inputs["first"], file)
+    except SystemExit as e:  # its words are for the command line; a job says them in its result
+        raise Ended(str(e)) from None
+    front = [f for name in ("front", "front_body") if job.inputs.get(name) and (f := photos.face_print(photos.open_photo(given / job.inputs[name]))) is not None]
+    alike, last, like = [], None, clips.between(front)
+    for picture in read_clip(file, FACES_EVERY):
+        last = Image.fromarray(np.ascontiguousarray(picture))
+        alike.append(clips._face(last, like))
+    if last is None:
+        raise Ended("The film of the face is empty")
+    if front and not any(alike):
+        raise Ended("No face is seen in the film of the face")
+    last.resize((240, 240), Image.LANCZOS).save(out / "lips.webp", quality=85)
+    seen = lips.check(file)
+    most, late = clips.limit("lips", "with the voice").max, seen["seconds"]
+    if seen["match"] < SURE:  # a real mouth does not simply open with the loudness: then this number says nothing, and a person looks
+        fits = result("lips", "with the voice", None, None, "Not measured: the mouth does not follow the loudness closely enough to say it. Look at the film")
+    else:
+        fits = result("lips", "with the voice", abs(late) <= most, late, "" if abs(late) <= most else f"the lips are {abs(late):.2f} s {'after' if late > 0 else 'before'} the voice")
+    return {"clip": file.name, "preview": "lips.webp"}, [_understood(made, say), *clips._same(alike, like), fits]
 
 
 def main(words: list[str]) -> int:

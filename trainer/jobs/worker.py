@@ -100,15 +100,15 @@ class Worker:
                 self.give_back(m, "stopped")
                 place.stop(m)
             elif m.state == "free":
-                if job := self.take(order, m):
+                if job := self.take(place.next(order.jobs, self.jobs), m):
                     place.give(m, self.jobs / job)
                     self.note(m, "began")
                 elif m.idle > order.idle:
                     place.stop(m)
 
-    def take(self, order: Order, m: Machine) -> str:
+    def take(self, jobs: list[str], m: Machine) -> str:
         """The first job that nobody has. The lease can be written only once, so nobody else gets it."""
-        for id in order.jobs:
+        for id in jobs:
             if is_open(self.jobs / id):
                 try:
                     with open(self.jobs / id / LEASE, "x", encoding="utf-8") as f:

@@ -111,11 +111,13 @@ class ThePlan(unittest.TestCase):
     def test_a_stand_in_counts_only_in_practice_mode(self):
         a = avatar()
         finish_all(a, "checking"), finish_all(a, "training")
-        self.assertEqual((plan(a, "training", "practice"), len(plan(a, "training", "desktop")), len(plan(a, "checking", "runpod"))), ([], 110, 30))
+        self.assertEqual((plan(a, "training", "practice"), len(plan(a, "training", "desktop")), len(plan(a, "checking", "runpod"))), ([], 109, 30))  # without the look add-on (names.OPTIONAL)
         clip = plan(a, "training", "runpod")[10]
         self.assertEqual((clip.attempt, clip.minutes, plan(avatar(), "training", "practice")[10].minutes), (2, round(115 / 60, 2), round(4 * 115 / 60, 2)))
-        finish(a, plan(a, "training", "desktop")[0], practice=False)
-        self.assertTrue(is_there(a.others[0], "desktop") and is_there(a.others[0], "practice"))
+        first = plan(a, "training", "desktop")[0]
+        finish(a, first, practice=False)
+        made = next(r for r in a.poses if r.id == first.item)
+        self.assertTrue(is_there(made, "desktop") and is_there(made, "practice"))
 
     def test_every_job_says_what_it_needs_in_words_for_this_avatar(self):
         a = avatar()
@@ -169,7 +171,7 @@ class OneJob(Folder):
         return folder
 
     def by_hand(self, folder: Path) -> subprocess.CompletedProcess:
-        return subprocess.run([PYTHON, "-X", "utf8", "-m", "trainer.run_job", folder], cwd=REPO, env=os.environ | {"PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}, capture_output=True, encoding="utf-8")
+        return subprocess.run([PYTHON, "-X", "utf8", "-m", "trainer.run_job", folder], cwd=REPO, env=os.environ | {"PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}, capture_output=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
     def test_one_command_does_one_job(self):
         folder = self.job()
@@ -209,13 +211,12 @@ class OneJob(Folder):
         for item in ("a", "b", "c"):
             self.job(item)
         jobs, got = sorted(f.name for f in (self.data / "work/jobs").iterdir()), []
-        order = unittest.mock.Mock(jobs=jobs)
         workers = [Worker(None) for _ in range(6)]
         begin = threading.Barrier(6)
 
         def take(worker: Worker) -> None:
             begin.wait()
-            while job := worker.take(order, Machine("GPU 1")):
+            while job := worker.take(jobs, Machine("GPU 1")):
                 got.append(job)
 
         threads = [threading.Thread(target=take, args=(w,)) for w in workers]
@@ -224,9 +225,9 @@ class OneJob(Folder):
 
     def test_a_lease_that_is_given_back_leaves_a_mark(self):
         folder, m, other = self.job(), Machine("GPU 1"), Machine("GPU 2")
-        worker, order = Worker(None), unittest.mock.Mock(jobs=["noor-1.check.calm.1"])
+        worker, jobs = Worker(None), ["noor-1.check.calm.1"]
         for times in (1, 2):
-            m.job = worker.take(order, m)
+            m.job = worker.take(jobs, m)
             self.assertFalse(is_open(folder))
             other.job = m.job
             worker.give_back(other, "lost")  # it had this job once, but now somebody else has it
@@ -236,7 +237,7 @@ class OneJob(Folder):
         free(folder, "lost")  # nobody has it: nothing happens
         self.assertEqual(sorted(f.name for f in folder.iterdir()), ["in", "job.json", "lost-1", "lost-2"])
         write(folder / "result.json", b"{}")
-        self.assertEqual(worker.take(order, m), "")
+        self.assertEqual(worker.take(jobs, m), "")
 
     def test_there_is_only_one_worker(self):
         lock = self.data / "work/worker.lock"

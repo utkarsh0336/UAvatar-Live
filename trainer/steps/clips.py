@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import imageio_ffmpeg
@@ -20,7 +21,7 @@ from ..contract import Check, Job
 from ..lists import load
 from ..tools import HAND
 from ..video import cv2
-from . import look_back
+from . import lead, look_back
 from .finish import finish
 
 RAW = "raw.mkv"
@@ -112,6 +113,11 @@ def film(job: Job, given: Path, to: Path, steps: Path | None = None) -> dict:
 
     Setting "there_and_back": a clip that begins and ends in the same pose and shows something in the middle that the model has never seen, his face or a hand that points. It
     would invent another one. So it gets a picture of the middle (look_back.py), makes only the way there, and the way back is the same pictures backwards."""
+    if job.settings.get("lead"):
+        try:
+            return _led(job, given, to)
+        except lead.Unfit as no:  # his joints are not found in one of the poses: then the clip is made as without a film
+            print(f"{job.item}: {no}", file=sys.stderr, flush=True)
     if job.settings.get("half_way"):
         return _two_halves(job, given, to)
     s, there = job.settings, bool(job.settings.get("there_and_back"))
@@ -143,11 +149,26 @@ def film(job: Job, given: Path, to: Path, steps: Path | None = None) -> dict:
     return said
 
 
+def _led(job: Job, given: Path, to: Path) -> dict:
+    """The movement that a real adult has shown (lead.py), made by another model. The whole way in one piece, also there and back: the film shows its middle, nobody has to invent it."""
+    s = job.settings
+    first, last = given / job.inputs["first"], given / job.inputs.get("last", job.inputs["first"])
+    shown, poses = lead.sticks(s["lead"], first, last, s["frames"], s["size"]), to.with_name("poses.npy")
+    np.save(poses, shown)
+    box, reach, room = window([first, last], s["size"], job.item, s.get("wrong", "")), lead.reaches(shown), round(ROOM * s["size"])
+    box = [max(0, min(box[0], (reach[0] - room) // 16 * 16)), max(0, min(box[1], (reach[1] - room) // 16 * 16)), min(s["size"], max(box[2], -(-(reach[2] + room) // 16) * 16)), box[3]]
+    HAND.small.put_down()
+    try:
+        return HAND.ask("clips-led", {"text": s["text"], "first": str(first), "last": str(last), "frames": s["frames"], "size": s["size"], "seed": s["seed"], "to": str(to), "window": box, "poses": str(poses)})
+    finally:
+        poses.unlink(missing_ok=True)
+
+
 def middle_first(job: Job, given: Path) -> bool:
     """The picture of the middle that a clip needs, made before any clip: then the picture model is loaded once for all of them and the video model once after it
     (step b of prompt 14: one run, the model loaded only once). It becomes an input of the job, "middle", as film() and _two_halves() take it."""
     s = job.settings
-    if "middle" in job.inputs or "turn" in job.inputs or not (s.get("half_way") or s.get("there_and_back")):
+    if "middle" in job.inputs or "turn" in job.inputs or s.get("lead") or not (s.get("half_way") or s.get("there_and_back")):
         return False
     files, room = {name: given / file for name, file in job.inputs.items() if file}, given.parent / "middle"
     room.mkdir(exist_ok=True)

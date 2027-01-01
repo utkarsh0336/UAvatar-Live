@@ -16,7 +16,8 @@ tricks of Unicode. What it looks for:
   huge       a body of more than 1 MB was not refused at the door
 
 Only the service in this copy is attacked, in the test database. Module 1 is never reached, also when it runs on this PC: its answers come from stand-ins (alone()). A module that comes later is attacked without a change here.
-`python -m school test safety` runs the quick round; SCHOOL_ATTACK=full runs every person with every hostile value.
+`python -m school test safety` runs the quick round; SCHOOL_ATTACK=full runs every person with every hostile value,
+SCHOOL_ATTACK_ONLY=um,library only the calls of these modules: the full round of all of them takes longer than anybody waits.
 """
 from __future__ import annotations
 
@@ -41,6 +42,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from school import db
 from school.app import names
+from school.limits import MOST_BYTES
 from school.people import Person, by_email
 
 ZERO = str(uuid.UUID(int=0))
@@ -58,7 +60,6 @@ HOSTILE = {
 }
 QUICK = ("sql", "script", "nul", "unicode", "path", "formula")
 OWN_QUICK = ("nul", "sql", "script")  # the quick round sends these with the caller's own ids; the full round every value
-TOO_LARGE = b'{"x": "' + b"x" * (1024 * 1024 + 10) + b'"}'
 LONG = "x" * 300_000  # below the 1 MB of a call, far above every sensible field
 PEOPLE_QUICK = ("student1@haifa", "teacher@haifa", "parent@haifa", "admin@haifa")
 PEOPLE_FULL = PEOPLE_QUICK + ("teacher2@haifa", "principal@haifa", "trustee@haifa", "student12@haifa")
@@ -69,6 +70,10 @@ SEES_NO_STUDENT = ("student1@haifa", "parent@haifa", "trustee@haifa", UAVATAR)  
 
 def full() -> bool:
     return os.environ.get("SCHOOL_ATTACK", "") == "full"
+
+
+def only() -> set[str]:
+    return set(filter(None, re.split(r"[\s,]+", os.environ.get("SCHOOL_ATTACK_ONLY", ""))))
 
 
 @dataclass(frozen=True)
@@ -157,6 +162,7 @@ class Call:
     open: bool
     op: dict
     roles: frozenset[str] | None = None  # who may (people.need), read from the call itself; None: everybody who signed in, or the call asks in its own way
+    most: int = MOST_BYTES  # how many bytes it takes: more only where the call says so itself (limits.takes_files)
 
     @property
     def name(self) -> str:
@@ -166,7 +172,7 @@ class Call:
 def calls(client: TestClient) -> tuple[list[Call], list[Call], list[str]]:
     """Every call of every module: from the service's own description (/openapi.json is there in practice mode), and from the modules themselves with the roles that each call
     asks for. Second: the calls that the description hides. Third: the addresses of the WebSockets."""
-    roles: dict[tuple[str, str], frozenset[str] | None] = {}
+    own: dict[tuple[str, str], tuple[frozenset[str] | None, int]] = {}
     sockets = []
     for name in names():
         for path, route in _routes(importlib.import_module(f"school.modules.{name}.api").router, f"/{name}"):
@@ -174,14 +180,14 @@ def calls(client: TestClient) -> tuple[list[Call], list[Call], list[str]]:
                 sockets.append(path)
             for method in getattr(route, "methods", None) or ():
                 if method not in ("HEAD", "OPTIONS"):
-                    roles[method, _plain(path)] = _roles(getattr(route, "dependant", None))
+                    own[method, _plain(path)] = _roles(getattr(route, "dependant", None)), getattr(getattr(route, "endpoint", None), "most_bytes", MOST_BYTES)
     found = []
     for path, methods in client.get("/openapi.json").json()["paths"].items():
         for method, op in methods.items():
             if method in ("get", "post", "put", "patch", "delete"):
-                found.append(Call(method.upper(), path, path.split("/")[1], bool(op.get("x-open")) or path == "/health", op, roles.pop((method.upper(), _plain(path)), None)))
+                found.append(Call(method.upper(), path, path.split("/")[1], bool(op.get("x-open")) or path == "/health", op, *own.pop((method.upper(), _plain(path)), (None, MOST_BYTES))))
     seen = {(c.method, _plain(c.path)) for c in found}
-    return found, [Call(m, p, p.split("/")[1], False, {}, r) for (m, p), r in roles.items() if (m, _plain(p)) not in seen], sockets
+    return found, [Call(m, p, p.split("/")[1], False, {}, *says) for (m, p), says in own.items() if (m, _plain(p)) not in seen], sockets
 
 
 def _routes(router, front: str):
@@ -230,7 +236,8 @@ def _plain(path: str) -> str:
 PROGRAM = {"program"}  # no person at all: another program with a key (module 11). A person is refused with 401: his sign-in is no key
 # Modules that ask in a function of their own, not with people.need: whom it lets through. Without a line here the attack still tries the call, but not "every wrong role".
 OWN_WAY = {("licences", "admin"): {"platform_admin"}, ("people", "uavatar_admin"): {"platform_admin"}, ("studio", "maker.<locals>.allowed"): {"teacher", "platform_admin"},
-           ("machines", "our_admin"): {"platform_admin"}, ("links", "program.<locals>.allowed"): PROGRAM}
+           ("machines", "our_admin"): {"platform_admin"}, ("links", "program.<locals>.allowed"): PROGRAM,
+           ("um", "admin"): {"platform_admin"}}
 
 
 def _roles(dependant) -> frozenset[str] | None:
@@ -331,7 +338,7 @@ class Builder:
 def _before(path: str, name: str) -> str:
     """The word before {name} in the address names the table: /classroom/sessions/{id} -> sessions."""
     parts = path.split("/")
-    i = parts.index("{%s}" % name)
+    i = next(n for n, part in enumerate(parts) if "{%s}" % name in part)  # also "{language}.xlsx"
     return parts[i - 1] if i > 0 else name
 
 
@@ -431,6 +438,7 @@ def _run(client: TestClient, heavy: bool) -> Report:
     report, started = Report(), time.monotonic()
     spec = client.get("/openapi.json").json()
     found, hidden, sockets = calls(client)
+    found = [c for c in found if not only() or c.module in only()]
     report.routes, report.modules, report.sockets = len(found), {c.module for c in found}, sockets
     report.own_way = [c.name for c in found if c.roles is None and not c.open]
     for call in hidden:
@@ -479,13 +487,13 @@ def _run(client: TestClient, heavy: bool) -> Report:
         for text in (texts if heavy else [texts[i % len(texts)]]):
             attempt(client, report, call, UAVATAR, f"hostile {text}", Builder(spec, other, "zero", text), strangers[UAVATAR])
             attempt(client, report, call, UAVATAR, f"a school's ids, hostile {text}", Builder(spec, own, "pool", text), strangers[UAVATAR])
-    for call in found:  # a body larger than the service takes: refused at the door
+    for call in found:  # a body larger than this call takes: refused at the door
         if "application/json" in call.op.get("requestBody", {}).get("content", {}):
             path = Builder(spec, other, "zero", "plain").request(call)["path"]
-            answer = client.request(call.method, path, headers={"X-Stand-In": "admin@haifa", "Content-Type": "application/json"}, content=TOO_LARGE)
+            answer = client.request(call.method, path, headers={"X-Stand-In": "admin@haifa", "Content-Type": "application/json"}, content=b'{"x": "' + b"x" * call.most + b'"}')
             report.calls += 1
             if answer.status_code != 413:
-                report.add(Finding("mistake" if answer.status_code >= 500 else "huge", call.module, call.name, "admin@haifa", "a body of more than 1 MB", f"{answer.status_code}"))
+                report.add(Finding("mistake" if answer.status_code >= 500 else "huge", call.module, call.name, "admin@haifa", f"a body of more than {call.most // 2**20} MB", f"{answer.status_code}"))
     report.seconds = time.monotonic() - started
     return report
 

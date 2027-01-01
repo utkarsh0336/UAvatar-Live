@@ -1,0 +1,46 @@
+# The server in front of the school: https, the pages, and the way to the service (docs/school/papers/SERVER.md).
+# now/now.caddy is written by server.py: which copies of the service answer, and which version of the pages is shown.
+{
+	admin unix//run/caddy/admin.sock
+	# certificates come from Let's Encrypt by themselves, and whoever comes with http is sent to https
+	servers {
+		protocols h1 h2
+	}
+}
+
+import now/now.caddy
+
+{$SCHOOL_HOST} {
+	encode zstd gzip
+
+	handle_path /school-api/* {
+		route {
+			# What belongs to one lesson goes always to the same copy of the service: it keeps the live voice, the face and the teacher's own board of this lesson in its memory
+			request_header -X-School-Lesson
+			@lesson path_regexp lesson ^/(?:classroom/(?:sessions|live)|camera/(?:sessions|attention))/([0-9a-f-]{36})
+			request_header @lesson X-School-Lesson {re.lesson.1}
+			reverse_proxy {
+				import copies
+				lb_policy header X-School-Lesson {
+					fallback least_conn
+				}
+				lb_try_duration 5s
+				health_uri /health
+				health_interval 5s
+				health_timeout 4s
+				flush_interval -1
+				stream_close_delay 30s
+			}
+		}
+	}
+
+	handle {
+		import pages
+	}
+}
+
+# Only for the look of Docker whether this server still answers
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	respond 200
+}

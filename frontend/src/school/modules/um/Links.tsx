@@ -9,10 +9,10 @@ import { useDo } from "./bits";
 interface School { id: string; name: string; interface: string; keys_active: number }
 interface Wish { kind: string; school_id: string; school: string; at: string }
 interface Key { id: string; name: string; scopes: string[]; last_used_at: string | null; state: "active" | "ended" | "revoked"; practice: boolean; school: string; school_id: string }
-/** How far each link is. works: the schools use it. account: it needs an account that only the school or the owner can open, and is not built before. plan: not begun. */
-const LINKS: { key: string; icon: IcName; state: "works" | "account" | "plan" }[] = [
-  { key: "excel", icon: "file", state: "works" }, { key: "program", icon: "school", state: "works" }, { key: "google", icon: "users", state: "account" }, { key: "teams", icon: "chat", state: "account" },
-  { key: "books", icon: "book", state: "account" }, { key: "signin", icon: "key", state: "account" }, { key: "moodle", icon: "list", state: "plan" }, { key: "lti", icon: "plug", state: "plan" },
+/** How far each link is. works: the schools use it. account: built and tried with a practice program only; the real one needs an account or values that only the school or the owner has. */
+const LINKS: { key: string; icon: IcName; state: "works" | "account"; entry?: boolean }[] = [
+  { key: "excel", icon: "file", state: "works" }, { key: "program", icon: "school", state: "works" }, { key: "google", icon: "users", state: "account", entry: true }, { key: "teams", icon: "chat", state: "account", entry: true },
+  { key: "books", icon: "book", state: "works" }, { key: "signin", icon: "key", state: "account", entry: true }, { key: "moodle", icon: "list", state: "account" }, { key: "lti", icon: "plug", state: "account" },
 ];
 
 /** Canvas "UmLinks": the other programs of a school, what works today and which school asked for which. */
@@ -25,10 +25,10 @@ export function Links() {
   return (
     <Page title={t("kit.tab.um.links")} act={<Btn icon="key" onClick={() => setOpen("keys")}>{t("um.links.programmers")}</Btn>}>
       <Doors n={4} label={t("kit.tab.um.links")} doors={LINKS.map(({ key, icon, state }) => ({
-        key, icon, kind: state === "plan" ? "off" : "acc", name: t(`um.links.l.${key}`), open: () => setOpen(key),
-        foot: <Say kind={state === "works" ? "good" : state === "account" ? "off" : "wait"} icon={state === "account" ? "lock" : undefined}>{t(`um.links.s.${state}`)}</Say>,
+        key, icon, name: t(`um.links.l.${key}`), open: () => setOpen(key),
+        foot: <Say kind={state === "works" ? "good" : "off"} icon={state === "account" ? "lock" : undefined}>{t(`um.links.s.${state}`)}</Say>,
       }))} />
-      {one && (one.state === "works" ? <Works link={one.key} keys={() => setOpen("keys")} onClose={close} /> : <Wanted link={one.key} planned={one.state === "plan"} schools={schools.data} wishes={wishes.data.filter((w) => w.kind === one.key)} again={wishes.again} onClose={close} />)}
+      {one && (one.state === "works" ? <Works link={one.key} keys={() => setOpen("keys")} onClose={close} /> : <Wanted link={one.key} entry={!!one.entry} schools={schools.data} wishes={wishes.data.filter((w) => w.kind === one.key)} again={wishes.again} onClose={close} />)}
       {open === "keys" && <Keys schools={schools.data} again={schools.again} onClose={close} />}
     </Page>
   );
@@ -55,7 +55,7 @@ function Works({ link, keys, onClose }: { link: string; keys: () => void; onClos
 }
 
 /** Canvas "UmLinksGoogle". No mail goes out from here, so a school is put on the list, and the steps can be printed for a talk with it. */
-function Wanted({ link, planned, schools, wishes, again, onClose }: { link: string; planned: boolean; schools: School[]; wishes: Wish[]; again: () => void; onClose: () => void }) {
+function Wanted({ link, entry, schools, wishes, again, onClose }: { link: string; entry: boolean; schools: School[]; wishes: Wish[]; again: () => void; onClose: () => void }) {
   const { t } = useTexts(), { busy, no, run } = useDo(), [school, setSchool] = useState("");
   const open = schools.filter((s) => !wishes.some((w) => w.school_id === s.id)), name = schools.find((s) => s.id === school)?.name ?? "";
   const put = () => run(() => call("PUT", `/links/wishes/${link}?school=${school}`), t("um.links.on_list", { name })).then((ok) => ok && (again(), setSchool("")));
@@ -63,8 +63,8 @@ function Wanted({ link, planned, schools, wishes, again, onClose }: { link: stri
   return (
     <Sheet title={t(`um.links.l.${link}`)} sub={t(`um.links.sub.${link}`)} onClose={onClose} foot={<><Btn onClick={onClose}>{t("kit.close")}</Btn><Btn kind="primary" icon="plus" busy={busy} disabled={!school} onClick={put}>{t("um.links.put")}</Btn></>}>
       <Wrong error={no} />
-      <Note kind="wait" title={t(planned ? "um.links.planned" : "um.links.account")}>{t(planned ? "um.links.planned_why" : "um.links.account_why")}</Note>
-      {!planned && <Numbered link={link} />}
+      <Note kind="wait" title={t("um.links.account")} act={entry ? <Btn small href="/links/clients">{t("um.links.entry")}</Btn> : undefined}>{t("um.links.account_why")}</Note>
+      <Numbered link={link} />
       <Lines>
         <Fold icon="school" label={t("um.links.asked")} value={wishes.map((w) => w.school).join(", ") || t("um.links.nobody")}>
           {wishes.length > 0 && <Lines>{wishes.map((w) => <Line key={w.school_id} name={w.school} right={<Btn small busy={busy} onClick={() => off(w)}>{t("um.links.off")}</Btn>} />)}</Lines>}

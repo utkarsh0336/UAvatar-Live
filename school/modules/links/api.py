@@ -3,16 +3,16 @@
     /links/keys ...        keys for other programs: the school office makes them (or UAvatar's admin, for one school), shown once, kept as a hash
     /links/v1/...          what another program may read with a key: the school, its classes, the students and teachers of a class, the OneRoster zip
     /links/lists ...       the student list in and out: OneRoster 1.2 (CSV in a zip) and Excel; in with a preview first, then all of it or nothing
-    /links/accounts ...    Google Workspace and Microsoft 365, prepared: the settings are kept, nothing is sent, the state says "account needed"
+    /links/accounts ...    Google Workspace and Microsoft 365: the settings (accounts.py), the sign-in (oidc.py), Classroom and Teams (rooms.py)
+    /links/source ...      the lists that come by themselves each night over OneRoster (runs.py), and the marks that go back (marks.py)
+    /links/lti ...         lessons and quizzes that open from a course in Moodle (lti.py)
+    /links/practice/...    stand-ins for the programs of others, only on a PC (stands.py)
 """
 from __future__ import annotations
 
-import asyncio
-import contextvars
 import json
 import re
-from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -25,17 +25,20 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
 from school import db, events
+from school.languages import Language
 from school.limits import takes_files
 from school.offers import ask
 from school.people import Person, need
 from school.problems import Refused
 from school.settings import port, practice
 
-from . import excel, files, roster, wishes
+from . import accounts, arrive, excel, files, lti, marks, oidc, rooms, roster, runs, stand_rooms, stands, wishes, writes  # noqa: F401 - stand_rooms puts itself among the practice programs
+from .aside import aside
 from .keys import SCOPES, interface, make, program, revoke_seen, state, written
 
 router = APIRouter()
-router.include_router(wishes.router)
+for part in (wishes, runs, stands, writes, arrive, lti, marks, accounts, oidc, rooms):
+    router.include_router(part.router)
 
 
 class Utf8(JSONResponse):
@@ -109,9 +112,10 @@ def schools(me: Person = need("platform_admin")) -> list[School]:
 
 class NewKey(BaseModel):
     name: str = Field(min_length=1, max_length=80)
-    scopes: list[Literal["classes.read", "students.read", "teachers.read", "oneroster.read"]] = Field(min_length=1, max_length=4)
+    scopes: list[Literal["classes.read", "students.read", "teachers.read", "oneroster.read", "students.write", "seats.write"]] = Field(min_length=1, max_length=6)
     days: int = Field(default=90, ge=1, le=365)
     per_minute: int = Field(default=60, ge=1, le=600)
+    writes_a_day: int = Field(default=200, ge=1, le=5000)  # only for a key that may write: so many changes in one day
 
     @field_validator("name")
     @classmethod
@@ -128,6 +132,8 @@ class Key(BaseModel):
     prefix: str
     scopes: list[str]
     per_minute: int
+    writes_a_day: int
+    wrote_today: int
     expires_at: datetime
     made_by_name: str
     made_at: datetime
@@ -146,7 +152,7 @@ class MadeKey(Key):
 
 
 KEY_ROW = """select id, name, prefix, scopes, per_minute, expires_at, made_by_name, made_at, revoked_at, revoked_by_name, revoked_why, last_used_at, uses, practice,
-                    (select time_zone from core.school) as zone from links.key"""
+                    writes_a_day, case when wrote_on = current_date then wrote else 0 end as wrote_today, (select time_zone from core.school) as zone from links.key"""
 
 
 def _key(row: dict) -> dict:
@@ -168,9 +174,9 @@ def new_key(new: NewKey, school: UUID | None = None, me: Person = need("school_a
     with office(me, school) as (c, who):
         if interface(c, who.school_id) != "on":
             raise Refused(403, "The licence of this school does not have the interface for other programs.", "The school office asks UAvatar for it.", code="no_interface")
-        row = c.execute("""insert into links.key (school_id, name, prefix, hash, scopes, per_minute, expires_at, made_by, made_by_name)
-                           values (%s, %s, %s, %s, %s, %s, now() + %s, %s, %s) returning id""",
-                        (who.school_id, new.name, prefix, hashed, sorted(set(new.scopes)), new.per_minute, timedelta(days=new.days), me.id, me.name)).fetchone()
+        row = c.execute("""insert into links.key (school_id, name, prefix, hash, scopes, per_minute, writes_a_day, expires_at, made_by, made_by_name)
+                           values (%s, %s, %s, %s, %s, %s, %s, now() + %s, %s, %s) returning id""",
+                        (who.school_id, new.name, prefix, hashed, sorted(set(new.scopes)), new.per_minute, new.writes_a_day, timedelta(days=new.days), me.id, me.name)).fetchone()
         events.audit(c, who, "key.made", str(row["id"]), name=new.name, scopes=sorted(set(new.scopes)), days=new.days, per_minute=new.per_minute,
                      by="uavatar" if who is not me else "office")
         made = _key(c.execute(f"{KEY_ROW} where id = %s", (row["id"],)).fetchone())
@@ -317,7 +323,7 @@ def oneroster_out(me: Person = need("school_admin")) -> Response:
 
 
 @router.get("/lists/students.xlsx", response_class=Response, responses={200: {"content": {XLSX: {}}}})
-def excel_out(language: Literal["en", "he", "ar"] = "en", me: Person = need("school_admin")) -> Response:
+def excel_out(language: Language = "en", me: Person = need("school_admin")) -> Response:
     with db.school(me) as c:
         data = excel.write_excel(roster.read_school(c), language)
         events.audit(c, me, "roster.exported", me.school_id, format="excel")
@@ -337,21 +343,6 @@ def _plan(c: psycopg.Connection, data: bytes, answers: dict[str, str]) -> tuple[
     clock, kind, faults = files.Clock(), files.kind_of(data), files.Faults()
     r = files.read_oneroster(data, faults, roster.today(c), clock) if kind == "oneroster" else excel.read_excel(data, faults, roster.current_year(c), clock)
     return roster.plan(c, r, kind, faults, answers, clock), kind, r.where, files.shown(r.org_name)
-
-
-# Lists are read and compared beside the calls of everybody else: two at the same time in the whole service, and one of each school. The others wait or hear "busy".
-_workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="links-list")
-_busy: set[str] = set()
-
-
-async def _aside(me: Person, work: Callable[[], dict | Response]) -> dict | Response:
-    if me.school_id in _busy:  # only ever touched on the event loop
-        raise Refused(429, "Another list of this school is being read right now.", "Wait until it is finished and send this one again.", code="list_busy")
-    _busy.add(me.school_id)
-    try:
-        return await asyncio.get_running_loop().run_in_executor(_workers, contextvars.copy_context().run, work)
-    finally:
-        _busy.discard(me.school_id)
 
 
 def _answers(text: str) -> dict[str, str]:
@@ -380,7 +371,7 @@ async def preview(file: UploadFile = File(...), answers: str = Form("{}", max_le
             said = p.shown(kind, where) | {"source": source}  # the school that a OneRoster list names, so that the office sees whose list it is
         return Utf8(said)
 
-    return await _aside(me, work)
+    return await aside(me, work)
 
 
 @router.post("/lists/import")
@@ -405,99 +396,11 @@ async def bring_in(file: UploadFile = File(...), plan: str = Form(..., max_lengt
         except psycopg.IntegrityError:  # somebody else has changed the school in this very moment
             raise changed from None
 
-    return await _aside(me, work)
+    return await aside(me, work)
 
 
 # ---- Google and Microsoft, prepared
 
-PROVIDERS = ("google", "microsoft")
-
-
-class Account(BaseModel):
-    provider: Literal["google", "microsoft"]
-    state: Literal["account_needed"]
-    domain: str
-    tenant: str
-    client_id: str
-    sign_in: bool
-    rosters: bool
-    classes: bool
-    saved_by_name: str
-    saved_at: datetime | None
-    zone: str
-    redirect: str  # the address that the owner enters at Google or Microsoft; on a server always https
-
-
-class AccountSettings(BaseModel):
-    domain: str = Field(default="", max_length=253)
-    tenant: str = Field(default="", max_length=36)
-    client_id: str = Field(default="", max_length=200)
-    sign_in: bool = False
-    rosters: bool = False
-    classes: bool = False
-
-    @field_validator("domain", "tenant", "client_id")
-    @classmethod
-    def trimmed(cls, v: str) -> str:
-        v = v.strip()
-        if files.bad(v) or " " in v:
-            raise ValueError("no spaces or control signs")
-        return v
-
-
-DOMAIN = re.compile(r"^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
-GUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-GOOGLE_CLIENT = re.compile(r"^[0-9]{6,30}-[0-9a-z]{10,64}\.apps\.googleusercontent\.com$")
-
-
-def _redirect(request: Request, provider: str) -> str:
-    """Where Google or Microsoft would send a person back after signing in. On a PC the own address; a server has only https."""
-    host = request.headers.get("host", f"127.0.0.1:{port()}")
-    return f"{'http' if practice() else 'https'}://{host}/links/accounts/{provider}/back"
-
-
-class WayBack(BaseModel):
-    provider: Literal["google", "microsoft"]
-    redirect: str
-
-
-@router.get("/ways-back")
-def ways_back(request: Request, me: Person = need("platform_admin")) -> list[WayBack]:
-    """The two addresses that UAvatar enters once at Google and at Microsoft: the same for every school."""
-    return [{"provider": p, "redirect": _redirect(request, p)} for p in PROVIDERS]
-
-
-def _accounts(c: psycopg.Connection, request: Request) -> list[dict]:
-    rows = {r["provider"]: r for r in c.execute("select provider, state, domain, tenant, client_id, sign_in, rosters, classes, saved_by_name, saved_at from links.account").fetchall()}
-    empty = {"state": "account_needed", "domain": "", "tenant": "", "client_id": "", "sign_in": False, "rosters": False, "classes": False, "saved_by_name": "", "saved_at": None}
-    zone = c.execute("select time_zone from core.school").fetchone()["time_zone"]
-    return [{"provider": p, **(rows.get(p) or empty), "redirect": _redirect(request, p), "zone": zone} for p in PROVIDERS]
-
-
-@router.get("/accounts")
-def accounts(request: Request, me: Person = need("school_admin")) -> list[Account]:
-    with db.school(me) as c:
-        return _accounts(c, request)
-
-
-@router.put("/accounts/{provider}")
-def save_account(provider: Literal["google", "microsoft"], settings: AccountSettings, request: Request, me: Person = need("school_admin")) -> Account:
-    """Only kept: nothing is sent to Google or Microsoft, and the state stays "account needed" until the owner has made the free developer entry."""
-    domain, tenant, client = settings.domain.lower(), settings.tenant.lower(), settings.client_id
-    if domain and not DOMAIN.match(domain):
-        raise Refused(422, "This is not a domain like school.example.org.", code="bad_domain", )
-    if tenant and (provider != "microsoft" or not GUID.match(tenant)):
-        raise Refused(422, "The tenant of Microsoft is a GUID like 00000000-0000-0000-0000-000000000000.", code="bad_tenant")
-    if client and not (GOOGLE_CLIENT.match(client) if provider == "google" else GUID.match(client.lower())):
-        raise Refused(422, "This is not a client ID of this provider.", code="bad_client")
-    with db.school(me) as c:
-        c.execute("""insert into links.account (school_id, provider, domain, tenant, client_id, sign_in, rosters, classes, saved_by_name, saved_at)
-                     values (%s, %s, %s, %s, %s, %s, %s, %s, %s, now())
-                     on conflict (school_id, provider) do update set domain = excluded.domain, tenant = excluded.tenant, client_id = excluded.client_id,
-                       sign_in = excluded.sign_in, rosters = excluded.rosters, classes = excluded.classes, saved_by_name = excluded.saved_by_name, saved_at = now()""",
-                  (me.school_id, provider, domain, tenant, client if provider == "google" else client.lower(), settings.sign_in, settings.rosters, settings.classes, me.name))
-        events.audit(c, me, "account.saved", provider, domain=domain, tenant=tenant, client_id=bool(client), sign_in=settings.sign_in, rosters=settings.rosters, classes=settings.classes)
-        return next(a for a in _accounts(c, request) if a["provider"] == provider)
 
 
 # ---- the start page of this part
@@ -515,12 +418,14 @@ class Overview(BaseModel):
 
 @router.get("/overview")
 def overview(request: Request, school: UUID | None = None, me: Person = need("school_admin", "platform_admin")) -> Overview:
+    ours = accounts.ours()
     with office(me, school) as (c, who):
         row = c.execute("""select (select count(*) from links.key where revoked_at is null and expires_at > now()) as keys_active, (select count(*) from links.key) as keys_all,
                                   (select count(*) from core.person where kind = 'student' and left_on is null) as students, (select count(*) from core.class) as classes,
                                   coalesce((select k.uid from core.class k join core.year y on y.id = k.year_id order by y.starts_on desc, k.grade, k.name limit 1), '') as example_class""").fetchone()
         row["interface"] = interface(c, str(who.school_id))
-    return {**row, "accounts_needed": len(PROVIDERS), "address": f"http://127.0.0.1:{port()}" if practice() else f"https://{request.headers.get('host', '')}"}
+        settings = accounts.shown(c, request, ours)
+    return {**row, "accounts_needed": sum(a.state == "account_needed" for a in settings), "address": f"http://127.0.0.1:{port()}" if practice() else f"https://{request.headers.get('host', '')}"}
 
 
 __all__ = ["router", "SCOPES"]

@@ -16,23 +16,26 @@ import zipfile
 from functools import cache
 from typing import Literal
 
-from fastapi import APIRouter, File, Query, UploadFile
+from fastapi import APIRouter, File, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from school import db, events
+from school.languages import ALL, CODES, FIRST, Language
 from school.limits import takes_files
 from school.people import Person, need
 from school.problems import Refused
 from school.settings import REPO
 
+from . import lessons, state, texts as of_pages
 from .offers import of
 
 router = APIRouter()
+router.include_router(lessons.router)
 EVERYONE = ("student", "teacher", "school_admin", "guardian", "platform_admin")
 IN_A_SCHOOL = ("student", "teacher", "school_admin", "guardian")
-Code = Literal["en", "he", "ar"]
-# English is the language of the code; the texts in Hebrew and Arabic are a first version until native speakers have checked them (task 7.6).
-LANGUAGES = [("en", "English", "ltr", "works"), ("he", "עברית", "rtl", "first_version"), ("ar", "العربية", "rtl", "first_version")]
+Code = Language
+# English is the language of the code; the texts in the others are a first version until native speakers have checked them (task 7.6).
+LANGUAGES = [(t.code, t.name, t.dir, "works" if t.code == FIRST else "first_version") for t in ALL]
 PAGES = REPO / "frontend/src/school"
 FORMS = re.compile(r"\.(zero|one|two|few|many|other)$")
 
@@ -110,11 +113,48 @@ def texts(me: Person = need(*EVERYONE)) -> list[Texts]:
     return [Texts(module=m, **c) for m, c in _texts().items()]
 
 
+class Wrong(BaseModel):
+    key: str
+    what: Literal["places", "form", "code", "long", "unknown", "twice", "file", "missing"]
+    text: str
+
+
+class Read(BaseModel):
+    texts: int = Field(description="So many texts stand in the file.")
+    changed: int = Field(description="So many of them are other words than now.")
+    wrong: list[Wrong]
+
+
+@router.get("/state")
+def what_is_there(me: Person = need("platform_admin", "school_admin", "teacher")) -> list[state.OfLanguage]:
+    """For each language: the texts of the pages, the lessons, the ear and the voice: ready, or what is missing."""
+    return state.of_all(me)
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get("/texts/{language}.xlsx", response_class=Response, responses={200: {"content": {XLSX: {}}}})
+def texts_of(language: Code, me: Person = need("platform_admin")) -> Response:
+    """All texts of the pages in this language beside the English ones, for a translator, with an empty column for better words."""
+    return Response(of_pages.export(language), media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="uavatar-texts-{language}.xlsx"'})
+
+
+@router.post("/texts/{language}/check")
+@takes_files(megabytes=10)
+async def check_texts(language: Code, file: UploadFile = File(...), me: Person = need("platform_admin")) -> Read:
+    """What came back from the translator: read and checked, and nothing is kept. The better words come into the pages with the command of texts.py, because they are part of the program."""
+    import anyio
+    content = await file.read(10 * 1024 * 1024 + 1)
+    found = await anyio.to_thread.run_sync(of_pages.check, language, content)
+    return Read(texts=found.texts, changed=len(found.changed), wrong=[Wrong(**w) for w in found.wrong[:200]])
+
+
 @router.get("/mine")
 def mine(me: Person = need(*EVERYONE)) -> Mine:
     """Everybody may ask, so that a page never meets a "no" here. The people of UAvatar belong to no school: their language stays in the browser."""
     if not me.school_id:
-        return Mine(language=me.language if me.language in ("en", "he", "ar") else "en", chosen=False)
+        return Mine(language=me.language if me.language in CODES else FIRST, chosen=False)
     with db.school(me) as c:
         chosen = c.execute("select 1 from languages.choice where person_id = %s", (me.id,)).fetchone()
         return Mine(language=of(c, me.id), chosen=bool(chosen))

@@ -8,6 +8,10 @@
     proof                Modal's own lists: nothing runs (ours or else), and the Volumes with what they cost a day
     stop-all             stops every app and container of ours, then the proof
     prove-stop           a container that waits on a quarter core, stopped from here while it runs (practice, a few cents at most)
+    ready [job]          before every start: what is missing, each thing by its name, within a minute and without a card. job: button (everything behind the button), pictures, clips,
+                         voice, film, lesson, or a step a to f. --here: only what this PC knows, nothing is asked at Modal. --json: for a program
+    limits               the owner's limits for the month that runs, asked one after the other: dollars for everything at Modal, for each step, and rupees for one run with the
+                         button. They lie only in the private folder. Limits of an earlier month never count
     plan                 seconds and dollars of every step, from today's prices; writes <private>/rented/modal/plan.md
     spent                the ledger of this month beside the bill of Modal, and the Volumes
     fill [ids]           the models into the Volume, without a GPU
@@ -33,14 +37,21 @@
     talk [port] [--practice]  the page "Talk with Eitan" for our admin on http://127.0.0.1:8797: price, what is left, one button (step e);
                          --practice: the same way without a card, with the stand-ins
     fetch <run>          everything of a run onto this PC, with a check that every file opens
-    clean practice|wan|speaking|apt|all  deletes what the stand-ins made (after the practice), the whole Wan model (after step d), the model of the speaking films (after
-                         they are fetched), AptAvatar (after its test), or both Volumes (at the end)
+    home <run>           fetch, and then what was made goes into the avatar as its next try: the voice add-on of step f, its reading, voices, pictures, poses.
+                         Clips and expressions are not taken: they are looked at and chosen (choose)
+    clean practice|wan|speaking|apt|led|all  deletes what the stand-ins made (after the practice), the whole Wan model (after step d), the model of the speaking films (after
+                         they are fetched), AptAvatar (after its test), the model that follows a film, or both Volumes (at the end)
     setup                makes envs/modal
+
+The name of a run holds its day: b-twelve-20270104, and -2 for a second one on that day. `spent` names them all. A run that broke off goes on under its name.
+Behind step, practise, fetch, home, choose, again and judge: --avatar <id> for whom it is. Without it: eitan.
 """
 from __future__ import annotations
 
 import getpass
 import json
+import os
+import re
 import sys
 from pathlib import Path
 
@@ -135,8 +146,8 @@ The order: a, b, fetch, judge and choose from b's tries, then c; d, e and f afte
 {rows}
 
 Stored: all models about {said['storage_a_day']['whole_models_140_gib']} dollars a day, without Wan about {said['storage_a_day']['without_wan_22_gib']}: `python -m trainer gpu clean wan` right after d is fetched.
-The Volumes this month: {st['so_far']:.2f} dollars stored until now, {st['to_come']:.2f} still to come until Wan is deleted on {cloud.STORED['wan'][2]} and the rest on {cloud.STORED['rest'][2]}
-(a day more for each day either is late); the wall of the month keeps {stored:.2f} for them.
+The Volumes this month: {st['so_far']:.2f} dollars stored until now, {st['to_come']:.2f} still to come until the month ends (nothing is planned to be deleted);
+the wall of the month keeps {stored:.2f} for them (0: Modal gives it back).
 
 Worst case, every step at its whole wall (4 cores and 48 GiB as limits, the container ending by its own time limit): a {cloud.STEPS['a']:.2f}, b {cloud.STEPS['b']:.2f}, c {cloud.STEPS['c']:.2f},
 then the month cuts: d at most {max(0.0, cloud.MONTH - cloud.STEPS['e'] - stored - practice - book.get('start', 0.0) - cloud.STEPS['a'] - cloud.STEPS['b'] - cloud.STEPS['c']):.2f}, e at most {cloud.STEPS['e']:.2f},
@@ -159,6 +170,12 @@ def main(words: list[str]) -> int:
         print(__doc__)
         return 0
     try:
+        if "--avatar" in rest:  # for whom: everything below asks cloud.who(), also in the container
+            at = rest.index("--avatar")
+            if not re.fullmatch(r"[a-z0-9-]{1,40}", "".join(rest[at + 1:at + 2])):
+                raise cloud.Refused("--avatar needs the id of an avatar on this PC, for example --avatar noa")
+            os.environ["TRAINER_WHO"] = rest[at + 1]
+            del rest[at:at + 2]
         if word == "key":
             _say(key(rest))
         elif word == "modal":
@@ -173,6 +190,19 @@ def main(words: list[str]) -> int:
             return 0 if said["nothing_runs"] else 3
         elif word == "stop-all":
             _say({"stopped": cloud.stop_all(), "proof": cloud.proof()})
+        elif word == "ready":
+            from . import ready
+            jobs = [w for w in rest if not w.startswith("--")]
+            if set(rest) - {"--here", "--json", *jobs} or len(jobs) > 1:
+                raise cloud.Refused("ready [job] [--here] [--json]")
+            said = ready.check(jobs[0] if jobs else "button", ask="--here" not in rest)
+            _say(said if "--json" in rest else ready.shown(said))
+            return 0 if said["may"] else 3
+        elif word == "limits":
+            from . import ready
+            _say(ready.limits(rest))
+        elif word == "home" and len(rest) == 1:
+            _say(prompt14.home(rest[0]))
         elif word == "plan":
             _say(plan())
         elif word == "spent":
@@ -291,10 +321,10 @@ def _listing(path: str) -> list[dict]:
 
 def clean(what: str) -> dict:
     """Stored gigabytes cost every day: the Wan model after step d, everything at the end of December."""
-    if what in ("wan", "speaking", "apt"):
+    if what in ("wan", "speaking", "apt", "led"):
         from ..store import MODELS
 
-        model = MODELS[{"wan": "clips-full", "speaking": "speaking", "apt": "speaking-films"}[what]].folder
+        model = MODELS[{"wan": "clips-full", "speaking": "speaking", "apt": "speaking-films", "led": "clips-led"}[what]].folder
         cloud.cli("volume", "rm", "-r", "uavatar-models", f"/{model}", seconds=600)
         _deleted(what)
         return {"deleted": f"uavatar-models/{model}"}
@@ -320,7 +350,7 @@ def clean(what: str) -> dict:
         for name in ("modal-proxy-key", "modal-proxy-secret"):
             keys.forget(name)
         return {"deleted": ["uavatar-models", "uavatar-work"], "proxy_tokens": tokens}
-    raise cloud.Refused("clean practice | clean wan | clean speaking | clean apt | clean all")
+    raise cloud.Refused("clean practice | clean wan | clean speaking | clean apt | clean led | clean all")
 
 
 if __name__ == "__main__":

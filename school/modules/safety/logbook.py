@@ -25,21 +25,21 @@ EXPORTS = 5  # by one person on one day
 
 # Which words of a line belong to which part of the platform. A word that nobody named here stands for itself.
 PARTS: dict[str, tuple[str, ...]] = {
-    "people": ("people",), "masters": ("masters",), "classroom": ("session",), "learning": ("quiz", "question", "mark", "marks"), "lessons": ("lesson",),
-    "knowledge": ("knowledge",), "library": ("library",), "studio": ("avatar", "consent", "training"), "reports": ("report",), "licences": ("licence", "plan", "switch", "invoice"),
-    "languages": ("language",), "access": ("access",), "box": ("box",), "camera": ("camera",), "links": ("key", "roster", "account", "school", "year", "class", "student"), "machines": ("machines",),
+    "people": ("people",), "masters": ("masters",), "classroom": ("session",), "learning": ("quiz", "question", "mark", "marks", "answer"), "lessons": ("lesson",),
+    "knowledge": ("knowledge",), "library": ("library",), "studio": ("avatar", "consent", "training", "lead"), "reports": ("report",), "licences": ("licence", "plan", "switch", "invoice"),
+    "languages": ("language",), "access": ("access",), "box": ("box",), "camera": ("camera",), "links": ("key", "roster", "account", "school", "year", "class", "student", "source", "lti", "known", "client", "rooms", "person", "teacher", "students", "seats"), "machines": ("machines",),
     "safety": ("safety",), "um": ("um",), "pattern": ("notice",)}
 
 # Details that may be read: names of things, fixed words, dates. Never the text of an answer, a question, a remark or a talk.
 SHOWN = {"step", "kind", "language", "languages", "by", "version", "because", "name", "title", "set", "book", "pages", "before", "after", "role", "roles", "school", "plan", "starts_on", "ends_on",
          "functions", "number", "total", "currency", "paid_on", "paid_was", "key", "place", "person", "why", "verdict", "address", "rows", "days", "format", "scope", "domain", "about", "on",
-         "since", "until", "module", "action", "who", "from", "to", "year", "at"}
+         "since", "until", "day", "settings", "models", "kinds", "module", "action", "who", "from", "to", "year", "at"}
 # Where even a number says too much: which mark a student had before and after is for his teacher.
 NOT_OF = {"mark.corrected": {"before", "after"}}
 CHANGED_KNOWLEDGE = ("knowledge.set_book_added", "knowledge.set_book_removed", "knowledge.attached", "knowledge.taken_away", "knowledge.withdrawn", "knowledge.avatar_deleted")
 CHANGED_RIGHTS = ("masters.rights_changed", "masters.guardian_changed")
 # The four questions of the simple pages (/sm/audit, /um/audit), as patterns of LIKE. "changes" is everything that is neither looked at nor a sign-in.
-SEEN = ("report.%", "access.seen", "%.exported", "safety.copy_made", "safety.log_exported")
+SEEN = ("report.%", "access.seen", "safety.seen", "%.exported", "safety.copy_made", "safety.log_exported", "safety.looked", "safety.school_file_taken")
 SIGN_INS = ("people.sign%", "people.factor%", "people.password%", "people.start%", "people.spare%", "people.unlocked")
 GROUPS = {"seen": SEEN, "signins": SIGN_INS, "rights": ("%.rights%", "key.%", "switch.%", "um.%", "camera.switched", "safety.may_changed")}
 NOBODY = "00000000-0000-0000-0000-000000000000"  # the clean-up from the command line, a test
@@ -215,9 +215,11 @@ def whole(c: psycopg.Connection, uavatar: bool) -> bool:
     """The chain of hashes is unbroken: no line was changed, and none was taken away between two others. And the newest line is the one that the database
     noted beside the log when it was written (safety.log_end): so lines taken away at the end show too."""
     table, one, end = ("core.platform_audit", "core.platform_audit_hash", "safety.platform_log_end") if uavatar else ("core.audit", "core.audit_hash", "(select * from safety.log_end where school_id = core.this_school())")
+    start = "safety.platform_log_start" if uavatar else "(select * from safety.log_start where school_id = core.this_school())"  # where it begins since its oldest lines were archived (marks.py)
     return c.execute(f"""select coalesce((select (a.n, a.hash) from {table} a order by a.n desc limit 1) = (select (e.n, e.hash) from {end} e), not exists (select from {table}) and not exists (select from {end}))
-                                and not exists (select from (select a as line, a.n as at_n, a.before_hash as said, a.hash as mine, lag(a.hash, 1, '') over (order by a.n) as really,
-                                                                lag(a.n, 1, 0::bigint) over (order by a.n) as last_n from {table} a) x
+                                and not exists (select from (select a as line, a.n as at_n, a.before_hash as said, a.hash as mine,
+                                                                coalesce(lag(a.hash) over (order by a.n), (select b.hash from {start} b), '') as really,
+                                                                coalesce(lag(a.n) over (order by a.n), (select b.n from {start} b), 0::bigint) as last_n from {table} a) x
                                             where x.said <> x.really or x.at_n <> x.last_n + 1 or x.mine <> {one}(x.line)) as ok""").fetchone()["ok"]
 
 

@@ -10,14 +10,24 @@ interface Last {
   lesson: (Counted & { id: string; day: string; title: string; subject: string }) | null;
   students: { id: string; name: string; present: boolean; group: "" | "got_it" | "nearly" | "not_yet" }[];
 }
+interface Compared {
+  topics: { code: string; name: string; subject: string; a: number | null; b: number | null; enough: boolean }[];
+}
+interface Goals {
+  id: string;
+  subject: string;
+  reached: number;
+  topics: { code: string; name: string; state: "reached" | "begun" | "open" }[];
+}
 const GROUPS = ["got_it", "nearly", "not_yet"] as const;
 
 /** Canvas "TeReports": how the last lesson went, by name; what to explain again; the month. */
 export function Reports() {
-  const { t, language, date } = useTexts(), day = useDay(), k = useClass(), [open, setOpen] = useState<"" | "month" | "send">("");
+  const { t, language, date } = useTexts(), day = useDay(), k = useClass(), [open, setOpen] = useState<"" | "month" | "send" | "compare">("");
   const id = k.open?.id, last = useCall<Last>(id ? `/reports/class/${id}/last` : "");
   const lesson = last.data?.lesson, from = `${(lesson?.day ?? new Date().toLocaleDateString("sv")).slice(0, 8)}01`;
   const month = useCall<ClassReport>(id && last.data ? `/reports/class/${id}?since=${from}` : "");
+  const goals = useCall<Goals[]>(id && open === "month" ? `/reports/class/${id}/goals?language=${language}` : "").data ?? [];
   const topics = (month.data?.class.id === id ? month.data?.topics ?? [] : []).filter((x) => k.mine(x.subject) && x.share !== null), again = topics.filter((x) => x.explain_again).sort((a, b) => a.share! - b.share!)[0];
   const right = topics.reduce((n, x) => n + x.right, 0), marked = topics.reduce((n, x) => n + x.right + x.wrong, 0), name = date(`${from}T12:00:00`, { month: "long" });
   const names = shortNames(last.data?.students.map((s) => s.name) ?? []), silent = last.data?.students.filter((s) => !s.group && s.present).length ?? 0;
@@ -56,19 +66,35 @@ export function Reports() {
         </div>
       )}
       <div><Link href={id ? `/reports/class/${id}` : "/reports"}>{t("te.reports.whole")}</Link></div>
-      <Sheet open={open === "month"} title={t("te.reports.month", { month: name })} sub={t("te.reports.month_sub", { name: k.open?.name ?? "" })} onClose={() => setOpen("")} foot={<><Btn icon="users" href={`/te/students?class=${id}`}>{t("te.reports.students")}</Btn><Btn kind="primary" onClick={() => setOpen("")}>{t("kit.close")}</Btn></>}>
+      <Sheet open={open === "month"} title={t("te.reports.month", { month: name })} sub={t("te.reports.month_sub", { name: k.open?.name ?? "" })} onClose={() => setOpen("")} foot={<><Btn icon="users" href={`/te/students?class=${id}`}>{t("te.reports.students")}</Btn><Btn icon="chart" onClick={() => setOpen("compare")}>{t("te.level.compare")}</Btn><Btn kind="primary" onClick={() => setOpen("")}>{t("kit.close")}</Btn></>}>
         {topics.length ? <><Bars wide="9.5rem" label={t("te.right")} rows={topics.map((x) => ({ name: x.name, value: 100 * x.share!, text: percent(x.share, language) }))} />
-          <Lines><Fold icon="flag" label={t("te.reports.goals")} value={t("te.of", { n: topics.filter((x) => x.reached).length, of: topics.length })}>{topics.some((x) => x.reached) ? <ul className="te-words">{topics.filter((x) => x.reached).map((x) => <li key={x.code} dir="auto">{x.name}</li>)}</ul> : <Quiet>{t("te.reports.goals_none")}</Quiet>}</Fold></Lines></>
+          <Lines>{goals.map((g) => <Fold key={g.id} icon="flag" label={goals.length > 1 ? `${t("te.reports.goals")}, ${g.subject}` : t("te.reports.goals")} value={t("te.of", { n: g.reached, of: g.topics.length })}><ul className="te-words te-words--calm">{g.topics.map((x) => <li key={x.code}><span dir="auto">{x.name}</span>: {t(`te.level.goal.${x.state}`)}</li>)}</ul></Fold>)}</Lines></>
           : <None icon="chart" title={t("te.reports.none")} />}
       </Sheet>
+      {open === "compare" && k.open && <Compare mine={k.mine} klass={k.open} others={k.classes.filter((x) => x.id !== id)} back={() => setOpen("month")} onClose={() => setOpen("")} />}
       {open === "send" && lesson && k.open && <Send klass={k.open} on={lesson.day} from={from} month={name} onClose={() => setOpen("")} />}
     </Page>
   );
 }
 
+/** The class now beside the same class before, or beside another class of this teacher: topics, never students. */
+function Compare({ klass, others, mine, back, onClose }: { klass: { id: string; name: string }; others: { id: string; name: string }[]; mine: (subject: string) => boolean; back: () => void; onClose: () => void }) {
+  const { t, language } = useTexts(), [other, setOther] = useState("before"), { data, error, again } = useCall<Compared>(`/reports/compare?class_id=${klass.id}&language=${language}${other === "before" ? "" : `&with_class=${other}`}`);
+  const sides = [other === "before" ? t("te.level.now") : klass.name, other === "before" ? t("te.level.before") : others.find((o) => o.id === other)?.name ?? ""], topics = data?.topics.filter((x) => x.enough && mine(x.subject)) ?? [];
+  return (
+    <Sheet title={t("te.level.compare")} sub={t("te.level.compare_sub")} onClose={onClose} foot={<><Btn kind="ghost" onClick={back}>{t("kit.back")}</Btn><Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn></>}>
+      <div className="te-field"><b>{t("te.level.with")}</b><Chips label={t("te.level.with")} value={other} options={[{ value: "before", label: t("te.level.before") }, ...others.map((o) => ({ value: o.id, label: t("te.class_n", { name: o.name }) }))]} set={setOther} /></div>
+      <Wrong error={error} again={again} />
+      {!data && !error && <Busy />}
+      {data && !topics.length && <Quiet>{t("te.level.few")}</Quiet>}
+      {topics.map((x) => <section key={x.code} className="te-field"><b dir="auto">{x.name}</b><Bars wide="9.5rem" label={x.name} rows={[{ name: sides[0], value: 100 * x.a!, text: percent(x.a, language) }, { name: sides[1], value: 100 * x.b!, text: percent(x.b, language), colour: "var(--sf-edge)" }]} /></section>)}
+    </Sheet>
+  );
+}
+
 /** Canvas "TeReportsExport". A day goes one level up in the school; everything else is a file. */
 function Send({ klass, on, from, month, onClose }: { klass: { id: string; name: string; in_charge: boolean }; on: string; from: string; month: string; onClose: () => void }) {
-  const { t, language } = useTexts(), day = useDay(), [what, setWhat] = useState<"day" | "month">("day"), [to, setTo] = useState<"file" | "school">("file"), [wrong, setWrong] = useState<Refused>();
+  const { t, language } = useTexts(), day = useDay(), [what, setWhat] = useState<"day" | "month">("day"), [to, setTo] = useState<"file" | "school">("file"), [wrong, setWrong] = useState<Refused>(), evening = useCall<{ at: string; on: boolean }>("/reports/evening").data;
   const go = async () => {
     try {
       if (to === "file") await fetchFile(what === "day" ? `/reports/excel/day?level=teacher&on=${on}&language=${language}` : `/reports/excel/class?id=${klass.id}&since=${from}&language=${language}`);
@@ -84,7 +110,7 @@ function Send({ klass, on, from, month, onClose }: { klass: { id: string; name: 
     <Sheet title={t("te.reports.send")} sub={t("te.class_n", { name: klass.name })} onClose={onClose} foot={<><Btn onClick={onClose}>{t("kit.cancel")}</Btn><Btn kind="primary" icon={up ? "right" : "download"} onClick={go}>{t(up ? "te.reports.send_go" : "te.download")}</Btn></>}>
       <div className="te-field"><b>{t("te.reports.which")}</b><Chips label={t("te.reports.which")} value={what} options={[{ value: "day", label: t("te.reports.day", { day: day(on) }) }, { value: "month", label: month }]} set={(v) => (setWhat(v), v === "month" && setTo("file"))} /></div>
       <div className="te-field"><b>{t("te.reports.where")}</b><Chips label={t("te.reports.where")} value={to} options={[{ value: "file", label: t("te.reports.me") }, ...(what === "day" ? [{ value: "school" as const, label: t(klass.in_charge ? "te.reports.office" : "te.reports.in_charge") }] : [])]} set={setTo} /></div>
-      <Quiet>{t(what === "month" ? "te.reports.month_only" : up ? "te.reports.up_sub" : "te.reports.file_sub")}</Quiet>
+      <Quiet>{t(what === "month" ? "te.reports.month_only" : up ? "te.reports.up_sub" : "te.reports.file_sub")}{up && evening?.on && ` ${t("te.level.evening", { at: evening.at })}`}</Quiet>
       <Wrong error={wrong} />
     </Sheet>
   );

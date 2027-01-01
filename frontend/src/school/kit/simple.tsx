@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { giveBack } from "./focus";
 import { PATHS, type IcName } from "./icons";
 import { link } from "./router";
 import { useTexts } from "./texts";
@@ -84,14 +85,14 @@ export function Part({ title, right, grow, children }: { title?: ReactNode; righ
 export const Quiet = ({ children }: { children: ReactNode }) => <p className="sf-quiet">{children}</p>;
 
 /** A button in the look of the design. kinds: primary (one on a page), soft, line, ghost, warn (leads to a question), danger (the answer that cannot be undone). `href`: it leads to a page. */
-export function Btn({ kind = "line", icon, after, href, small, target, large, wide, round, label, children, className = "", ...rest }: Omit<ComponentProps<typeof Button>, "kind" | "icon"> & {
+export function Btn({ kind = "line", icon, after, href, small, target, large, wide, round, label, id, "aria-labelledby": by, children, className = "", ...rest }: Omit<ComponentProps<typeof Button>, "kind" | "icon"> & {
   kind?: "primary" | "soft" | "line" | "ghost" | "warn" | "danger"; icon?: IcName; after?: IcName; href?: string; target?: "_blank"; large?: boolean; wide?: boolean; round?: boolean; label?: string;
 }) {
   const own = `${{ soft: "sf-btn--soft", warn: "sf-btn--warn" }[kind as "soft"] ?? ""} ${large ? "sf-btn--large" : ""} ${wide ? "sf-btn--wide" : ""} ${round ? "sf-btn--round" : ""} ${children ? "" : "sf-btn--icon"} ${className}`.replace(/\s+/g, " ").trim();
   const base = kind === "line" || kind === "soft" || kind === "warn" ? "secondary" : kind;
   const inner = <>{icon && <Ic name={icon} size={small ? 18 : 20} />}{children}{after && <Ic name={after} size={18} className={after === "next" ? "sf-go" : undefined} />}</>;
-  if (href) return <a className={`uav-btn uav-btn--${base} ${small ? "ks-btn--small" : ""} ${own}`} href={href.startsWith("/") ? link(href) : href} target={target} aria-label={label}>{inner}</a>;
-  return <Button kind={base} small={small} aria-label={label} className={own} {...rest}>{inner}</Button>;
+  if (href) return <a className={`uav-btn uav-btn--${base} ${small ? "ks-btn--small" : ""} ${own}`} href={href.startsWith("/") ? link(href) : href} target={target} aria-label={label} id={id} aria-labelledby={by}>{inner}</a>;
+  return <Button kind={base} small={small} aria-label={label} id={id} aria-labelledby={by} className={own} {...rest}>{inner}</Button>;
 }
 /** Words that can be pressed, for the second thing beside a heading. */
 export function Link({ href, onClick, icon, children }: { href?: string; onClick?: () => void; icon?: IcName; children: ReactNode }) {
@@ -105,10 +106,10 @@ const SIGN: Record<Kind, IcName> = { good: "ok", warn: "alert", bad: "no", info:
 export const Say = ({ kind = "good", icon, children }: { kind?: Kind; icon?: IcName; children: ReactNode }) => <span className={`sf-say sf-say--${kind}`}><Ic name={icon ?? SIGN[kind]} size={18} weight={2} /><span>{children}</span></span>;
 /** The same on a coloured ground. live: "now", with the yellow of the board. dark: on a picture. */
 export const Tag = ({ kind = "info", icon, children }: { kind?: "good" | "warn" | "bad" | "info" | "acc" | "live" | "dark"; icon?: IcName; children: ReactNode }) => <span className={`sf-tag sf-tag--${kind}`}>{icon && <Ic name={icon} size={15} weight={2} />}<span>{children}</span></span>;
-export const Count = ({ n }: { n: number }) => <CountText n={n} />;
-function CountText({ n }: { n: number }) {
-  const { language } = useTexts();
-  return <span className="sf-count">{new Intl.NumberFormat(language).format(n)}</span>;
+/** How many. `say`: what the number means, for somebody who hears the page ("17 wait for you"). */
+export function Count({ n, say }: { n: number; say?: string }) {
+  const { language } = useTexts(), words = new Intl.NumberFormat(language).format(n);
+  return <span className="sf-count">{say ? <><span aria-hidden="true">{words}</span><span className="ks-hidden">, {say}</span></> : words}</span>;
 }
 export const Badge = ({ icon, kind = "acc", size = 44 }: { icon: IcName; kind?: Kind; size?: number }) => <span className={`sf-badge sf-badge--${kind}`} style={style({ "--s": `${size}px` })} aria-hidden="true"><Ic name={icon} size={Math.round(size * 0.54)} weight={1.9} /></span>;
 
@@ -167,9 +168,10 @@ export function Num({ value, text, sub, icon, ...p }: Pressed & { value: ReactNo
 }
 /** One thing that waits for this person, with the one button that settles it. On a phone the whole field is the button. */
 export function Need({ icon, kind = "acc", text, act, href, onClick }: { icon: IcName; kind?: Kind; text: ReactNode; act: string; href?: string; onClick?: () => void }) {
-  const small = useCompact();
-  const inner = <><Badge icon={icon} kind={kind} size={small ? 42 : 44} /><span dir="auto">{text}</span></>;
-  if (!small) return <div className="sf-need">{inner}<Btn kind="soft" small href={href} onClick={onClick}>{act}</Btn></div>;
+  const small = useCompact(), id = useId();
+  const inner = <><Badge icon={icon} kind={kind} size={small ? 42 : 44} /><span dir="auto" id={id}>{text}</span></>;
+  // "Look" stands on a page more than once: its name says at what
+  if (!small) return <div className="sf-need">{inner}<Btn kind="soft" small href={href} onClick={onClick} id={`${id}do`} aria-labelledby={`${id}do ${id}`}>{act}</Btn></div>;
   return href ? <a className="sf-need sf-tap" href={link(href)}>{inner}<Go /></a> : <button type="button" className="sf-need sf-tap" onClick={onClick}>{inner}<Go /></button>;
 }
 /** A short list, with a thin line between two. `grow`: the lines share the height that is left. */
@@ -254,15 +256,17 @@ export function Steps({ label, steps, at }: { label: string; steps: string[]; at
 /** One thing with its few facts, or a question: at most five lines or fields, the rest in <Fold>. On a phone it comes from below. `foot`: the buttons, the main one last. */
 export function Sheet({ open = true, title, sub, lead, foot, width, busy, onClose, children }: { open?: boolean; title: ReactNode; sub?: ReactNode; lead?: ReactNode; foot?: ReactNode; width?: number; busy?: boolean; onClose: () => void; children?: ReactNode }) {
   const { t } = useTexts();
-  const box = useRef<HTMLDialogElement>(null), name = useId(), wanted = useRef(open);
+  const box = useRef<HTMLDialogElement>(null), name = useId(), wanted = useRef(open), from = useRef<Element | null>(null);
+  useEffect(() => () => giveBack(from.current), []);
   useEffect(() => {
     wanted.current = open; // the browser says "closed" a moment later: by then the page may have opened the next window, which must stay
     const d = box.current;
     if (open && d && !d.open) {
+      from.current = document.activeElement;
       d.showModal();
       (d.querySelector<HTMLElement>("[data-first]") ?? d.querySelector<HTMLElement>("h2"))?.focus();
     }
-    if (!open && d?.open) d.close();
+    if (!open && d?.open) (d.close(), giveBack(from.current));
   }, [open]);
   const beside = (e: MouseEvent<HTMLDialogElement>) => { // Safari does not know closedby
     if (busy || "closedBy" in HTMLDialogElement.prototype || e.target !== e.currentTarget) return;

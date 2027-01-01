@@ -2,16 +2,22 @@
 
 Only where questions are spoken and answered with sound: the desktop. Without it a lesson runs in the same way, questions are typed and answers are read.
 Free for commercial use: Kokoro (Apache 2.0), Whisper base.en and small.en in the form of faster-whisper (MIT). Never in git.
+
+`python -m trainer voice he` (or ar) loads the ear of another language of trainer/data/languages.json, about 1.6 GB, and only when two things stand there: "yes": true (the owner has said
+yes to this model) and "files" with the version and the checksum of each file, as its page shows them. Until then it says what is missing and loads nothing.
 """
 from __future__ import annotations
 
 import hashlib
 import os
 import subprocess
+import sys
 import urllib.request
 import venv
 from pathlib import Path
 
+from . import languages
+from .lists import load as listed
 from .settings import REPO, big, same_text
 
 WANTED = REPO / "trainer/requirements-voice.txt"
@@ -37,9 +43,9 @@ def _sum(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def fetch(name: str) -> str:
+def fetch(name: str, files: dict[str, tuple[str, str]] = FILES) -> str:
     """One file, if it is missing or wrong. A file with a wrong checksum is not kept."""
-    address, sha = FILES[name]
+    address, sha = files[name]
     path = big("models") / name
     if path.is_file() and _sum(path) == sha:
         return "is there"
@@ -71,5 +77,31 @@ def load() -> None:
     print("The voice and the ear are ready. The answers need Ollama too, with the model of models.json: ollama pull qwen3.5:4b (3.3 GB)")
 
 
+PLACE = "https://huggingface.co/{source}/resolve/{version}/"
+
+
+def ear(code: str) -> tuple[int, str]:
+    """The ear of one language. (0, what was done) or (1, what is missing); then nothing was loaded."""
+    if code not in languages.CODES or not languages.of(code).ears:
+        return 1, f"There is no such language: {', '.join(languages.CODES)}."
+    if code == "en":
+        return 1, "The English ears come with `python -m trainer voice`."
+    said = []
+    for row in next(x for x in listed("languages")["languages"] if x["code"] == code)["ears"]:
+        what = f"{row['folder']}: {row['from']}, {row['gb']} GB, {row['licence']}"
+        if not row["yes"]:
+            return 1, f"{what}. The owner has not said yes to loading it. Then \"yes\": true in trainer/data/languages.json."
+        if not (row.get("files") and row.get("version")):
+            return 1, f"{what}. Its version and the checksums of its files are missing in trainer/data/languages.json: read them on its page, nothing is loaded without them."
+        files = {f"{row['folder']}/{name}": (PLACE.format(source=row["from"], version=row["version"]), sha) for name, sha in row["files"].items()}
+        for name in sorted(files, key=lambda n: n.endswith("model.bin")):  # the large one last: as long as it is missing this ear is not there
+            said.append(f"  {name:34} {fetch(name, files)}")
+    return 0, "\n".join([*said, f"The ear for {languages.of(code).called} is ready."])
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        end, words = ear(sys.argv[1])
+        print(words)
+        sys.exit(end)
     load()

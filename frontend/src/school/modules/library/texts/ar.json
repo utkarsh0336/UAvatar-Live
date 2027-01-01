@@ -47,7 +47,7 @@
   "library.keep_link": "حفظ الرابط",
   "library.link_only": "للأشخاص فقط. لا يستطيع معلّم الذكاء الاصطناعي قراءة صفحات الويب بعد.",
   "library.files_label": "الملفات",
-  "library.files_hint": "‏PDF أو PowerPoint أو Word أو نص أو صورة، حتى {size} ميغابايت لكل ملف",
+  "library.files_hint": "PDF أو PowerPoint أو Word أو كتاب رقمي (EPUB، Common Cartridge) أو نص أو صورة، حتى {size} ميغابايت لكل ملف",
   "library.there": "جاهز",
   "library.put_in": "ضعه في {name}",
   "library.subject": "المادة",

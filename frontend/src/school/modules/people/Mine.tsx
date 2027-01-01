@@ -92,7 +92,7 @@ export function MyAccount({ me }: { me: Me }) {
               {fold("server", t("people.devices"), data.signed_in_at ? t("people.signed_in_since", { date: date(data.signed_in_at, { dateStyle: "medium", timeStyle: "short" }) }) : t("people.this_device"), practice ?? (
                 <><p className="sf-quiet">{t("people.everywhere_text")}</p>{wrong?.form === "everywhere" && <Wrong error={wrong.error} />}<div className="ks-row"><Btn kind="warn" icon="out" onClick={() => setAsking(true)}>{t("people.everywhere_go")}</Btn></div></>
               ))}
-              {fold("file", t("people.data"), t("people.data_see"), <><p className="sf-quiet">{t(office ? "people.data_office" : "people.data_more")}</p><div className="ks-row"><Btn href="/safety/map">{t("people.data_map")}</Btn></div></>)}
+              {fold("file", t("people.data"), t("people.data_see"), <><p className="sf-quiet">{t(office ? "people.data_office" : "people.data_more")}</p><div className="ks-row"><Btn icon="book" href="/safety/notice">{t("people.notice")}</Btn><Btn href="/safety/map">{t("people.data_map")}</Btn></div></>)}
               {student && fold("mic", t("people.voice"), t("people.voice_never"), <p className="sf-quiet">{t("people.voice_more")}</p>)}
             </Lines>
           </OneFold>

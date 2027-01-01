@@ -25,6 +25,8 @@ export interface Group {
   without_yes: number;
   lesson: Lesson | null;
   counting: boolean;
+  attention: boolean;
+  attention_why: string;
   mine: boolean;
 }
 
@@ -52,12 +54,13 @@ function paint(canvas: HTMLCanvasElement, picture: ImageBitmap) {
   canvas.getContext("2d")!.drawImage(picture, 0, 0, canvas.width, canvas.height);
 }
 
-function TwoNumbers({ people, hands }: Numbers) {
+function TwoNumbers({ people, hands, front }: Numbers) {
   const { t } = useTexts();
   return (
     <p className="cam-numbers">
       <span><Icon name="user" size={26} />{t("camera.people", { n: people })}</span>
       <span><Icon name="hand" size={26} />{t("camera.hands", { n: hands })}</span>
+      {front !== undefined && <span><Icon name="user" size={26} />{t("camera.front", { n: front })}</span>}
     </p>
   );
 }
@@ -111,10 +114,10 @@ function useCount(canvas: RefObject<HTMLCanvasElement | null>, shown: RefObject<
       life: (run, seen) => call<Run>("PUT", `/camera/classes/${group.id}/count`, { run, ...seen }),
       end: (run, opened) => void (stopping = stopRun(group.id, run, opened)),
       camera: () => openCamera(() => count.finish("camera_gone")),
-      count: async (picture) => {
+      count: async (picture, front) => {
         const board = shown.current ? canvas.current : null, size = { width: picture.width };
         if (board) (paint(board, picture), painted());
-        const counted = await counter.count(picture);
+        const counted = await counter.count(picture, front);
         if (board && shown.current) draw(board, counted.bodies, size, word.current);
         return counted;
       },

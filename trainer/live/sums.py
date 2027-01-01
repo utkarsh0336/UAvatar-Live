@@ -16,12 +16,16 @@ WORDS = {"plus": "+", "minus": "-", "times": "*", "over": "/", "equals": "=", "e
          "−": "-", "–": "-", "×": "*", "·": "*", "÷": "/", ":": "/", "**": "^"}
 LETTERS = set("xyzn")
 ENDS = set("and so too then because now again exactly here there but or as since after".split())
+PART = "~"
+DEGREES, PERCENT = {"°", "degree", "degrees"}, {"%", "percent"}
+ROUNDED = re.compile(r"\d+\.\d+\s*(?:\.\.\.|…)")  # 1.333…: written short, so it is no exact number
 EXAMPLE = re.compile(r"\b(take|example|let)\b", re.I)
 SUPPOSED = re.compile(r"\b(if|suppose|imagine|say|when|would|try|not)\b", re.I)
 
 
 def tokens(text: str) -> list[str | None]:
-    """Numbers, letters of unknowns and signs. None: something else, which ends a sum. "": a word after which a sum may well end, such as “and”."""
+    """Numbers, letters of unknowns and signs. None: something else, which ends a sum. "": a word after which a sum may well end, such as “then”. PART: what comes next is only
+    a part of something (“a quarter of 20 is 5”, “three and four makes seven”) and is not judged alone."""
     text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text.lower().replace("divided by", "÷").replace("multiplied by", "×"))
     text = re.sub(rf"\b({'|'.join(TENS)})-(?=[a-z])", r"\1 ", text)  # twenty-five
     text = re.sub(r",?\s*\bwhich (is|equals|gives|makes)\b", " equals ", text)
@@ -36,6 +40,14 @@ def tokens(text: str) -> list[str | None]:
                 out.append(str(n))
         elif t == "^2":
             out += ["^", "2"]
+        elif t in DEGREES and out and _ends(out[-1]):
+            continue  # 43° is the number 43, as in every sum of angles
+        elif t in PERCENT and out and _ends(out[-1]):
+            out += ["/", "100"]
+        elif t == "of":
+            out.append("*" if len(out) > 2 and out[-2] == "/" and _ends(out[-1]) else PART)  # 1/4 of 20, 50% of 20
+        elif t == "and":
+            out.append(PART if out and _ends(out[-1]) else "")
         elif re.fullmatch(r"\d+(\.\d+)?", t) or t in LETTERS or t in "+-*/=^()":
             out.append(t)
         else:
@@ -43,14 +55,19 @@ def tokens(text: str) -> list[str | None]:
     return out
 
 
+def _ends(t: str | None) -> bool:
+    """A number or an unknown, with which a term may end."""
+    return bool(t) and (t[0].isdigit() or t in LETTERS)
+
+
 def equations(text: str) -> list[tuple[sympy.Expr, sympy.Expr]]:
     """Every “this = that” of a text, also in a chain."""
-    found = []
+    found, text = [], ROUNDED.sub(" ? ", text)
     for part in re.split(r"[;!?\n]|\.(?!\d)|,(?!\d{3}\b| which)", text):
         run: list[str] = []
         before: str | None = ""
         for t in [*tokens(part), ""]:
-            if t:
+            if t and t != PART:
                 run.append(t)
                 continue
             if "=" in run:
@@ -58,10 +75,10 @@ def equations(text: str) -> list[tuple[sympy.Expr, sympy.Expr]]:
                 terms = [_term(side.split()) for side in sides]
                 if t is None:
                     terms[-1] = None  # “three x means three parts”: a number of things, not a whole term
-                if before is None and run[0] in "+-*/":
-                    terms[0] = None  # “a number plus ten”
+                if before is None and run[0] in "+-*/" or before == PART:
+                    terms[0] = None  # “a number plus ten”, “a quarter of 20”
                 found += [(a, b) for a, b in zip(terms, terms[1:]) if a is not None and b is not None]
-            run, before = [], t
+            run, before = [], "" if t == PART and "=" in run else t  # “x is five and three x is fifteen”: two sums
     return found
 
 

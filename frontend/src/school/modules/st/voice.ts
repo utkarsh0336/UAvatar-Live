@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
+import { call } from "../../kit/api";
+import { Recorder, sendSound } from "../classroom/offers";
+
 /**
- * Reading a question aloud and speaking an answer, only where this device does both by itself: a voice of the device (localService), and listening without the
- * internet (processLocally). The voice of a child never leaves the device; where that is not possible there is no button for it. The same rule as in module 5.
+ * Reading a question aloud: only with a voice of this device (localService). Speaking an answer: this device listens by itself without the internet (processLocally); where
+ * it cannot, the ear of the school's own computer does it, if it knows the language and the parents have said yes to the voice. That sound becomes text and is gone. It
+ * never goes to the maker of the browser; where neither is possible there is no button for it.
  */
 const LANG: Record<string, string> = { en: "en-US", he: "he-IL", ar: "ar-SA" };
 interface Ear {
@@ -17,7 +21,7 @@ type EarClass = { new (): Ear; available?: (o: { langs: string[]; processLocally
 const earClass = () => (window as unknown as { SpeechRecognition?: EarClass }).SpeechRecognition;
 
 export function useVoice(language: string) {
-  const [hears, setHears] = useState(false), [reads, setReads] = useState(false), ear = useRef<Ear | null>(null);
+  const [hears, setHears] = useState<"" | "here" | "school">(""), [reads, setReads] = useState(false), ear = useRef<{ stop(): void } | null>(null);
   const own = () => speechSynthesis.getVoices().find((v) => v.localService && v.lang.toLowerCase().startsWith(language));
   useEffect(() => {
     if (!("speechSynthesis" in window)) return;
@@ -31,8 +35,12 @@ export function useVoice(language: string) {
   }, [language]);
   useEffect(() => {
     let here = true;
-    setHears(false);
-    void earClass()?.available?.({ langs: [LANG[language] ?? "en-US"], processLocally: true }).then((state) => here && setHears(state === "available"), () => undefined);
+    setHears("");
+    void (async () => {
+      const own = await earClass()?.available?.({ langs: [LANG[language] ?? "en-US"], processLocally: true }).catch(() => "");
+      const school = own !== "available" && !!navigator.mediaDevices && (await call<{ hears: boolean }>("GET", `/classroom/ear?language=${language}`).catch(() => null))?.hears;
+      if (here) setHears(own === "available" ? "here" : school ? "school" : "");
+    })();
     return () => {
       here = false;
       ear.current?.stop();
@@ -47,7 +55,22 @@ export function useVoice(language: string) {
     speechSynthesis.speak(u);
   };
   /** Listens until the student stops speaking or presses again; "" when nothing was heard. */
-  const listen = () =>
+  const listen = () => (hears === "school" ? atSchool() : onDevice());
+  const atSchool = async () => {
+    let end = () => {};
+    const over = new Promise<void>((done) => (end = done)), recorder = new Recorder((what) => what !== "speaks" && end());
+    ear.current = { stop: end };
+    try {
+      await recorder.start();
+      await over;
+      const sound = await recorder.stop();
+      return sound.length ? (await sendSound<{ text: string }>(`/classroom/ear?language=${language}`, sound)).text : "";
+    } catch {
+      await recorder.stop().catch(() => undefined);
+      return ""; // no microphone, no line, no yes: typing is always there
+    }
+  };
+  const onDevice = () =>
     new Promise<string>((done) => {
       const Kind = earClass();
       if (!Kind) return done("");

@@ -1,25 +1,34 @@
-"""Reads what the admin uploads: PDF, Word, PowerPoint, pictures and plain text, page by page and paragraph by paragraph.
+"""Reads what the admin uploads: PDF, Word, PowerPoint, pictures, plain text and digital books (books.py), page by page and paragraph by paragraph.
 
 A file is never judged by its name: its first bytes say what it is. Limits for size, pages and unpacked size keep a strange file from filling the PC.
-The files lie in the data folder of this session (settings.data()/knowledge), named by their hash, never in git.
+The files lie in the data folder of this session (settings.data()/knowledge), named by their hash and sealed (school/vault.py), never in git.
 """
 from __future__ import annotations
 
 import hashlib
 import io
 import re
+import time
 import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree
 
+from school import vault
 from school.settings import data
+
+from . import books
 
 MOST_BYTES = 60 * 1024 * 1024  # one upload
 MOST_PAGES = 2000
 MOST_UNPACKED = 300 * 1024 * 1024  # Word and PowerPoint are zip files: what they hold, unpacked
 MOST_PARTS = 5000
+# A file of half a megabyte can hold hours of work (task 14.3, round 3): each of these ends it, and a real book never comes near.
+MOST_SLIDE = 20 * 1024 * 1024  # one slide, unpacked
+MOST_BLOCKS = 100_000  # paragraphs of a Word file
+MOST_INSIDE = 20  # a paragraph inside a paragraph (a text box) inside a paragraph
+LONGEST = 600.0  # seconds for one file
 PARAGRAPH = 1200  # signs: a longer paragraph is cut at a sentence
 TEXT_PAGE = 3000  # plain text has no pages: one page every this many signs, or at a form feed
 
@@ -41,7 +50,7 @@ def keep(content: bytes) -> str:
     name = hashlib.sha256(content).hexdigest()
     path = folder() / name
     if not path.exists():
-        path.write_bytes(content)
+        vault.write(path, content)  # sealed on the disk
     return name
 
 
@@ -49,8 +58,8 @@ def kept(file_hash: str) -> bytes:
     if not re.fullmatch(r"[0-9a-f]{64}", file_hash):
         raise Unreadable("This file is not there.")
     try:
-        return (folder() / file_hash).read_bytes()
-    except OSError:
+        return vault.read(folder() / file_hash)
+    except (OSError, vault.Locked):
         raise Unreadable("This file is not there any more.") from None
 
 
@@ -73,7 +82,9 @@ def kind_of(content: bytes) -> str:
             return "word"
         if "ppt/presentation.xml" in names:
             return "powerpoint"
-        raise Unreadable("This zip file is neither a Word nor a PowerPoint file.")
+        if books.is_book(names):
+            return "text"  # an EPUB or a Common Cartridge: read like a text, once its words are out of it
+        raise Unreadable("This zip file is neither a Word nor a PowerPoint file, nor a digital book (EPUB, Common Cartridge).")
     if head.startswith(b"\x89PNG\r\n\x1a\n") or head.startswith(b"\xff\xd8\xff") or head[:4] == b"RIFF" and head[8:12] == b"WEBP" or head[:6] in (b"GIF87a", b"GIF89a"):
         return "picture"
     if head.startswith(b"\xd0\xcf\x11\xe0"):
@@ -123,7 +134,7 @@ def _pdf(content: bytes, progress: Callable[[int, int], None]) -> Iterator[Page]
         if reader.is_encrypted:
             raise Unreadable("The PDF is locked with a password. Upload it without the lock.")
         total = len(reader.pages)
-    except (PdfReadError, ValueError, KeyError, TypeError) as e:
+    except (PdfReadError, ValueError, KeyError, TypeError, OSError, RecursionError) as e:
         raise Unreadable(f"The PDF is damaged: {type(e).__name__}.") from None
     if total > MOST_PAGES:
         raise Unreadable(f"The PDF has {total} pages; at most {MOST_PAGES} can be read. Split it into parts.")
@@ -174,14 +185,30 @@ W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 
 
+def _blocks(content: bytes) -> Iterator[ElementTree.Element]:
+    """The paragraphs of a Word file one after the other, each let go when it was read: the whole document never stands in the memory at once."""
+    with _zip(content) as z, z.open("word/document.xml") as part:
+        above, inside = [], 0
+        for what, node in ElementTree.iterparse(part, ("start", "end")):
+            if what == "start":
+                above.append(node)
+                inside += node.tag == f"{W}p"
+                if inside > MOST_INSIDE or len(above) > 1000:
+                    raise Unreadable("The file is damaged.")
+                continue
+            above.pop()
+            if node.tag == f"{W}p":
+                inside -= 1
+                if not inside:
+                    yield from node.iter(f"{W}p")
+                    if above:
+                        above[-1].clear()
+
+
 def _word(content: bytes, progress: Callable[[int, int], None]) -> Iterator[Page]:
     """Word has no fixed pages: a page ends where Word ended it the last time it was saved, or at a page break."""
-    with _zip(content) as z:
-        root = ElementTree.fromstring(z.read("word/document.xml"))
     page, number = Page(1), 1
-    body = root.find(f"{W}body")
-    blocks = list(body.iter(f"{W}p")) if body is not None else []
-    for i, p in enumerate(blocks):
+    for i, p in enumerate(_blocks(content)):
         parts: list[str] = []
         for node in p.iter():
             if node.tag == f"{W}t" and node.text:
@@ -197,7 +224,9 @@ def _word(content: bytes, progress: Callable[[int, int], None]) -> Iterator[Page
                     number += 1
                     page = Page(number)
         page.paragraphs.extend(paragraphs("".join(parts)))
-        progress(i + 1, len(blocks))
+        progress(number, number)
+        if i >= MOST_BLOCKS:
+            raise Unreadable(f"The document has more than {MOST_BLOCKS} paragraphs. Split it into parts.")
         if number > MOST_PAGES:
             raise Unreadable(f"The document has more than {MOST_PAGES} pages. Split it into parts.")
     yield page
@@ -209,6 +238,8 @@ def _powerpoint(content: bytes, progress: Callable[[int, int], None]) -> Iterato
         slides = sorted((n for n in z.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)), key=lambda n: int(re.findall(r"\d+", n)[-1]))
         if len(slides) > MOST_PAGES:
             raise Unreadable(f"The presentation has more than {MOST_PAGES} slides.")
+        if any(z.getinfo(name).file_size > MOST_SLIDE for name in slides):
+            raise Unreadable("The file holds far more than its size shows. It is not read.")
         for i, name in enumerate(slides):
             root = ElementTree.fromstring(z.read(name))
             texts = ["".join(t.text or "" for t in p.iter(f"{A}t")) for p in root.iter(f"{A}p")]
@@ -217,7 +248,11 @@ def _powerpoint(content: bytes, progress: Callable[[int, int], None]) -> Iterato
 
 
 def _text(content: bytes, progress: Callable[[int, int], None]) -> Iterator[Page]:
-    text = content.decode("utf-8-sig").replace("\r\n", "\n")
+    if content.startswith(b"PK\x03\x04"):
+        with _zip(content) as z:
+            text = books.text(z)
+    else:
+        text = content.decode("utf-8-sig").replace("\r\n", "\n")
     pieces: list[str] = []
     for part in text.split("\f"):
         while len(part) > TEXT_PAGE:
@@ -234,15 +269,23 @@ def _text(content: bytes, progress: Callable[[int, int], None]) -> Iterator[Page
         yield Page(i + 1, paragraphs(piece))
 
 
+def _in_time(pages: Iterator[Page]) -> Iterator[Page]:
+    until = time.monotonic() + LONGEST
+    for page in pages:
+        yield page
+        if time.monotonic() > until:
+            raise Unreadable("It takes far too long to read this file. Split it into parts.")
+
+
 def pages(kind: str, content: bytes, progress: Callable[[int, int], None] = lambda done, total: None, words: str = "") -> Iterator[Page]:
     """The pages of a file. A picture has one page: what the admin wrote about it (`words`), until a model on this PC reads pictures."""
     try:
         if kind == "pdf":
-            yield from _pdf(content, progress)
+            yield from _in_time(_pdf(content, progress))
         elif kind == "word":
-            yield from _word(content, progress)
+            yield from _in_time(_word(content, progress))
         elif kind == "powerpoint":
-            yield from _powerpoint(content, progress)
+            yield from _in_time(_powerpoint(content, progress))
         elif kind == "text":
             yield from _text(content, progress)
         elif kind == "picture":

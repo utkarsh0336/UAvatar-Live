@@ -14,8 +14,9 @@ from pathlib import Path
 
 import numpy as np
 
+from ..settings import no_window
 from .sound import even, open_wav, times, wav, without_pauses
-from .spoken import spoken
+from .spoken import spoken, tongue
 
 PROGRAM = Path(__file__).with_name("windows_program.ps1")
 TEACHER = "Microsoft David Desktop"
@@ -33,13 +34,20 @@ class Windows:
     def __init__(self) -> None:
         self._programs: dict[str, subprocess.Popen] = {}
         self._locks = {"speak": threading.Lock(), "hear": threading.Lock()}
+        self._voices: dict[str, str] = {}
+
+    def voice_for(self, language: str) -> str:
+        """A voice of this PC for Hebrew or Arabic, "" when Windows has none (Settings, Time & language, Speech: each is a voice of its own)."""
+        if not self._voices:
+            self._voices = {v["name"]: v["culture"] for v in self._ask("speak", {"voices": True})["voices"]}
+        return TEACHER if language == "en" else next((name for name, culture in self._voices.items() if culture.lower().startswith(language)), "")
 
     def _ask(self, kind: str, question: dict) -> dict:
         with self._locks[kind]:
             p = self._programs.get(kind)
             if p is None or p.poll() is not None:
                 p = self._programs[kind] = subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(PROGRAM)],
-                                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8")
+                                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", creationflags=no_window())
                 if "ready" not in (p.stdout.readline() or ""):
                     p.kill()
                     raise OSError("The voice of Windows did not start.")
@@ -51,7 +59,10 @@ class Windows:
             return out
 
     def speak(self, text: str, voice: str = TEACHER, rate: int = 0) -> tuple[bytes, float, tuple[tuple[str, float, float], ...]]:
-        """WAV, seconds, and the time of each word, estimated by its length within what is to be heard."""
+        """WAV, seconds, and the time of each word, estimated by its length within what is to be heard. A voice that cannot read the language is never used: it would
+        only say the few numbers in it."""
+        if (of := tongue(text)) != "en" and not (voice := self.voice_for(of)):
+            raise OSError(f"Windows has no voice for {of} on this PC.")
         out = self._ask("speak", {"speak": spoken(text), "voice": voice, "rate": rate})
         sound, r = open_wav(base64.b64decode(out["wav"]))
         sound = even(sound.astype(np.float32), r)

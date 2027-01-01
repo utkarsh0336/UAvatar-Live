@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 104 104">
+  <!-- Mira: a drawn face that is nobody. For a class whose AI teacher looks like Sofia. -->
+  <rect width="104" height="104" fill="#e9e3fb"/>
+  <path d="M8 104c2-20 18-30 44-30s42 10 44 30z" fill="#5b3cc4"/>
+  <path d="M43 64h18v14c0 6-18 6-18 0z" fill="#d9a07c"/>
+  <circle cx="52" cy="17" r="11" fill="#3b2a26"/>
+  <path d="M27 46c-2-19 9-30 25-30s27 11 25 30c-1 8-3 12-5 14H32c-2-2-4-6-5-14z" fill="#3b2a26"/>
+  <ellipse cx="52" cy="48" rx="20" ry="23" fill="#eab894"/>
+  <path d="M32 44c4-10 13-15 23-17 7 4 14 9 17 17 2-14-7-23-20-23s-22 9-20 23z" fill="#3b2a26"/>
+  <circle cx="44" cy="49" r="2.6" fill="#2b1d1a"/><circle cx="60" cy="49" r="2.6" fill="#2b1d1a"/>
+  <path d="M39.500 43.500q4.500-2.600 8.500-.4M56 43.100q4.500-2.200 8.500.4" fill="none" stroke="#3b2a26" stroke-width="1.800" stroke-linecap="round"/>
+  <path d="M52 51q-2 5 .8 6" fill="none" stroke="#c98a66" stroke-width="1.600" stroke-linecap="round"/>
+  <path d="M45 62q7 5.500 14 0" fill="none" stroke="#a8483f" stroke-width="2.200" stroke-linecap="round"/>
+</svg>

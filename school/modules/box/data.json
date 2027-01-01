@@ -20,6 +20,31 @@
       "what": {"en": "Which pages are open", "he": "אילו דפים פתוחים", "ar": "أي صفحات مفتوحة"},
       "group": "lessons", "where": "this_pc", "keep": "class_live", "clock": "seen_at",
       "columns": {"id": "key", "school_id": "key", "person_id": "key", "device": "key", "page": "key", "mode": "setting", "practice": "setting", "waiting": "setting", "refused": "setting", "open": "setting", "seen_at": "time", "changed_at": "time"}
+    },
+    "box.box": {
+      "what": {"en": "PCs in classrooms that hold a class without internet", "he": "מחשבים בכיתות שמקיימים שיעור בלי אינטרנט", "ar": "حواسيب في الغرف الصفية تُبقي الدرس مستمرًا دون إنترنت"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "device_id": "key", "room_id": "key", "code_hash": "secret_hash", "code_until": "time", "joined_at": "time", "keep_days": "setting", "up_at": "time", "down_at": "time", "waiting": "setting", "refused": "setting", "clock_off": "setting", "disk": "setting", "version": "setting", "changed_at": "time"}
+    },
+    "box.room_class": {
+      "what": {"en": "Which classes such a PC has", "he": "אילו כיתות יש למחשב כזה", "ar": "أي صفوف توجد على هذا الحاسوب"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "box_id": "key", "class_id": "key", "changed_at": "time"}
+    },
+    "box.holds": {
+      "what": {"en": "Whose data lies on such a PC", "he": "של מי הנתונים ששמורים במחשב כזה", "ar": "بيانات مَن محفوظة على هذا الحاسوب"},
+      "group": "people", "where": "this_pc", "keep": "with_person",
+      "columns": {"id": "key", "school_id": "key", "box_id": "key", "person_id": "key", "since": "time", "gone_at": "time", "changed_at": "time"}
+    },
+    "box.held": {
+      "what": {"en": "Which lessons were held on such a PC", "he": "אילו שיעורים התקיימו במחשב כזה", "ar": "أي دروس أُقيمت على هذا الحاسوب"},
+      "group": "lessons", "where": "this_pc", "keep": "with_lesson",
+      "columns": {"id": "key", "school_id": "key", "session_id": "key", "box_id": "key", "both_places": "setting", "at": "time", "changed_at": "time"}
+    },
+    "box.sync": {
+      "what": {"en": "When such a PC sent and fetched data", "he": "מתי מחשב כזה שלח וקיבל נתונים", "ar": "متى أرسل هذا الحاسوب البيانات واستلمها"},
+      "group": "lessons", "where": "this_pc", "keep": "class_presence", "clock": "at",
+      "columns": {"id": "key", "school_id": "key", "box_id": "key", "at": "time", "way": "setting", "sent": "setting", "saved": "setting", "had": "setting", "later": "setting", "refused": "setting", "waiting": "setting", "bytes": "setting", "ms": "setting", "why": "setting", "changed_at": "time"}
     }
   }
 }

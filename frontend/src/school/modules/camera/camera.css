@@ -37,3 +37,31 @@
 @media print {
   body:has(.cam-questions) :is(.ks-head__do, .ks-skip) { display: none; }
 }
+
+/* The second AI helper of a live class (Helper.tsx). Its place and size come from the page: --helper; the dot says with its colour what the words say. */
+.cam-helper { position: relative; inline-size: var(--helper, 64px); max-inline-size: 100%; container-type: inline-size; }
+.cam-helper[data-small] { inline-size: 48px; }
+[data-compact] .cam-helper { inline-size: var(--helper, 48px); }
+.cam-helper > button { all: unset; box-sizing: border-box; position: relative; display: block; inline-size: 100%; min-inline-size: 44px; aspect-ratio: 1; border-radius: 50%; cursor: pointer; }
+.cam-helper > button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 7px var(--uav-violet-700, #6d28d9); }
+.cam-helper__ring { display: block; block-size: 100%; box-sizing: border-box; padding: 6%; border-radius: 50%; background: linear-gradient(160deg, #b9a2ff, #6d28d9 75%); box-shadow: 0 2px 14px rgba(67, 20, 150, 0.45); }
+.cam-helper__ring img { display: block; box-sizing: border-box; inline-size: 100%; block-size: 100%; border-radius: 50%; border: max(2px, 0.05em) solid #fff; background: #fff; object-fit: cover; }
+.cam-helper > button > i { position: absolute; inset-block-end: 2%; inset-inline-end: 0; inline-size: 27%; aspect-ratio: 1; box-sizing: border-box; border: max(2px, 0.05em) solid #fff; border-radius: 50%; background: #6b7280; }
+.cam-helper:is([data-does="own"], [data-does="devices"], [data-does="room"]) > button > i { background: #12a150; }
+.cam-helper[data-does="counts"] > button > i { background: #2563eb; }
+.cam-helper > button > b { position: absolute; inset-block-start: -3cqi; inset-inline-start: 50%; translate: -50% -35%; padding: 0.1em 0.5em; border-radius: 99px; background: #c62828; color: #fff; font-size: clamp(0.5625rem, 20cqi, 1.5rem); line-height: 1.3; letter-spacing: 0.03em; white-space: nowrap; }
+.cam-helper > button > b:dir(rtl) { translate: 50% 0; }
+.cam-pop { position: fixed; inset: auto; box-sizing: border-box; inline-size: min(360px, calc(100vw - 24px)); max-block-size: calc(100dvh - 24px); overflow: auto; margin: 0; padding: var(--uav-s-5); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); background: var(--uav-surface); color: var(--uav-ink); box-shadow: var(--uav-shadow-pop); font-size: 1rem; line-height: 1.45; text-align: start; }
+.cam-pop:popover-open { display: grid; gap: var(--uav-s-3); }
+.cam-pop p { margin: 0; }
+.cam-pop a { color: var(--uav-violet-700); }
+.cam-pop__who { display: flex; align-items: center; gap: var(--uav-s-3); font-size: 1.125rem; }
+.cam-pop__who img { inline-size: 44px; block-size: 44px; border-radius: 50%; object-fit: cover; }
+.cam-pop__now { display: flex; align-items: baseline; gap: var(--uav-s-2); }
+.cam-pop__now i { flex: none; inline-size: 0.75em; block-size: 0.75em; border-radius: 50%; background: #6b7280; }
+.cam-pop__now:is([data-does="own"], [data-does="devices"], [data-does="room"]) i { background: #12a150; }
+.cam-pop__now[data-does="counts"] i { background: #2563eb; }
+.cam-note { margin: 0; padding: var(--uav-s-2) var(--uav-s-3); border-radius: var(--uav-r-md); background: var(--uav-warning-bg); color: var(--uav-warning-ink); }
+.cam-own__film { display: block; inline-size: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--uav-r-md); background: #111; transform: scaleX(-1); }
+.cam-own[data-on] > span { background: #fff; color: #17141f; position: relative; }
+.cam-own[data-on] > span::after { content: ""; position: absolute; inset-block-start: 4px; inset-inline-end: 4px; inline-size: 14px; block-size: 14px; border-radius: 50%; border: 2px solid #fff; background: #12a150; }

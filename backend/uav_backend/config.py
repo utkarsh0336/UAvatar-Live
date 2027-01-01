@@ -90,6 +90,7 @@ class Settings:
     voice_ready_dir: str = field(default="", repr=False)  # private folder, one folder for each avatar with index.json and its sentences as sound
     voice_kept_dir: str = field(default="", repr=False)   # private folder for the sentences of the cards once they are made (voices.py); "": only in memory
     brain_topics: bool = True            # with KNOWLEDGE: the language model names the topic of an open turn, a card speaks (topics.py; rollback: BRAIN_TOPICS=0)
+    sees: bool = False                   # SEES=1: after the visitor's yes his own browser says what he does: nods, looks away (seeing.py). No picture leaves it. Needs KNOWLEDGE
     public_calls: bool = False           # PUBLIC_CALLS=1: 2-minute calls for visitors without an account (visitors.py); needs KNOWLEDGE
     public_call_s: int = 120
     public_calls_a_day: int = 3          # of one browser and one address; the page says 3
@@ -128,6 +129,7 @@ class Settings:
             "deploy_mode": self.deploy_mode,
             "sales_nancy": self.sales_nancy,
             "knowledge": self.knowledge,
+            "sees": self.sees,
         }
 
 
@@ -205,6 +207,7 @@ def load_settings(env_path: Path | None = None) -> Settings:
         voices={k[6:].lower(): x for k, x in v.items() if k.startswith("VOICE_") and k not in ("VOICE_READY_DIR", "VOICE_KEPT_DIR") and x.strip()},
         voice_ready_dir=get("VOICE_READY_DIR", str(PRIVATE / "live-avatars/voices-ready")),
         voice_kept_dir=get("VOICE_KEPT_DIR", ""),
+        sees=get("SEES", "0").strip().lower() in ("1", "true", "yes", "on"),
         public_calls=get("PUBLIC_CALLS", "0").strip().lower() in ("1", "true", "yes", "on"),
         public_call_s=max(30, int(get("PUBLIC_CALL_S", "120"))),
         public_calls_a_day=max(1, int(get("PUBLIC_CALLS_A_DAY", "3"))),

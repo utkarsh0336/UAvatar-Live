@@ -121,6 +121,11 @@ export class LiveFace {
     return { picture: this.now.picture, expression: this.now.expression, head: this.now.head, share: this.share };
   }
 
+  /** There are pictures of this sentence. */
+  has(sound: string) {
+    return !!this.sentences.get(sound)?.length;
+  }
+
   private held(item: Item) {
     for (const items of this.sentences.values()) if (items.includes(item)) return true;
     return false;

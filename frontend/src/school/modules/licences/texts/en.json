@@ -200,7 +200,7 @@
   "problem.wrong_dates": "The dates do not fit: the end comes before the beginning, or the time is too long.",
   "problem.no_licence_found": "This licence does not exist.",
   "problem.not_running": "Only a licence that runs today can end today.",
-  "problem.not_in_plan": "The plan of this school does not include this. Choose a plan that includes it first.",
+  "problem.not_in_plan": "The plan of this school does not include this. UAvatar can add it.",
   "problem.owner_decides": "The owner decides this later. Until then it stays off.",
   "problem.no_invoice": "This invoice does not exist.",
   "problem.paid_already": "This invoice is marked as paid already. Correct the day of payment instead.",
@@ -230,5 +230,7 @@
   "licences.practice.licence": "Practice licence",
   "licences.months_n.one": "{n} month",
   "licences.months_n.other": "{n} months",
-  "licences.invoice.this": "Issue an invoice"
+  "licences.invoice.this": "Issue an invoice",
+  "licences.switch.avatars": "Avatars of the school",
+  "licences.switch.avatars.about": "Teachers and the office make avatars of their own."
 }

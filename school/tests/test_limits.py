@@ -9,7 +9,9 @@ import anyio
 import pytest
 import starlette.formparsers
 
+from school import limits
 from school.app import application
+from school.problems import Refused
 
 MB = 1024 * 1024
 BIG = 200 * MB
@@ -129,3 +131,14 @@ def test_a_module_may_look_at_every_call_before_anything_else(client):
         assert seen == ["/health", "/health", "/no/such/call", "/me"]
     finally:
         limits.LOOKS.remove(look)
+
+
+def test_who_is_turned_away_hears_why_also_with_a_file(database, monkeypatch):
+    """A stopped school or a locked account (um/gate.py) answers a call with files like every other call, not with "This cannot be read."."""
+    def stopped(request):
+        raise Refused(403, "Your school is stopped.", code="school_stopped")
+
+    monkeypatch.setattr(limits, "WAYS", [stopped])
+    kind, head = form()
+    got = call("POST", "/languages/files", kind=kind, head=head, length=False)
+    assert (got["status"], got["code"], got["answer"]["say"], got["read"]) == (403, "school_stopped", "Your school is stopped.", 0), got

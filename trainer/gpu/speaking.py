@@ -309,7 +309,7 @@ def on_the_card(root: Path, left: float, programs: list, commit: Callable[[], No
         with open(root / "program.log", "ab") as log:
             # -P: the folder of the program is not a place for packages (it has a voice.py and others)
             running = subprocess.Popen([str(store.python("face")), "-P", str(Path(program.__file__).resolve()), str(store.folder(model)), str(store.folder("speaking-ear")),
-                                        str(root), str(max(1.0, left - LAST)), network], stdout=subprocess.PIPE, stderr=log, encoding="utf-8")
+                                        str(root), str(max(1.0, left - LAST)), network], stdout=subprocess.PIPE, stderr=log, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             programs.append(running)
             for line in running.stdout:
                 say(line.strip())

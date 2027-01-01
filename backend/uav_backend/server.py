@@ -18,6 +18,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from . import seeing_models
 from .access import AccessGate
 from .config import load_settings
 from .conversation import Conversation
@@ -421,6 +422,7 @@ def make_handler(app: App, extra_origins: set[str]):
                     if no and no.code == "day":  # the page asks here before a call, so a visitor without calls left is not seen later
                         v.refused(v.address(self._visitor()), no)
                     public = {"public_calls": {"avatars": list(app.profiles), "video": video_for(app.live_provider, list(app.profiles)) if video else [], "call_s": v.call_s, "contact": contact_lines(app.packs.values()),
+                                               **({"sees": True} if settings.sees and seeing_models.ready() else {}),  # the page may ask the visitor whether his browser may look (seeing.py)
                                                "rented_gpu": video and settings.live_gpu in ("runpod", "modal") and on_the_card()["ear"],  # the sheet says where the voice goes
                                                "refused": no.told() if no else None}}
                 return self._json(200, {"required": app.gate.required, "ok": self._allowed(),
@@ -438,6 +440,15 @@ def make_handler(app: App, extra_origins: set[str]):
                     return self._json(401, {"error": "access code required"})
                 return self._clip(path[len("/api/clip/"):-len(".mp4")],
                                   app.gate.session_id(self.headers.get("Cookie")))
+            if path.startswith("/api/seeing/") and settings.sees and self._allowed() and (body := seeing_models.read(path[len("/api/seeing/"):])):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "private, max-age=86400")
+                for key, value in SECURITY_HEADERS.items():
+                    self.send_header(key, value)
+                self.end_headers()
+                return self._body(body)
             if path.startswith("/api/"):
                 return self._json(404, {"error": "not found"})
             if media_root and path.startswith("/local-media/") and not path.startswith("/local-media/sofia/"):  # her face is part of the built website

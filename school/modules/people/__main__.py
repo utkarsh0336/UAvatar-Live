@@ -4,6 +4,10 @@
 
 It makes the person if there is none, and prints a start code that works once, for 14 days. With it he chooses a password at the sign-in ("First time here")
 and sets up the second factor; without the second factor he cannot get in.
+
+    python -m school.modules.people stop-all
+
+Ends every sign-in of everybody, in all schools (docs/school/security/INCIDENTS.md). The passwords stay; everybody signs in once more.
 """
 from __future__ import annotations
 
@@ -13,7 +17,7 @@ from datetime import timedelta
 from school import db
 
 from . import guard
-from .api import START_DAYS
+from .api import START_DAYS, stop_all
 
 
 def platform(email: str, name: str) -> str:
@@ -28,6 +32,9 @@ def platform(email: str, name: str) -> str:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["stop-all"]:
+        print(f"{stop_all()} sign-ins were ended.")
+        sys.exit(0)
     if len(sys.argv) != 4 or sys.argv[1] != "platform":
         sys.exit(__doc__)
     db.migrate()

@@ -30,6 +30,7 @@ from school import events, ids
 from school.offers import ask
 from school.people import Person
 
+from . import crew
 from .files import Clock, Faults, Klass, Roster, Student, Year, any_order, same_name, same_text, visible
 
 SAVED_AT_ONCE = 1000  # rows in one insert
@@ -95,6 +96,7 @@ class Plan:
     others: int = 0
     names: dict[str, dict] = field(default_factory=dict)  # of every person in the ops: {"uid", "given", "family"}
     classes: dict[str, str] = field(default_factory=dict)  # of every class in the ops: its name after this list
+    unclear: list[dict] = field(default_factory=list)  # teachers and parents who may be somebody of the school: not brought in, only said (crew.py)
 
     def add(self, **op) -> None:
         self.ops.append(op)
@@ -126,7 +128,7 @@ class Plan:
     def counts(self) -> dict[str, int]:
         n = lambda *kinds: len(self._of(*kinds))
         return {"new": n("student"), "changed": n("student_change"), "back": n("back"), "moved": len(self.moved()), "same": self.same, "linked": n("map_person", "remap_person"),
-                "classes": n("class"), "class_changes": n("class_change"), "years": n("year"), "not_in_file": len(self.absent), "others": self.others}
+                "classes": n("class"), "class_changes": n("class_change"), "years": n("year"), "not_in_file": len(self.absent), "others": self.others} | crew.counts(self)
 
     def shown(self, kind: str, where: str) -> dict:
         """Everything that would happen, name by name and field by field: what stands here is what apply() does, and nothing else."""
@@ -149,7 +151,7 @@ class Plan:
             "absent": self.absent, "notes": [{"code": k, "n": len(v), "values": v[:200]} for k, v in self.notes.items()],
             "questions": self.questions, "open": self.open,
             "faults": [f.said() for f in faults[:1000]], "more_faults": max(0, len(self.faults) - 1000),
-        }
+        } | crew.shown(self)
 
 
 @dataclass
@@ -169,7 +171,14 @@ class _Who:
 
 def plan(c: psycopg.Connection, r: Roster, kind: str, faults: Faults, answers: dict[str, str] | None = None, clock: Clock | None = None) -> Plan:
     """What would change, every question and every fault. Changes nothing."""
-    return _Compare(c, r, kind, faults, answers or {}, clock or Clock()).run()
+    return compared(c, r, kind, faults, answers, clock).p
+
+
+def compared(c: psycopg.Connection, r: Roster, kind: str, faults: Faults, answers: dict[str, str] | None = None, clock: Clock | None = None) -> _Compare:
+    """The same, with all that was found on the way: crew.py goes on from there with the teachers, the parents and those who have left."""
+    x = _Compare(c, r, kind, faults, answers or {}, clock or Clock())
+    x.run()
+    return x
 
 
 class _Compare:
@@ -612,7 +621,7 @@ class _Compare:
                 p.add(op="join", person=w.pid, **{"class": cid})
             if "?" not in {self.class_ref.get(k) for k in w.classes}:
                 for cid in sorted(sits - set(refs)):
-                    if str(self.own_class[cid]["year_id"]) in years:
+                    if str(self.own_class[cid]["year_id"]) in years and (not self.r.linked_only or cid in self.maps["class"]):
                         p.add(op="leave_class", person=w.pid, **{"class": cid})
             if len(p.ops) == before:
                 p.same += 1
@@ -635,14 +644,17 @@ class _Compare:
 
 # ---- saving
 
-def tried(c: psycopg.Connection, me: Person, p: Plan, kind: str) -> None:
+def tried(c: psycopg.Connection, me: Person, p: Plan, kind: str, again: bool = True) -> None:
     """The same work as saving, thrown away at once: whatever the database would refuse becomes a fault of the preview, never an error after it."""
     try:
         with c.transaction():
             apply(c, me, p, kind, log=False)
             raise psycopg.Rollback
     except (psycopg.IntegrityError, psycopg.DataError, psycopg.errors.RaiseException) as e:
-        logging.getLogger("school.links").warning("a list that the preview found clean could not be saved: %s", type(e).__name__)
+        wall = e.diag.constraint_name or ""
+        if again and wall.endswith("_uid_key"):  # two people got the same random U Avatar ID: with thousands of new ones it happens once in some hundred lists. The next try draws new ones
+            return tried(c, me, p, kind, False)
+        logging.getLogger("school.links").warning("a list that the preview found clean could not be saved: %s %s", type(e).__name__, wall)
         p.faults.add("", 0, "", "not_savable")
 
 
@@ -721,6 +733,7 @@ def apply(c: psycopg.Connection, me: Person, p: Plan, kind: str, log: bool = Tru
     for what, rows in (("student.left_class", gone), ("student.joined_class", joined)):
         for cid, pid in rows:
             note(what, pid, class_id=cid)
+    crew.apply(c, p, many, outside, real, note)
     counts = p.counts()
     if log:
         with c.pipeline():  # thousands of lines, without waiting for the answer to each

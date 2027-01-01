@@ -55,7 +55,6 @@
   "learning.default_title": "المعادلات: عشرة أسئلة",
   "learning.no_classes": "أنت لا تُدرّس أي صف بعد.",
   "learning.yes_first": "راجع الإجابات في تبويب «الدرجات». عندما يحصل كل اقتراح على موافقتك، أعطِ الدرجات للطلاب.",
-
   "learning.quiz.one": "اختبار قصير",
   "learning.quiz.title": "العنوان",
   "learning.quiz.class": "الصف",
@@ -71,7 +70,6 @@
   "learning.quiz.lesson": "درس جارٍ",
   "learning.quiz.lesson_hint": "تظهر الأسئلة أيضًا على شاشات الطلاب في هذا الدرس.",
   "learning.quiz.no_lesson": "بلا درس: في صفحة الاختبار فقط",
-
   "learning.place.class": "في الصف",
   "learning.place.home": "في البيت",
   "learning.state.ready": "جاهز",
@@ -98,7 +96,6 @@
   "learning.picture.square": "مربع",
   "learning.picture.circle": "دائرة",
   "learning.way.voice": "بالصوت",
-
   "learning.do.open_home": "فتح للصف",
   "learning.do.open_class": "البدء في الصف",
   "learning.do.next": "السؤال التالي",
@@ -113,7 +110,6 @@
   "learning.done.approve": "تمت الموافقة. يمكن استخدام السؤال الآن.",
   "learning.done.withdraw": "سُحب السؤال. لن يدخل أي اختبار جديد.",
   "learning.done.delete": "حُذفت المسودة.",
-
   "learning.tab.questions": "الأسئلة",
   "learning.tab.class": "في الصف",
   "learning.tab.marks": "الدرجات",
@@ -121,7 +117,6 @@
   "learning.class.no_lesson": "لا يوجد درس جارٍ. افتح الشاشة الكبيرة للصف. يجيب الطلاب في صفحة الاختبار الخاصة بهم.",
   "learning.class.send_to": "أرسل أيضًا إلى: {title}",
   "learning.class.answers": "عدد من أجابوا: {n} من {of}",
-
   "learning.marks.students": "الطلاب",
   "learning.marks.name": "الاسم",
   "learning.marks.answered": "أجاب",
@@ -158,7 +153,6 @@
   "learning.how.nobody": "يحتاج إليك",
   "learning.rubric.found": "موجود",
   "learning.rubric.missing": "ناقص",
-
   "learning.bank.title": "بنك الأسئلة",
   "learning.bank.about": "تدخل الاختبار الأسئلةُ الموافَق عليها فقط. السؤال الموافَق عليه لا يتغيّر أبدًا، بل يُسحب فقط.",
   "learning.bank.new": "سؤال جديد",
@@ -180,7 +174,7 @@
   "learning.bank.ideas": "أفكار الإجابة الجيدة",
   "learning.bank.ideas_hint": "فكرة واحدة في كل سطر: ما تقوله، ثم نقطتان، ثم الكلمات التي تدل عليها، بفواصل. كل فكرة تعطي نقطة واحدة.",
   "learning.bank.pairs": "الأزواج",
-  "learning.bank.pairs_hint": "زوج واحد في كل سطر، وسهم بين طرفيه: \u20662x = 6 → x = 3\u2069. بلا سهم، علامة = واحدة بينهما: 7 + 5 = 12.",
+  "learning.bank.pairs_hint": "زوج واحد في كل سطر، وسهم بين طرفيه: ⁦2x = 6 → x = 3⁩. بلا سهم، علامة = واحدة بينهما: 7 + 5 = 12.",
   "learning.bank.pair_unclear": "السطر {n} غير واضح: «{line}». أين ينتهي الطرف الأول؟",
   "learning.bank.marks": "الدرجات",
   "learning.bank.source_hint": "الكتاب والصفحة، ليتمكن الآخرون من التحقق.",
@@ -193,7 +187,6 @@
   "learning.made_how.person": "معلّم",
   "learning.made_how.machine": "الحاسوب (ذكاء اصطناعي)",
   "learning.made_how.practice": "UAvatar، للتدريب",
-
   "learning.papers.title": "أوراق الأسئلة",
   "learning.papers.about": "اختر المواضيع والمستويات والدرجات. تحصل على ورقة للطباعة، ونسخة ثانية بترتيب آخر، والإجابات على حدة.",
   "learning.papers.new": "ورقة أسئلة جديدة",
@@ -228,7 +221,6 @@
   "learning.sheet.class": "الصف",
   "learning.sheet.date": "التاريخ",
   "learning.sheet.foot": "أُنشئت باستخدام UAvatar. راجع معلّمٌ هذه الأسئلة.",
-
   "learning.mine.title": "اختباراتي",
   "learning.mine.about": "أجب بالسرعة التي تناسبك. المعلّم يعطي الدرجات.",
   "learning.mine.about.simple": "خذ وقتك.",
@@ -242,7 +234,6 @@
   "learning.mine.see_marks": "درجاتي",
   "learning.mine.wait_marks": "يراجع معلّمك إجاباتك.",
   "learning.mine.wait_marks.simple": "معلّمك يقرؤه.",
-
   "learning.play.title": "اختبار قصير",
   "learning.play.before": "قبل أن تبدأ",
   "learning.play.time.zero": "لديك {n} دقيقة من لحظة البدء.",
@@ -332,14 +323,12 @@
   "learning.play.back": "إلى اختباراتي",
   "learning.play.marks_later": "لا يمكن تغيير إجابة محفوظة. الدرجات يعطيها معلّمك.",
   "learning.play.marks_later.simple": "لا يمكنك تغيير إجابة محفوظة.",
-
   "learning.result.title": "درجاتي",
   "learning.result.by_teacher": "أعطاها معلّمك",
   "learning.result.by_teacher.simple": "من معلّمك",
   "learning.result.yours": "إجابتك:",
   "learning.result.none": "لا إجابة",
   "learning.result.note": "يقول معلّمك",
-
   "problem.no_quiz": "هذا الاختبار غير موجود، أو لم يُفتح بعد.",
   "problem.no_question": "هذا السؤال ليس جزءًا من الاختبار.",
   "problem.no_questions": "لا توجد أسئلة موافَق عليها لهذه المواضيع والمستويات وهذه اللغة. اختر غيرها، أو وافق على أسئلة في البنك.",
@@ -361,7 +350,6 @@
   "problem.marks_waiting": "ما زالت بعض الإجابات تنتظر موافقتك. راجع كل اقتراح أولًا.",
   "problem.too_many_points": "هذه نقاط أكثر مما يعطيه السؤال.",
   "problem.not_released": "لم يُعطِ معلّمك الدرجات بعد.",
-
   "learning.board.title": "الشاشة الكبيرة",
   "learning.board.back": "العودة إلى الاختبار",
   "learning.board.none": "لا يُعرض أي سؤال الآن.",
@@ -448,9 +436,17 @@
   "problem.answer_id": "لا يمكن حفظ هذه الإجابة. أعد تحميل الصفحة وأجب مرة أخرى.",
   "problem.no_answers": "ليست لديك إجابات في هذا الاختبار.",
   "problem.calculated_unseen": "لم تُعرض عليك بعض الدرجات المحسوبة. راجعها ثم أعطِ الدرجات.",
-
   "learning.subject.Mathematics": "الرياضيات",
   "learning.subject.Science": "العلوم",
   "learning.subject.English": "الإنجليزية",
-  "learning.subject.History": "التاريخ"
+  "learning.subject.History": "التاريخ",
+  "problem.too_much_homework": "هذا واجب ليوم واحد أكثر مما تسمح به المدرسة. اختر يومًا آخر أو أسئلة أقل.",
+  "problem.only_at_home": "في الصف يحصل الجميع على الأسئلة نفسها. أعطه للبيت إذا كان لبعض الطلاب فقط.",
+  "problem.nothing_for_them": "لا يوجد الآن ما يُعطى لهؤلاء الطلاب.",
+  "problem.day_over": "انتهى هذا اليوم. اختر يومًا لاحقًا.",
+  "problem.all_done": "سلّم الجميع.",
+  "problem.reminded": "لقد ذكّرتهم اليوم. مرة واحدة في اليوم تكفي.",
+  "learning.homework_day": "الواجب المنزلي في اليوم، كحدّ أقصى",
+  "learning.homework_rule": "كل المواد معًا، والتمارين الشخصية أيضًا. بعد أن تختاروا، تبقى الاختبارات المنزلية ضمنه كذلك.",
+  "learning.minutes_kept": "تم الحفظ"
 }

@@ -24,7 +24,11 @@ jobs:
       - uses: actions/checkout@v7
       - run: ${{ matrix.setup }} --without-pages
       - run: python -m school test
-  pages:
+  pages: # two machines at the same time: one walks with the screen of a computer, one with that of a phone
+    strategy:
+      fail-fast: false
+      matrix:
+        screen: [computer, phone]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -36,10 +40,14 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: bash school/setup.sh
       - run: npm test
+        if: matrix.screen == 'computer'
         working-directory: frontend
       - run: npm run build:school
+        if: matrix.screen == 'computer'
         working-directory: frontend
       - name: Every page of every module
+        env:
+          SCREEN: ${{ matrix.screen }}
         run: |
           python -m school > school.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8900/health && curl -sf -o /dev/null http://127.0.0.1:5300/school.html && break; sleep 1; done

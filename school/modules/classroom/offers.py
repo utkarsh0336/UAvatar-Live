@@ -4,6 +4,11 @@ from __future__ import annotations
 import psycopg
 
 from . import live
+from .answers import first_words, of_person  # noqa: F401 - how soon he answers, for the health page
+from .offline import take_answer  # noqa: F401 - what a student did in the class while the line was gone (module 9)
+from .remind import explains, may_name, remind  # noqa: F401 - one friendly sentence of the AI teacher (module 10)
+from .replan import replan  # noqa: F401 - planned lessons follow the timetable of the office (module 18)
+from .voice import speak  # noqa: F401 - his voice for an approved lesson
 
 
 def send(c: psycopg.Connection, session_id: str, kind: str, data: dict, to: str = "all") -> int | None:
@@ -25,4 +30,11 @@ def export_person(c: psycopg.Connection, person_id: str) -> dict:
     """Everything that module 2 holds about one person: the lessons taken part in and the questions asked, as text. No sound and no picture is ever kept."""
     joined = c.execute("select session_id, way, named, joined_at from classroom.participant where person_id = %s order by joined_at", (person_id,)).fetchall()
     asked = c.execute("select session_id, way, text, picture, state, at from classroom.question where person_id = %s order by at", (person_id,)).fetchall()
-    return {"lessons": [{k: str(v) for k, v in r.items()} for r in joined], "questions": [{k: str(v) for k, v in r.items()} for r in asked]}
+    return {"lessons": [{k: str(v) for k, v in r.items()} for r in joined], "questions": [{k: str(v) for k, v in r.items()} for r in asked],
+            "answers": of_person(c, person_id)}
+
+
+def can() -> dict:
+    """What the service of the avatars on this computer can do now: {"voice": "own" | "kokoro" | "windows" | "none", "speaks": [languages], "hears": [languages]}. {}: it is not running."""
+    from . import teacher  # noqa: PLC0415
+    return teacher.by_kind("module1", "eitan").can()

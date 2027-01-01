@@ -2,14 +2,16 @@
  * The picture of the big screen: the smart board, what he has written on it, and Eitan himself, cut out of the clips and pictures of module 1.
  * The frame is that of module 1 (trainer/data/poses.json): a stage of 1536 x 864, he stands at the left, the board hangs at the right.
  */
-import { drawGlow, drawStroke, Moving, Print, type Arm, type Stroke } from "../../../teacher/offers.ts";
+import { byChip, cutOut } from "./cutout.ts";
+import { drawGlow, drawStroke, Moving, Print, type Arm, type Head, type Stroke } from "../../../teacher/offers.ts";
+import { drawShown, PLACE, readDrawing, shownNow } from "../lessons/drawn.ts";
 import type { Filmed, Script, Step } from "./live";
 import { FONT, type Shown } from "./writing.ts";
 
 export const STAGE = { width: 1536, height: 864 };
 const BOARD = { left: 451, top: 69, right: 1501, bottom: 646 };
 /** Where a clip or a pose lies on the stage: a square of 960, 40 above the top. */
-const FRAME = { x: 0, y: -40, side: 960 };
+export const FRAME = { x: 0, y: -40, side: 960 };
 const INK: Record<string, string> = { white: "#f4f4f0", yellow: "#ffd447", blue: "#8ec5ff" };
 const WRITING = '"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
 /** The side of a cut-out picture: a little smaller than the clip, so a laptop draws it 25 times a second. */
@@ -25,6 +27,8 @@ export interface Figure {
   draw(ctx: CanvasRenderingContext2D, alpha: number, at?: Place, arm?: Place): void;
   /** A picture in which he writes: where the point of his pen is in it now, on the stage. */
   tip?(): Place;
+  /** Where his head is in the picture that was drawn last, as shares of its side: there his live face goes. null: it is not seen. */
+  head?(): Head | null;
   play(): void;
   pause(): void;
   reset(): void;
@@ -32,7 +36,7 @@ export interface Figure {
 }
 
 /** One picture of him changes into the next. Both are added up on a sheet of their own: where he stands in both he stays solid, and the room never shows through him. */
-export function change(sheet: CanvasRenderingContext2D, k: number, from: { who: Figure; at: Place; arm?: Place }, to: { who: Figure; at: Place; arm?: Place }): HTMLCanvasElement {
+export function change(sheet: CanvasRenderingContext2D, k: number, from: { who: Pick<Figure, "draw">; at: Place; arm?: Place }, to: { who: Pick<Figure, "draw">; at: Place; arm?: Place }): HTMLCanvasElement {
   sheet.clearRect(0, 0, sheet.canvas.width, sheet.canvas.height);
   sheet.globalCompositeOperation = "source-over";
   from.who.draw(sheet, 1 - k, from.at, from.arm);
@@ -47,8 +51,10 @@ export class Still implements Figure {
   private picture = new Image();
   private print: Print | null = null;
   tip?: () => Place;
-  constructor(src: Promise<string>, tip?: Place) {
+  head?: () => Head | null;
+  constructor(src: Promise<string>, tip?: Place, head?: Head) {
     if (tip) this.tip = () => tip;
+    if (head) this.head = () => head;
     void src.then((url) => url && (this.picture.src = url));
   }
   ready() {
@@ -85,6 +91,9 @@ export class Writer implements Figure {
     const p = this.film?.tipAt(this.second) ?? [0, 0];
     return [FRAME.x + p[0] * FRAME.side, FRAME.y + p[1] * FRAME.side];
   }
+  head() {
+    return this.film?.head ?? null;
+  }
   draw(ctx: CanvasRenderingContext2D, alpha: number, at: Place = HOME, by?: Place) {
     ctx.globalAlpha = alpha;
     this.film?.draw(ctx, this.second, FRAME.x + at[0], FRAME.y + at[1], FRAME.side, FRAME.side, armOf(this.tip(), at, by));
@@ -113,17 +122,22 @@ export class Writer implements Figure {
 export class Clip implements Figure {
   protected video = document.createElement("video");
   protected cut = document.createElement("canvas");
-  private work = this.cut.getContext("2d", { willReadFrequently: true })!;
+  private work = this.cut.getContext("2d", { willReadFrequently: !byChip() })!;
   protected shown = -1;
   /** The video has a picture that is not cut out yet. A browser that does not tell it: every time is a new picture. */
   private fresh = true;
   private tells = "requestVideoFrameCallback" in this.video;
-  constructor(src: Promise<string>, loop = true) {
+  private track: { rate: number; head: (Head | null)[] } | null = null;
+  constructor(src: Promise<string>, loop = true, track?: Promise<string>) {
     Object.assign(this.video, { muted: true, playsInline: true, loop, preload: "auto" });
     Object.assign(this.cut, { width: CUT, height: CUT });
     const next = () => void this.video.requestVideoFrameCallback(() => ((this.fresh = true), next()));
     if (this.tells) next();
     void src.then((url) => url && (this.video.src = url));
+    void track?.then((url) => (url ? fetch(url).then((r) => r.json()) : null)).then((t) => void (this.track = t)).catch(() => undefined);
+  }
+  head() {
+    return this.track?.head[Math.max(0, Math.min(this.track.head.length - 1, Math.floor(this.shown * this.track.rate + 0.02)))] ?? null;
   }
   ready() {
     return this.shown >= 0 || this.video.readyState >= 2;
@@ -132,12 +146,14 @@ export class Clip implements Figure {
     const v = this.video;
     if (v.readyState < 2 || !v.videoWidth || (this.tells ? !this.fresh && this.shown >= 0 : v.currentTime === this.shown)) return;
     const half = v.videoHeight / 2, c = this.work, { width: W, height: H } = this.cut;
-    c.drawImage(v, 0, half, v.videoWidth, half, 0, 0, W, H);
-    const mask = c.getImageData(0, 0, W, H).data;
-    c.drawImage(v, 0, 0, v.videoWidth, half, 0, 0, W, H);
-    const colour = c.getImageData(0, 0, W, H);
-    for (let i = 3; i < colour.data.length; i += 4) colour.data[i] = mask[i - 3];
-    c.putImageData(colour, 0, 0);
+    if (!cutOut(v, c)) {
+      c.drawImage(v, 0, half, v.videoWidth, half, 0, 0, W, H);
+      const mask = c.getImageData(0, 0, W, H).data;
+      c.drawImage(v, 0, 0, v.videoWidth, half, 0, 0, W, H);
+      const colour = c.getImageData(0, 0, W, H);
+      for (let i = 3; i < colour.data.length; i += 4) colour.data[i] = mask[i - 3];
+      c.putImageData(colour, 0, 0);
+    }
     this.fresh = false;
     this.shown = v.currentTime;
   }
@@ -166,16 +182,13 @@ export class Clip implements Figure {
 }
 
 type Camera = readonly [left: number, top: number, width: number];
-/** The board without him, a little closer: the whole of it, with its last line above the subtitles also when they take two lines. */
-export const BOARD_ALONE: Camera = [333, 45, 1286];
 
 /** A film in which he speaks. It follows the sound of his voice, so his lips fit the words. */
 export class Film extends Clip {
   private at: [number, number, number, number];
   constructor(src: Promise<string>, readonly film: Filmed) {
     super(src, film.what !== "speak");
-    const [x, y, w, h] = film.place, [left, top, wide] = film.camera, k = STAGE.width / wide;
-    this.at = film.near ? [(x - left) * k, (y - top) * k, w * k, h * k] : [x, y, w, h];
+    this.at = film.place;
     this.video.addEventListener("loadedmetadata", () => Object.assign(this.cut, { width: this.video.videoWidth, height: this.video.videoHeight / 2 }), { once: true });
   }
   /** Before its time comes: it stands at the second at which it will begin. */
@@ -200,7 +213,7 @@ export class Film extends Clip {
   draw(ctx: CanvasRenderingContext2D, alpha: number, at: Place = HOME) {
     this.take();
     if (this.shown < 0) return;
-    const [x, y, w, h] = this.at, by = this.film.near ? HOME : at;
+    const [x, y, w, h] = this.at, by = at;
     ctx.globalAlpha = alpha;
     ctx.drawImage(this.cut, x + by[0], y + by[1], w, h);
     ctx.globalAlpha = 1;
@@ -258,30 +271,29 @@ export class Inked {
   }
 }
 
-/** The room and the board behind him as the near camera sees them, a little out of focus, as behind a person who is filmed. Drawn once for each state of the board. */
-export class Behind {
-  private made = "";
+/** The picture or the drawing of a step "board.show". It comes softly, stands until the page is turned, and is drawn once, on a sheet of its own. */
+export class Hung {
   private paper = sheet();
-  draw(ctx: CanvasRenderingContext2D, back: HTMLCanvasElement, ink: Inked, on: Shown, t: number, film: Filmed) {
-    const [left, top, wide] = film.camera, soft = 3, over = soft * 3, k = STAGE.width / wide, name = [film.camera, on.done.length, on.now.length, on.words.map((w) => w.text), on.glows.length].join();
-    if (name !== this.made) {
-      const whole = sheet(), w = whole.getContext("2d")!, o = this.paper.getContext("2d")!;
-      w.drawImage(back, 0, 0);
-      ink.draw(w, on, t);
-      o.filter = `blur(${soft}px)`;
-      o.drawImage(whole, -left * k - over, -top * k - over, STAGE.width * k + 2 * over, STAGE.height * k + 2 * over); // beyond the edges, else they would be darker
-      this.made = name;
+  private on = "";
+  /** `picture`: fetches an approved picture and says when it is there. Gives the step that stands on the board now. */
+  constructor(private picture: (id: string, ready: () => void) => HTMLImageElement) {}
+  draw(ctx: CanvasRenderingContext2D, steps: readonly Step[], t: number, dim = false): Step | null {
+    const up = shownNow(steps, t), drawing = up && readDrawing(up.step.target);
+    if (!up || !drawing) return null;
+    if (this.on !== up.step.id) {
+      const p = this.paper.getContext("2d")!, id = (this.on = up.step.id);
+      p.clearRect(0, 0, STAGE.width, STAGE.height);
+      if (drawing.kind !== "picture") drawShown(p, drawing, PLACE);
+      else {
+        const put = () => this.on === id && drawShown(p, drawing, PLACE, 1, image), image = this.picture(drawing.id, () => put());
+        put();
+      }
     }
+    ctx.globalAlpha = Math.min(1, up.since / 0.6) * (dim ? 0.15 : 1); // what he writes for an answer stays readable over it
     ctx.drawImage(this.paper, 0, 0);
+    ctx.globalAlpha = 1;
+    return up.step;
   }
-}
-/** The board without him, a little closer. */
-export function alone(ctx: CanvasRenderingContext2D, back: HTMLCanvasElement) {
-  ctx.save();
-  look(ctx, BOARD_ALONE);
-  ctx.drawImage(back, STAGE.width - 2, 0, 2, STAGE.height, STAGE.width - 1, 0, STAGE.width, STAGE.height); // the wall goes on beside the picture
-  ctx.drawImage(back, 0, 0);
-  ctx.restore();
 }
 
 /** The classroom behind him and the black smart board, drawn once. */

@@ -73,6 +73,24 @@ def test_a_stopped_school_lets_nobody_in(ask, client, as_, haifa):
     assert ask("POST", f"/um/schools/{haifa.school_id}/stop", {"when": "after"})["state"] in ("stopping", "stopped")
 
 
+def test_a_school_that_left_stands_in_no_list(ask, haifa):
+    """Its row stays for the log and the invoices (module 14, leaving.py), but it is no school of ours any more."""
+    def names():
+        return {"schools": {s["name"] for s in ask("GET", "/um/schools")}, "today": {s["school"] for s in ask("GET", "/um/today")["learnt"]},
+                "languages": {n for u in ask("GET", "/um/languages")["use"] for n in u["schools"]}, "licences": {s["name"] for s in ask("GET", "/licences/overview")["schools"]}}
+    name = next(s["name"] for s in ask("GET", "/um/schools") if s["id"] == str(haifa.school_id))
+    assert all(name in there for there in names().values())
+    with db.platform() as c:
+        c.execute("update core.school set state = 'closed' where id = %s", (haifa.school_id,))
+    try:
+        assert not any(name in there for there in names().values())
+        assert ask("POST", f"/um/schools/{haifa.school_id}/asks", {"what": ["marks"], "why": "A wish", "hours": 1}, want=404)["code"] == "no_school"
+        assert ask("GET", f"/licences/schools/{haifa.school_id}")["school"]["name"] == name, "its invoices can still be read"
+    finally:
+        with db.platform() as c:
+            c.execute("update core.school set state = 'active' where id = %s", (haifa.school_id,))
+
+
 def test_the_school_says_yes_or_no_once(ask, haifa):
     asked = ask("POST", f"/um/schools/{haifa.school_id}/asks", {"what": ["marks"], "why": "A mark looks wrong", "hours": 1}, want=201)
     ask("POST", f"/um/schools/{haifa.school_id}/asks", {"what": ["names"], "why": "x", "hours": 1}, want=409)

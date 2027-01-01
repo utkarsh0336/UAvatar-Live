@@ -1,6 +1,7 @@
-import { useId, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { Icon, type IconName } from "../../components/Icon";
 import type { Refused } from "./api";
+import { giveBack } from "./focus";
 import { useTexts } from "./texts";
 
 import { Dialog as Box } from "../../components/Dialog";
@@ -8,7 +9,10 @@ export { Icon };
 
 /** The dialog of the website; the name of its ✕ is in the language of the page. */
 export function Dialog(props: ComponentProps<typeof Box>) {
-  const { t } = useTexts();
+  const { t } = useTexts(), from = useRef<Element | null>(null), was = useRef(false);
+  if (props.open && !was.current) from.current = document.activeElement; // before the window takes the focus
+  was.current = props.open;
+  useEffect(() => () => giveBack(from.current), []);
   return <Box closeLabel={t("kit.close")} {...props} />;
 }
 // The newer parts: tabs, choosing files, progress, pages of a long list, the message after saving, charts, mathematics from left to right.

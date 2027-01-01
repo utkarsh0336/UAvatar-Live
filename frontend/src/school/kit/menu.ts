@@ -18,7 +18,7 @@ export interface Tab {
 export const MENU: Record<Mod, Tab[]> = {
   um: [
     { key: "dash", icon: "home", path: "/um", also: ["/home"] },
-    { key: "schools", icon: "school", path: "/um/schools", gap: true, also: ["/people/schools"] },
+    { key: "schools", icon: "school", path: "/um/schools", gap: true, also: ["/people/schools", "/um/help"] },
     { key: "plans", icon: "card", path: "/um/plans", also: ["/licences"] },
     { key: "avatar", icon: "face", path: "/um/avatar", gap: true, also: ["/studio"] },
     { key: "langs", icon: "globe", path: "/um/languages", also: ["/languages"] },
@@ -47,7 +47,7 @@ export const MENU: Record<Mod, Tab[]> = {
     { key: "setup", icon: "steps", path: "/te/setup", also: ["/lessons"] },
     { key: "live", icon: "live", path: "/te/live", also: ["/classroom", "/camera", "/box"] },
     { key: "know", icon: "folder", path: "/te/books", gap: true, also: ["/knowledge"] },
-    { key: "quiz", icon: "quiz", path: "/te/quizzes", also: ["/learning"] },
+    { key: "quiz", icon: "quiz", path: "/te/quizzes", also: ["/learning", "/links"] },
     { key: "students", icon: "users", path: "/te/students", gap: true },
     { key: "reports", icon: "chart", path: "/te/reports", also: ["/reports"] },
     { key: "tips", icon: "bulb", path: "/te/tips" },

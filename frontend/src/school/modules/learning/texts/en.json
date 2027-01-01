@@ -35,7 +35,6 @@
   "learning.default_title": "Equations: ten questions",
   "learning.no_classes": "You do not teach a class yet.",
   "learning.yes_first": "Look at the answers under “Marks”. When every suggestion has your yes, give the marks to the students.",
-
   "learning.quiz.one": "Quiz",
   "learning.quiz.title": "Title",
   "learning.quiz.class": "Class",
@@ -51,7 +50,6 @@
   "learning.quiz.lesson": "Running lesson",
   "learning.quiz.lesson_hint": "The questions also appear on the students' screens of this lesson.",
   "learning.quiz.no_lesson": "No lesson: only on the quiz page",
-
   "learning.place.class": "In class",
   "learning.place.home": "At home",
   "learning.state.ready": "Ready",
@@ -78,7 +76,6 @@
   "learning.picture.square": "Square",
   "learning.picture.circle": "Circle",
   "learning.way.voice": "By voice",
-
   "learning.do.open_home": "Open for the class",
   "learning.do.open_class": "Start in class",
   "learning.do.next": "Next question",
@@ -93,7 +90,6 @@
   "learning.done.approve": "Approved. The question can be used now.",
   "learning.done.withdraw": "Withdrawn. It comes into no new quiz.",
   "learning.done.delete": "The draft is deleted.",
-
   "learning.tab.questions": "Questions",
   "learning.tab.class": "In class",
   "learning.tab.marks": "Marks",
@@ -101,7 +97,6 @@
   "learning.class.no_lesson": "No lesson is running. Open the big screen for the class. Students answer on their quiz page.",
   "learning.class.send_to": "Also send to: {title}",
   "learning.class.answers": "{n} of {of} students answered",
-
   "learning.marks.students": "Students",
   "learning.marks.name": "Name",
   "learning.marks.answered": "Answered",
@@ -130,7 +125,6 @@
   "learning.how.nobody": "Needs you",
   "learning.rubric.found": "Found",
   "learning.rubric.missing": "Missing",
-
   "learning.bank.title": "Question bank",
   "learning.bank.about": "Only approved questions come into a quiz. An approved question is never changed, only withdrawn.",
   "learning.bank.new": "New question",
@@ -165,7 +159,6 @@
   "learning.made_how.person": "A teacher",
   "learning.made_how.machine": "The computer (AI)",
   "learning.made_how.practice": "UAvatar, for practice",
-
   "learning.papers.title": "Question papers",
   "learning.papers.about": "Choose topics, levels and marks. You get a paper to print, a second version in another order, and the answers apart.",
   "learning.papers.new": "New paper",
@@ -192,7 +185,6 @@
   "learning.sheet.class": "Class",
   "learning.sheet.date": "Date",
   "learning.sheet.foot": "Made with UAvatar. The questions were checked by a teacher.",
-
   "learning.mine.title": "My quizzes",
   "learning.mine.about": "Answer at your own pace. Your teacher gives the marks.",
   "learning.mine.about.simple": "Take your time.",
@@ -206,7 +198,6 @@
   "learning.mine.see_marks": "See my marks",
   "learning.mine.wait_marks": "Your teacher is looking at your answers.",
   "learning.mine.wait_marks.simple": "Your teacher reads it.",
-
   "learning.play.title": "Quiz",
   "learning.play.before": "Before you start",
   "learning.play.time.one": "You have {n} minute from the moment you start.",
@@ -268,14 +259,12 @@
   "learning.play.back": "To my quizzes",
   "learning.play.marks_later": "A saved answer cannot be changed. Marks come from your teacher.",
   "learning.play.marks_later.simple": "You cannot change a saved answer.",
-
   "learning.result.title": "My marks",
   "learning.result.by_teacher": "Given by your teacher",
   "learning.result.by_teacher.simple": "From your teacher",
   "learning.result.yours": "Your answer:",
   "learning.result.none": "No answer",
   "learning.result.note": "Your teacher says",
-
   "problem.no_quiz": "This quiz does not exist, or it is not open yet.",
   "problem.no_question": "This question is not part of the quiz.",
   "problem.no_questions": "There are no approved questions for these topics, levels and this language. Choose others, or approve questions in the bank.",
@@ -297,7 +286,6 @@
   "problem.marks_waiting": "Some answers still wait for your yes. Look at each suggestion first.",
   "problem.too_many_points": "That is more points than the question gives.",
   "problem.not_released": "Your teacher has not given the marks yet.",
-
   "learning.board.title": "Big screen",
   "learning.board.back": "Back to the quiz",
   "learning.board.none": "No question is shown right now.",
@@ -344,9 +332,17 @@
   "problem.answer_id": "This answer cannot be saved. Load the page again and answer once more.",
   "problem.no_answers": "You have no answers in this quiz.",
   "problem.calculated_unseen": "Some calculated marks were not shown to you. Look at them, then give the marks.",
-
   "learning.subject.Mathematics": "Mathematics",
   "learning.subject.Science": "Science",
   "learning.subject.English": "English",
-  "learning.subject.History": "History"
+  "learning.subject.History": "History",
+  "problem.too_much_homework": "That is more homework for one day than your school allows. Choose another day, or fewer questions.",
+  "problem.only_at_home": "In class everybody gets the same questions. Give it at home if it is only for some students.",
+  "problem.nothing_for_them": "There is nothing to give to these students now.",
+  "problem.day_over": "This day is over. Choose a later one.",
+  "problem.all_done": "Everybody has handed it in.",
+  "problem.reminded": "You have reminded them today already. Once a day is enough.",
+  "learning.homework_day": "Homework on one day, at most",
+  "learning.homework_rule": "All subjects together, own exercises too. Once you have chosen, quizzes at home stay within it as well.",
+  "learning.minutes_kept": "Saved"
 }

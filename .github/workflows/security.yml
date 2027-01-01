@@ -1,0 +1,43 @@
+# What only the internet knows: old packages with a known hole. And what has to be true before a version goes to a server. The packages every Monday; the list for a release only by hand, because it says no on purpose as long as a fault is open.
+name: security
+on:
+  schedule:
+    - cron: "17 1 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pipx install pip-audit
+      # each list by itself, so that one hole does not hide the next; the lists of the avatars' models are tried too, but their holes do not stop the schools
+      - run: pip-audit -r school/requirements.txt --no-deps --progress-spinner off
+      - run: pip-audit -r trainer/requirements.txt --no-deps --progress-spinner off
+        if: always()
+      - run: pip-audit -r backend/requirements.txt --no-deps --progress-spinner off
+        if: always()
+      - uses: actions/setup-node@v7
+        if: always()
+        with:
+          node-version: 24
+      - run: npm audit --omit=dev --audit-level=high
+        if: always()
+        working-directory: frontend
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the whole history: a key that was taken out again is still public
+      - run: bash school/setup.sh --without-pages
+      - run: python -m school release secrets
+      - run: python -m school release
+        if: always()

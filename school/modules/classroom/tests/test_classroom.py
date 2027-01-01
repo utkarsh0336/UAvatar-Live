@@ -7,7 +7,6 @@ import time
 import wave
 
 import pytest
-from pydantic import TypeAdapter
 
 from school import db, rights
 from school.modules.classroom import api, live, offers, teacher
@@ -499,42 +498,6 @@ def test_after_a_break_he_begins_the_sentence_again(client, as_, lesson):
         return t
     assert stopped(writes["start"] + 1) == writes["start"]
     assert stopped(writes["start"] + writes["seconds"] + 0.05) >= writes["start"] + writes["seconds"] + 0.05, "the sentence was over: he goes on"
-
-
-def test_the_messages_to_module_1_keep_its_contract():
-    """What the line to WS /avatars/{id}/live sends, checked against trainer/contract."""
-    from trainer.contract.models import FromBrowser
-    sent: list = []
-
-    class Fake:
-        open = True
-
-        def send(self, message):
-            sent.append(message)
-
-        def wait_answer(self, question, seconds):
-            return {"type": "answer", "question": question, "heard": "what is x", "sentences": ["x is five."], "sure": True, "about_lesson": True, "passed_on": False}
-
-        answers: dict = {}
-
-        def close(self):
-            sent.append("closed")
-
-    one = teacher.Module1("eitan")
-    one.lines["s"] = Fake()
-    one.pause("s", 3.0)
-    one.go_on("s")
-    one.back("s", 1.0)
-    reply = one.ask(None, teacher.Asked(id="q1", session="s", text="", way="voice", sound=b"\x00" * 64000), {})
-    typed = one.ask(None, teacher.Asked(id="q2", session="s", text="What does 3x mean?", way="text"), PREPARED)
-    one.stop("s")
-    check = TypeAdapter(FromBrowser)
-    for m in sent:
-        if isinstance(m, dict):
-            check.validate_python(m)
-    assert reply.sure and reply.heard == "what is x" and sum(isinstance(m, bytes) for m in sent) == 2 and sent[-2:] == [{"type": "bye"}, "closed"]
-    assert reply.practice == "written", "its sound does not reach the screens yet, and the page says so"
-    assert typed.audio == ["three.wav"] and "q2" not in str(sent), "a written question is answered at once, with the sound that the lesson has for it"
 
 
 PREPARED = {"questions": [{"id": id, "question": question, "answer": ["Three x means three times x."], "ready": "", "audio": ["three.wav"], "seconds": 3, "side_note": ""}

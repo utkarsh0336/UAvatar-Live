@@ -23,6 +23,12 @@
 <ul>
 <li>Many answers are fixed, checked sentences. For the others the server asks the language model gpt-oss-20b by OpenAI. It runs at Groq, a service outside this site, which gets the words of the conversation as text, never the sound.</li>
 </ul>
+<h2>Noticing your reactions</h2>
+<p>Only in a call with your camera on and after your own yes. It works inside your browser; no picture leaves your device.</p>
+<ul>
+<li><a href="https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet">YuNet</a> from the OpenCV Zoo (MIT) finds a face in the picture, <a href="https://github.com/opencv/opencv_zoo">NanoDet and the pose network</a> from the same place (Apache License 2.0) find people, things and arms.</li>
+<li>The <a href="https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker">face mesh of MediaPipe</a> by Google (Apache License 2.0), converted to the ONNX format by us, its numbers unchanged, gives the points of a face, for a nod for example. The small network of movements (&ldquo;blendshapes&rdquo;) from the same place, with the same licence and converted in the same way, tells a smile from them. Nobody is recognised.</li>
+</ul>
 <h2>The live picture</h2>
 <p>These programs are for video calls. A voice call does not use them.</p>
 <ul>

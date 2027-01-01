@@ -1,6 +1,7 @@
 import type { Page } from "../../kit/pages";
 import { Ai } from "./Ai";
 import { Dash } from "./Dash";
+import { Helps } from "./Help";
 import { Languages } from "./Languages";
 import { Plans } from "./Plans";
 import { Schools } from "./Schools";
@@ -12,6 +13,7 @@ export const main: Page[] = [
   { path: "/um", title: "um.dash", roles, view: Dash },
   { path: "/um/schools", title: "um.schools", roles, view: Schools },
   { path: "/um/schools/:id", title: "um.schools", roles, view: Schools },
+  { path: "/um/help", title: "um.help.title", roles, view: Helps },
   { path: "/um/plans", title: "um.plans", roles, view: Plans },
   { path: "/um/plans/:id", title: "um.plans", roles, view: Plans },
   { path: "/um/languages", title: "um.langs", roles, view: Languages },

@@ -9,13 +9,13 @@ import json
 import re
 from datetime import UTC, datetime, tzinfo
 from functools import cache
-from typing import Any, Literal
+from typing import Any
 
+from school.languages import Language  # noqa: F401 - words.Language in the calls of this module
 from school.settings import REPO
 
 from . import datamap
 
-Language = Literal["en", "he", "ar"]
 PAGES = REPO / "frontend/src/school/modules"
 A_DAY = re.compile(r"(\d{4})-(\d\d)-(\d\d)")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")

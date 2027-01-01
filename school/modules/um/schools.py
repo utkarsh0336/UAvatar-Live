@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, StringConstraints
 
 from school import db, events
+from school.languages import Language
 from school.people import Person, need
 from school.problems import Refused
 
@@ -18,7 +19,6 @@ from . import gate
 from .forms import Email, In, Short, admin, our_school
 
 router = APIRouter()
-Language = Literal["en", "he", "ar"]
 Look = Literal["marks", "lesson", "names"]
 
 
@@ -126,8 +126,9 @@ def _one(row: dict) -> School:
                   state=state, admins=admins, unused=unused, **n)
 
 
+# A school that left (module 14, leaving.py) keeps its row, for the log and the invoices. It is no school of ours any more.
 ROWS = """select s.id, s.uid, s.name, s.country, s.language, s.time_zone, coalesce(u.city, '') as city, u.languages, u.stops_at, now() as now
-          from core.school s left join um.school u on u.school_id = s.id where %s::uuid is null or s.id = %s order by s.name"""
+          from core.school s left join um.school u on u.school_id = s.id where s.state <> 'closed' and (%s::uuid is null or s.id = %s) order by s.name"""
 
 
 @router.get("/schools")
@@ -180,8 +181,8 @@ def stop(id: UUID, how: Stop, me: Person = Depends(admin)) -> School:
     with db.platform() as c:
         school = our_school(c, id)
     with db.school_by_id(school["id"]) as c:  # the end of its last lesson of today, by its own clock
-        last = c.execute("""select max((l.day + t.starts + make_interval(mins => t.minutes)) at time zone %(zone)s) as ends from (select (now() at time zone %(zone)s)::date as day) l
-                            join core.slot t on t.weekday = extract(isodow from l.day)""", {"zone": school["time_zone"]}).fetchone()["ends"]
+        last = c.execute("""select max((t.day + t.starts + make_interval(mins => t.minutes)) at time zone %(zone)s) as ends from (select (now() at time zone %(zone)s)::date as day) l,
+                            lateral masters.planned(l.day, l.day) t where t.happens""", {"zone": school["time_zone"]}).fetchone()["ends"]
     with db.platform() as c:
         now = c.execute("select now() as now").fetchone()["now"]
         _own(c, school["id"], stops_at=max(last, now) if how.when == "after" and last else now)
@@ -250,7 +251,7 @@ def questions(me: Person = need("school_admin")) -> list[Asked]:
 
 @router.post("/questions/{id}")
 def answer(id: UUID, said: Answer, me: Person = need("school_admin")) -> Asked:
-    """The school says yes or no, once. A yes opens nothing by itself yet: the page that would show it is not built."""
+    """The school says yes or no, once. A yes opens what was asked for, for the hours that were asked for (module 14, closer.py), and every look stands in the log of the school."""
     with db.school(me) as c:
         if not c.execute("update um.asked set answer = %s, answered_by = %s, answered_at = clock_timestamp() where id = %s and answer is null returning id", (said.yes, me.id, str(id))).fetchone():
             raise Refused(404, "This question is not open any more.", code="no_ask")

@@ -20,6 +20,7 @@ from fastapi import APIRouter
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from school.languages import CODES
 from school.people import Person, need
 from school.problems import Refused
 from school.settings import data, practice
@@ -68,7 +69,7 @@ class Look(BaseModel):
 
 def _text(x: Any) -> Text:
     said = {"en": x} if isinstance(x, str) else x if isinstance(x, dict) else {}
-    return {language: said[language].strip() for language in ("en", "he", "ar") if isinstance(said.get(language), str) and said[language].strip()}
+    return {language: said[language].strip() for language in CODES if isinstance(said.get(language), str) and said[language].strip()}
 
 
 def _seconds(x: Any) -> float:

@@ -32,6 +32,7 @@ SWITCHES: dict[str, Function] = {
     "assistant": Function(2, True, True),  # the second avatar as assistant (task 2.6)
     "camera": Function(10, True, True),  # counts people and raised hands; the school itself switches it on as well (module 10)
     "api": Function(11, True, True),  # keys for other programs (module 11)
+    "avatars": Function(19, True, False),  # teachers and the office make avatars of their own (module 19)
     "knowledge_office": Function(4, False, True),  # the office of the school decides what its avatars know (PDF 2.3); the owner's decision: later
 }
 IN_PLAN = [k for k, f in SWITCHES.items() if f.in_plan]
@@ -129,10 +130,47 @@ def allows(c: psycopg.Connection, school_id: object, what: str) -> bool:
     return found["hours_month"] is None or minutes_this_month(c, school_id) < found["hours_month"] * 60
 
 
+# The common way to ask: which calls belong to a function of the plan. The door of the service (um/gate.py) asks it before every call of a school, so that no module forgets it.
+# (beginning of the address, the function, the kinds of call that are closed without it). A module that asks by itself, closer to its work, does not stand here: quizzes (5), camera (10), api (11),
+# the lesson itself (2). `/reports/excel` is the school's own data on its way out: it stays open whatever the plan says.
+READS, WRITES, ALL = ("GET", "HEAD"), ("POST", "PUT", "PATCH", "DELETE"), ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
+CALLS: list[tuple[str, str, tuple[str, ...]]] = [("/reports", "reports", ALL), ("/reports/excel", "", ()), ("/box/boxes", "offline", ("POST",)), ("/studio", "avatars", WRITES)]
+# The pages of a menu that show nothing without the function (menu.ts).
+PAGES: dict[str, dict[str, tuple[str, ...]]] = {"reports": {"sm": ("reports",), "te": ("reports", "tips"), "st": ("progress",)}, "quizzes": {"te": ("quiz",), "st": ("quiz",)}}
+
+
+def closed(c: psycopg.Connection, school_id: object, key: str) -> bool:
+    """Is this function missing in the plan that runs, or switched off? A licence that has ended closes nothing that is there already: what somebody reads stays open, and `no_new` asks for the rest."""
+    if allows(c, school_id, key):
+        return False
+    found = licence(c, school_id)
+    return found is None or found["now_"] or found["starts_on"] > found["today"]
+
+
+def refusal(c: psycopg.Connection, school_id: object, method: str, address: str) -> tuple[str, str] | None:
+    """(code, function) when this call is closed for the school; None: go on."""
+    fits = [x for x in CALLS if address == x[0] or address.startswith(x[0] + "/")]
+    _, key, kinds = max(fits, key=lambda x: len(x[0]), default=("", "", ()))
+    if not key or method not in kinds or allows(c, school_id, key):
+        return None
+    if closed(c, school_id, key):
+        return "not_in_plan", key
+    return None if method in READS else ("licence_over", key)
+
+
+def no_new_student(c: psycopg.Connection, school_id: object) -> str:
+    """Why one more student cannot be added now: "" (there is room), "no_seats" or "licence_over". Two who add somebody at the same moment wait for each other."""
+    c.execute("select pg_advisory_xact_lock(hashtextextended('licences.seats' || %s, 0))", (str(school_id),))
+    if allows(c, school_id, "student"):
+        return ""
+    found = licence(c, school_id)
+    return "no_seats" if found and found["now_"] else "licence_over"
+
+
 def summary(c: psycopg.Connection, school_id: object) -> dict[str, Any]:
     """For the start pages of other modules: the state of the licence of this school, without a price."""
     found = licence(c, school_id)
     if found is None:
-        return {"state": "none", "plan": "", "until": None, "seats": 0, "students": students(c, school_id), "open_until": None, "practice": practice()}
+        return {"state": "none", "plan": "", "until": None, "seats": 0, "students": students(c, school_id), "open_until": None, "days": None, "practice": practice()}
     return {"state": state_of(found["starts_on"], found["ends_on"], found["ended_on"], found["today"]), "plan": found["plan_name"], "until": found["ended_on"] or found["ends_on"],
-            "seats": found["seats"], "students": students(c, school_id), "open_until": open_until(found["ends_on"], found["ended_on"]), "practice": practice()}
+            "seats": found["seats"], "students": students(c, school_id), "open_until": open_until(found["ends_on"], found["ended_on"]), "days": ((found["ended_on"] or found["ends_on"]) - found["today"]).days, "practice": practice()}

@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 
 from school import db
-from school.modules.camera import api, models, offers
+from school.modules.camera import api, attention, models, offers
 from school.modules.licences.tests.test_licences import ADMIN, clean, day, licence, plan, school_id
 from school.people import by_email
 
@@ -29,8 +29,9 @@ def nothing_left(monkeypatch, tmp_path):
     def empty():
         clean()
         api.NOW.clear()
+        attention.NOW.clear()
         with db.pool().connection() as c:
-            c.execute("delete from core.session where id in (select session_id from camera.run); delete from camera.run; delete from camera.class_yes")
+            c.execute("delete from core.session where id in (select session_id from camera.run); delete from camera.run; delete from camera.class_yes; delete from camera.attention_yes")
     empty()
     yield
     empty()
@@ -132,6 +133,7 @@ def test_only_the_office_switches_and_only_the_teacher_of_the_class_starts(clien
     assert said(start(client, as_, str(uuid4()))) == (404, "no_class")
     for who in ("student1@haifa", "parent@haifa", ADMIN):
         assert said(client.get("/camera/state", headers=as_(who))) == (403, "no_right"), who
+    for who in ("parent@haifa", ADMIN):  # a student's own device may need the small networks (attention.py); they are open files and know nothing
         assert said(client.get("/camera/models/people", headers=as_(who))) == (403, "no_right"), who
 
 
@@ -182,17 +184,17 @@ def counting(client, as_, licensed, group, lesson) -> str:
 
 
 def test_the_teacher_sees_three_hands_and_everybody_sees_the_sign(client, as_, counting, group, lesson):
-    assert seen(client, as_, lesson) == {"on": True, "people": None, "hands": None}
+    assert seen(client, as_, lesson) == {"on": True, "people": None, "hands": None, "heads": False}
     assert count(client, as_, group, counting, people=12, hands=3).status_code == 200
-    assert seen(client, as_, lesson) == {"on": True, "people": 12, "hands": 3}
+    assert seen(client, as_, lesson) == {"on": True, "people": 12, "hands": 3, "heads": False}
     for who in ("student1@haifa", OFFICE):
-        assert seen(client, as_, lesson, who) == {"on": True, "people": None, "hands": None}, f"{who} sees that it counts, not what"
+        assert seen(client, as_, lesson, who) == {"on": True, "people": None, "hands": None, "heads": False}, f"{who} sees that it counts, not what"
     for who in ("student9@haifa", "teacher2@haifa", "teacher@bergen"):
         assert said(client.get(f"/camera/sessions/{lesson}", headers=as_(who))) == (404, "no_session"), who
     with db.school(by_email("teacher@haifa.example")) as c:
         assert offers.on(c, lesson)
     assert client.post(f"/camera/classes/{group}/stop", headers=as_(T), json={"run": counting}).status_code == 204
-    assert seen(client, as_, lesson) == {"on": False, "people": None, "hands": None} and not api.NOW
+    assert seen(client, as_, lesson) == {"on": False, "people": None, "hands": None, "heads": False} and not api.NOW
     assert said(count(client, as_, group, counting, people=1, hands=0)) == (409, "camera_ended")
     log = client.get("/camera/log", headers=as_(OFFICE)).json()
     assert [(e["what"], e["who"], e["why"]) for e in log[:2]] == [("stopped", "Dana Levi", "teacher"), ("started", "Dana Levi", "")]
@@ -231,7 +233,7 @@ def test_the_numbers_are_in_no_table_and_go_after_twenty_seconds(client, as_, co
     while api.NOW and time.monotonic() < until:
         time.sleep(0.1)
     assert not api.NOW, "forgotten by itself, without a call"
-    assert seen(client, as_, lesson) == {"on": False, "people": None, "hands": None}, "a browser that is gone counts nothing: the sign goes too"
+    assert seen(client, as_, lesson) == {"on": False, "people": None, "hands": None, "heads": False}, "a browser that is gone counts nothing: the sign goes too"
 
 
 def leaves(x) -> list:
@@ -263,7 +265,7 @@ def test_the_sign_stays_longer_than_the_page_keeps_the_camera_open(client, as_, 
 def test_it_ends_with_the_lesson(client, as_, counting, group, lesson):
     count(client, as_, group, counting, people=3, hands=1)
     client.post(f"/classroom/sessions/{lesson}/do", headers=as_(T), json={"what": "end"})
-    assert seen(client, as_, lesson) == {"on": False, "people": None, "hands": None}
+    assert seen(client, as_, lesson) == {"on": False, "people": None, "hands": None, "heads": False}
     assert said(count(client, as_, group, counting, people=3, hands=1)) == (409, "camera_lesson_over")
     assert said(count(client, as_, group, counting)) == (409, "camera_ended")
 
@@ -360,7 +362,8 @@ def test_only_the_expected_models_are_given_out(client, as_, monkeypatch, tmp_pa
     models.path("people").write_bytes(b"right")
     answer = client.get("/camera/models/people", headers=as_(T))
     assert answer.status_code == 200 and answer.content == b"right"
-    assert client.get("/camera/models/faces", headers=as_(T)).status_code == 422
+    for no in ("faces", "mesh", "prints"):  # what could read an expression or know somebody is not given to a school
+        assert client.get(f"/camera/models/{no}", headers=as_(T)).status_code == 422
     models._checked.clear()
 
 
@@ -368,7 +371,8 @@ def test_everybody_may_read_the_sheet(client, as_):
     for who in (T, OFFICE, "student1@haifa", "parent@haifa", "trustee@haifa", ADMIN):
         sheet = client.get("/camera/sheet", headers=as_(who))
         assert sheet.status_code == 200 and {m["licence"] for m in sheet.json()["models"]} <= {"Apache-2.0", "MIT"}, who
-    assert "face" not in json.dumps(client.get("/camera/sheet", headers=as_(T)).json()).lower()
+    names = json.dumps(client.get("/camera/sheet", headers=as_(T)).json()).lower()
+    assert not any(w in names for w in ("recognition", "sface", "mesh", "landmark", "expression", "emotion")), "it finds a face and where it is turned to; it knows nobody and reads no expression"
 
 
 def test_nothing_about_a_student_is_kept(client, as_, counting, group):

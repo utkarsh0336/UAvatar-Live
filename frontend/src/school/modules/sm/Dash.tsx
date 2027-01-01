@@ -5,11 +5,15 @@ import { figure, useStart, type TodayLesson } from "../../kit/start";
 import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, Wrong, tell } from "../../kit/ui";
 import { LessonSheet, type Shown } from "./Lesson";
-import { useDo, useRoomName, weekdayOf, type Locked, type Room } from "./office";
+import { useDo, useRoomName, type Locked, type Room } from "./office";
 
 type Hour = TodayLesson & { title?: string | null; live?: boolean };
 /** What can wait for the office (school/modules/home/api.py, _waiting): its sign and the word on its button. */
 const WAITS: Record<string, { icon: IcName; kind: Kind; act: string }> = {
+  help_new: { icon: "info", kind: "acc", act: "sm.act.look" },
+  look_asked: { icon: "eye", kind: "warn", act: "sm.act.answer" },
+  licence_ends: { icon: "card", kind: "warn", act: "sm.act.look" },
+  licence_over: { icon: "card", kind: "bad", act: "sm.act.look" },
   documents: { icon: "file", kind: "warn", act: "sm.act.look" },
   rooms_off: { icon: "power", kind: "bad", act: "sm.act.help" },
   asked: { icon: "users", kind: "warn", act: "sm.act.answer" },
@@ -44,8 +48,8 @@ export function Dash() {
               const subject = subjectName(t, l.subject), at = [day, l.at].filter(Boolean).join(" ");
               return (
                 <Tile key={l.class_name + l.at} none className="sf-view"
-                  onClick={() => setOpen({ ...l, weekday: weekdayOf(l.day), state: l.live ? "live" : l.now })}>
-                  <Stage pose={(["points", "explains", "listens"] as const)[i]} lines={l.live ? [subject] : [subject, { gold: at }]} live={l.live ? t("sm.live") : undefined} size={1.5} y={l.live ? 24 : undefined} />
+                  onClick={() => setOpen({ ...l, state: l.live ? "live" : l.now })}>
+                  <Stage alt="" pose={(["points", "explains", "listens"] as const)[i]} lines={l.live ? [subject] : [subject, { gold: at }]} live={l.live ? t("sm.live") : undefined} size={1.5} y={l.live ? 24 : undefined} />
                   <span className="sm-lesson"><b dir="auto">{l.class_name}</b><span dir="auto">{l.title ?? subject}{!l.title && <small>{l.teacher}</small>}</span></span>
                 </Tile>
               );

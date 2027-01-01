@@ -1,11 +1,12 @@
 """What module 15 does for the others (docs/school/CONTRACTS.md).
 
     machines.face(c, session_id) -> {"state": "starting" | "ready" | "waiting" | "none" | "unknown", "address": str, "wait": seconds}
+    machines.wanted(c, session_id) -> None      (the class, while it has a face: somebody is there; without this word the card ends)
     machines.health(c, school_id) -> "good" | "warning" | "bad" | "unknown"     (for the page of all schools, module 12)
     machines.alarms(c, me) -> how many alarms wait for UAvatar's admin          (for his start page, module 17)
 
-The classroom (module 2) asks `face` for the face of a session. First version (task 15.1): the face of module 1 runs on a rented GPU only when the owner has
-said yes for that run, and nothing here starts one.
+The classroom (module 2) asks `face` for the face of a session. When the operator has switched on places for graphics cards (places.py, task 15.2), the class gets a place or waits
+for one. Until then nothing here starts a card, and only this remains:
 
 The face server of module 1 has ONE place, and it gives it to the newest line: whoever connects "only to look" ends the live face of the lesson that is running
 (trainer/gpu/face_server/server.py). So nothing here ever connects to it. It has no call yet that says whether its place is free (asked of module 1, see "Waits
@@ -13,7 +14,6 @@ for" in docs/school/status/M15.md). Until then:
 - no face server named for this PC (TRAINER_FACE empty, as on every PC today): "none", and the class goes on with the practice teacher;
 - one is named on this PC, and the system's own list of open ports shows that nothing listens there: "waiting" (that list touches nobody's line);
 - else "unknown": it may be free, taken or gone. The class goes on with the practice teacher and does not try the address on its own.
-"ready", "starting" and a real queue come with task 15.2.
 """
 from __future__ import annotations
 
@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING
 import psutil
 import psycopg
 
+from . import places
+
 if TYPE_CHECKING:
     from school.people import Person
 
@@ -32,16 +34,29 @@ NONE = {"state": "none", "address": "", "wait": 0}
 
 def face(c: psycopg.Connection, session_id: object) -> dict:
     """`c`: the connection of the asking school, so a session of another school is not found and gets "none"."""
-    try:
-        session = uuid.UUID(str(session_id))
-    except ValueError:  # checked here: a wrong id in the database would break the transaction of the caller
+    row = _running(c, session_id)
+    if not row:
         return dict(NONE)
-    if not c.execute("select 1 as there from core.session where id = %s and state <> 'ended'", (session,)).fetchone():
-        return dict(NONE)
+    if (place := places.face(row["school_id"], row["id"]))["state"] != "none":
+        return place
     address = os.environ.get("TRAINER_FACE", "").strip()
     if not address:
         return dict(NONE)
     return NONE | {"state": "waiting" if _nobody_listens(address) else "unknown"}
+
+
+def wanted(c: psycopg.Connection, session_id: object) -> None:
+    """Somebody looks at this class now. Said at least every 30 seconds while its face is on; a card whose class is silent ends."""
+    if row := _running(c, session_id):
+        places.wanted(row["id"])
+
+
+def _running(c: psycopg.Connection, session_id: object) -> dict | None:
+    try:
+        session = uuid.UUID(str(session_id))
+    except ValueError:  # checked here: a wrong id in the database would break the transaction of the caller
+        return None
+    return c.execute("select id, school_id from core.session where id = %s and state <> 'ended'", (session,)).fetchone()
 
 
 def _nobody_listens(address: str) -> bool:

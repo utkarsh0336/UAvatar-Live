@@ -19,6 +19,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from school import settings
+from school.languages import CODES, FIRST, Language
 from school.people import Person, need
 from school.problems import Refused
 from school.settings import REPO
@@ -30,7 +31,6 @@ router = APIRouter()
 
 GUIDES = REPO / "docs/school/papers/guides"
 Who = Literal["teacher", "office", "admin"]
-Language = Literal["en", "he", "ar"]
 State = Literal["works", "first", "practice", "open", "unknown"]
 
 
@@ -88,7 +88,7 @@ def lines(me: Person = need("platform_admin")) -> Lines:
 
 @router.get("/guides/{who}")
 def guide(who: Who, language: Language | None = None, me: Person = need("platform_admin", "school_admin", "teacher")) -> Guide:
-    asked = language or (me.language if me.language in ("en", "he", "ar") else "en")
+    asked = language or (me.language if me.language in CODES else FIRST)
     for code in dict.fromkeys([asked, "en"]):
         path = GUIDES / f"{who}.{code}.md"
         if path.is_file():

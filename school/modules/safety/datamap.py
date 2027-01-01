@@ -13,11 +13,12 @@ from pathlib import Path
 
 import psycopg
 
+from school.languages import CODES
 from school.settings import MODULES, REPO
 
 CENTRAL = REPO / "docs/school/security/data.json"
 WAITING = REPO / "docs/school/security/waiting"
-LANGUAGES = ("en", "he", "ar")
+LANGUAGES = CODES
 SYSTEM = ("pg_catalog", "information_schema", "pg_toast")
 DATE_TYPES = ("date", "timestamp with time zone", "timestamp without time zone")
 # Who the roles of the database are, for "who can read it"; the page has a text for each.

@@ -9,6 +9,7 @@ from difflib import SequenceMatcher
 import numpy as np
 
 from ..checks.voice import words
+from .spoken import tongue
 
 LOUD, PEAK = 0.126, 0.89  # everybody speaks at -18 dB, as loud as the sounds of the kit in the middle, measured only where there is speech, and never above -1 dB
 QUIET = 0.02  # a fiftieth of the loudest moment: silence
@@ -66,9 +67,10 @@ def open_wav(data: bytes) -> tuple[np.ndarray, int]:
 def times(shown: str, heard: list[tuple[str, float, float]], seconds: float) -> list[list]:
     """[word, begins, lasts] for each word of `shown`. The ear writes “3x” where “three x” is spoken: both are compared as words. A word that it did not
     understand lies between its neighbours."""
+    of = tongue(shown)  # of the whole sentence: “3x” alone has no language
     back = [(small, begin + (end - begin) * i / len(parts), begin + (end - begin) * (i + 1) / len(parts))
-            for word, begin, end in heard if (parts := words(word)) for i, small in enumerate(parts)]
-    mine = [(small, n) for n, word in enumerate(shown.split()) for small in words(word)]
+            for word, begin, end in heard if (parts := words(word, of=of)) for i, small in enumerate(parts)]
+    mine = [(small, n) for n, word in enumerate(shown.split()) for small in words(word, of=of)]
     where: dict[int, list[float]] = {}
     for a, b, size in SequenceMatcher(None, [w for w, _ in mine], [w for w, _, _ in back], autojunk=False).get_matching_blocks():
         for (_, n), (_, begin, end) in zip(mine[a:a + size], back[b:b + size]):

@@ -4,7 +4,7 @@ import { Btn, Dot, Face, Fold, Go, Line, Link, Lines, Many, None, Note, Page, Sh
 import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, TextInput, Wrong, tell } from "../../kit/ui";
 import { Access, CodeSheet, LockedNote } from "./Account";
-import { fullName, useDo, type Klass, type Locked, type Pupil, type Slot, type StartCode, type Subject, type Teaching } from "./office";
+import { fullName, useClasses, useDo, type Klass, type Locked, type Pupil, type Slot, type StartCode, type Subject, type Teaching } from "./office";
 
 type Staff = Pupil & { email: string; roles: string[] };
 interface Lists {
@@ -17,7 +17,7 @@ const unique = (list: string[]) => [...new Set(list)];
 /** Canvas "SmTeachers": the teachers under their subject, each with the classes. */
 export function Teachers() {
   const { t } = useTexts(), small = useCompact();
-  const staff = useCall<Staff[]>("/masters/people/staff"), teaching = useCall<Teaching[]>("/masters/teaching"), subjects = useCall<Subject[]>("/masters/subjects"), classes = useCall<Klass[]>("/masters/classes"), locked = useCall<Locked[]>("/people/locked");
+  const staff = useCall<Staff[]>("/masters/people/staff"), teaching = useCall<Teaching[]>("/masters/teaching"), subjects = useCall<Subject[]>("/masters/subjects"), classes = useClasses(), locked = useCall<Locked[]>("/people/locked");
   const [open, setOpen] = useState(""), [made, setMade] = useState<StartCode>();
   const all = [staff, teaching, subjects, classes, locked], again = () => all.forEach((x) => x.again()), error = all.find((x) => x.error && !x.data)?.error;
   if (error) return <Wrong error={error} again={again} />;

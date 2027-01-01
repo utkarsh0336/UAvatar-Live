@@ -19,6 +19,10 @@ def report(client):
 
 def test_every_module_was_attacked(report):
     from school.app import names
+    if attack.only():
+        print("\n" + attack.text(report))
+        assert report.modules == attack.only()
+        return
     assert report.routes > 100 and set(names()) <= report.modules and "/classroom/live/{session}" in report.sockets
     print("\n" + attack.text(report))
 
@@ -31,7 +35,7 @@ def test_nothing_new_was_found(report):
 def test_what_was_repaired_leaves_the_list(report):
     found = {f.key for f in report.findings}
     gone = [k for k in KNOWN if k not in found]
-    assert not gone or attack.full(), f"Repaired, take it out of KNOWN: {gone}"
+    assert not gone or attack.full() or attack.only(), f"Repaired, take it out of KNOWN: {gone}"
 
 
 def test_nobody_outside_is_asked(monkeypatch):

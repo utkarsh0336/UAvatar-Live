@@ -8,6 +8,7 @@ import re
 from datetime import date
 
 from ..lists import load
+from .aloud import SIGNS, aloud
 
 ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
 TENS = "- - twenty thirty forty fifty sixty seventy eighty ninety".split()
@@ -15,6 +16,7 @@ PLACES = {"one": "first", "two": "second", "three": "third", "five": "fifth", "e
 MONTHS = "January February March April May June July August September October November December".split()
 LARGE = ((10**9, "billion"), (10**6, "million"), (1000, "thousand"), (100, "hundred"))
 MONTH = "|".join(MONTHS)
+HEBREW, ARABIC = re.compile("[\u0590-\u05ff]"), re.compile("[\u0600-\u06ff]")
 
 
 def number(n: int) -> str:
@@ -118,8 +120,21 @@ def written_out(text: str, years: bool = True) -> str:
     return re.sub(r"\(\s", "(", text)
 
 
-def spoken(text: str) -> str:
-    """For the voice: everything in words, and the names as they sound."""
+def tongue(text: str) -> str:
+    """The language of a sentence by its letters: Hebrew, Arabic, else English."""
+    return "he" if HEBREW.search(text) else "ar" if ARABIC.search(text) else "en"
+
+
+def in_words(text: str, of: str) -> str:
+    """A line with nothing but figures and signs inside a Hebrew or an Arabic lesson (“3x + 5 = 20”): in the words of that language, because nothing in it tells the voice which one it
+    is. Everything else stays as it is."""
+    return aloud(text, of) if of in SIGNS and tongue(text) == "en" and not re.search("[A-Za-z]{2}", text) else text
+
+
+def spoken(text: str, of: str = "") -> str:
+    """For the voice: everything in words, and the names as they sound. Hebrew and Arabic: aloud.py. `of`: the language, if the letters do not show it (“3x + 5”)."""
+    if (of := of or tongue(text)) != "en":
+        return aloud(text, of)
     text = written_out(text)
     for name, sounds in load("spoken")["names"].items():
         text = re.sub(rf"\b{re.escape(name)}\b", sounds, text)

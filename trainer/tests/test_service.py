@@ -93,7 +93,7 @@ class TheCalls(WithService):
         self.assertEqual(ask("look", id, json={"item": "pictures/head_neutral", "word": "good"})["state"], "first_yes")
         self.assertEqual(ask("approve", id, json={"which": "first", "voice": "calm"})["voice"], "calm")
         self.assertEqual([(p["id"], p["ready"], len(p["training"])) for p in ask("places", params={"avatar": id})],
-                         [("practice", True, 8), ("desktop", False, 1), ("amd", False, 1), ("modal", False, 8), ("runpod", False, 8)])
+                         [("practice", True, 8), ("desktop", False, 1), ("amd", False, 1), ("modal", False, 1), ("runpod", False, 8)])
         self.assertEqual(ask.train(id)["state"], "training")
         self.assertEqual([s["place"] for s in ask("stop_all")], ["practice"])
         self.assertEqual(ask.avatar(id).state, "stopped")
@@ -103,6 +103,12 @@ class TheCalls(WithService):
         for question, why in (("Who wins tonight?", "another subject"), ("Why is it called x?", "not sure")):
             ask.running.service._pass_on(id, "equation-1", question, "s09", why)
         self.assertEqual([(q["question"], q["why"]) for q in ask("questions", id)], [("Why is it called x?", "not sure"), ("Who wins tonight?", "another subject")])
+        self.assertEqual(len(ask("leads")["leads"]), 9)  # test_leads.py goes their whole way
+        with self.refused(422, "an adult"):
+            ask("add_lead", data={"movement": "up", "adult": "false"}, files={"film": ("me.mp4", b"0"), "consent": ("form.pdf", b"%PDF-1.4")})
+        with self.refused(404, "no film"):
+            ask("use_lead", "up", json={"on": True})
+        ask("delete_lead", "up")
         self.assertEqual(ask.used, {r.name for r in calls.app.routes if isinstance(r, APIRoute)})
 
     def test_what_is_allowed_in_which_state(self):
@@ -153,6 +159,14 @@ class TheCalls(WithService):
         with self.refused(409, "trained with the photos that it has"):
             self.ask.send(id, "head_front")
         self.assertEqual(len(self.ask.avatar(id).photos), 3)
+
+    def test_the_school_finds_his_voice_in_the_running_service(self):
+        """web.py adds these calls itself: without them every class is silent, and no test of the calls alone would see it."""
+        id = self.ask.new()
+        self.assertEqual(self.ask.http.get(f"/avatars/{id}/lessons").json(), [])
+        self.assertEqual(self.ask.http.get(f"/avatars/{id}/class").status_code, 200)
+        self.assertEqual(self.ask.http.get(f"/avatars/{id}/lessons", headers={"Origin": "https://example.com"}).status_code, 403)
+        self.assertEqual(self.ask.http.get("/avatars/nobody/lessons").status_code, 404)
 
     def test_only_my_own_pages_may_ask(self):
         ask, port = self.ask, self.ask.running.port

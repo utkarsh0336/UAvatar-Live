@@ -2,29 +2,30 @@
 
 Two versions:
 - `Practice`: the stand-in. The lesson plays by the clock of the session (the screens play it), and questions are answered through `knowledge.answer`.
-- `Module1`: the service of module 1 (trainer/, port 8788, trainer/contract/openapi.json). Its live lesson `WS /avatars/{id}/live` hears and answers questions.
+- `Module1`: the service of module 1 (trainer/, port 8788, trainer/service/lessons.py). It speaks the lesson beforehand (voice.py), every other sentence at once, and it
+  hears a spoken question; its live face comes through bridge.py. What he answers comes from the lesson and the school's books in both.
 
 In both, Eitan is seen and heard with the pictures, clips and voice of module 1. They lie in its private folder and come through this service (`Media`), never from git.
 """
 from __future__ import annotations
 
+import io
 import json
 import logging
 import os
 import re
 import socket
-import threading
 import time
 import uuid
 import wave
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import NamedTuple, Protocol
 from urllib.parse import urlsplit
 
 import httpx
 
-from school.offers import ask
+from school.offers import ask, there
 
 log = logging.getLogger("school.classroom")
 
@@ -38,7 +39,7 @@ STILL = {"listen": (["listen_3"], "ready"), "wait": (["wait_1"], "ready"), "asid
 # Seconds between two sentences and after the last one. After a question to the class the lesson says itself how long he waits. So module 1 plays it, and so he was filmed.
 REST, END = 0.35, 1.0
 SAME = 0.1  # a film of a sentence fits a sound that is as long as this, in seconds: with another sound his lips would not fit
-SHOWN = re.compile(r"^(poses|clips|lesson|cutouts)/[\w./-]+\.(png|webp|jpg|mp4|wav|mp3|json)$")
+SHOWN = re.compile(r"^(poses|clips|lesson|cutouts|school)/[\w./-]+\.(png|webp|jpg|mp4|wav|mp3|json)$")
 STAND_IN = {"kind": "about the lesson", "sure": False, "sentences": [], "side_note": "", "sources": []}
 
 
@@ -53,6 +54,7 @@ def trainer_url() -> str:
 
 _alive: dict[str, tuple[float, bool]] = {}
 _tips: dict[str, tuple[float, dict]] = {}
+_heads: dict[str, dict] = {}  # by avatar: where his head is in each pose, for his live face
 
 
 def alive() -> bool:
@@ -171,6 +173,7 @@ class Media:
             try:
                 poses = httpx.get(f"{trainer_url()}/avatars/{self.id}/files/{lesson.rsplit('/', 1)[0]}/timeline.json", timeout=2).json().get("poses", {})
                 found = {name: p["tip"] for name, p in poses.items() if name.startswith("write") and p.get("tip") and p.get("frame") == [0, -40, 960, 960]}
+                _heads[self.id] = {name: p["head"] for name, p in poses.items() if p.get("head")}
             except (httpx.HTTPError, ValueError, KeyError, AttributeError):
                 found = {}
             _tips[key] = (now, found)
@@ -185,18 +188,31 @@ class Media:
         lesson = next((r for r in avatar.get("others", []) if r.get("id") == "lesson" and r.get("state") == "done" and r.get("file")), None)
         return {"name": avatar.get("name", ""), "ai": avatar.get("person", "ai") == "ai", "clips": clips, "poses": poses, "lesson": lesson["file"] if lesson else "",
                 "tips": self.tips(lesson["file"] if lesson else ""), "sayings": self.sayings(lesson["file"]) if lesson else {}, "films": self.films(lesson["file"]) if lesson else [],
-                "own_voice": voice.get("state") == "done", "found": bool(avatar)}
+                "own_voice": voice.get("state") == "done", "found": bool(avatar), "heads": _heads.get(self.id, {})}
 
 
-def script(body: dict, look: dict, media: Media | None, skipped: list[str]) -> dict:
-    """The lesson as the screens play it: each step with its second on the clock, its sound, and what is seen of him. Skipped steps are left out."""
+def said_in(body: dict) -> list:
+    """Every word that he says and writes in the steps of a lesson."""
+    return [[s.get("id"), (s.get("say") or "").split(), [[p.get("say", "").split(), p.get("write", "")] for p in s.get("parts") or []]] for s in body.get("steps", [])]
+
+
+def finished(media: Media | None, look: dict, body: dict) -> dict | None:
+    """The lesson that module 1 has finished for him, if the school's lesson is this one, word for word. A lesson that was changed needs new sounds: voice.py."""
     own = media.read_json(look["lesson"]) if media and look.get("lesson") else None
-    if own and own.get("id") != body.get("id"):
-        own = None  # his finished lesson is another one: the words of the school's lesson, without his sounds
-    folder = look["lesson"].rsplit("/", 1)[0] + "/" if own else ""
+    return own if own and own.get("id") == body.get("id") and said_in(own) == said_in(body) else None
+
+
+def script(body: dict, look: dict, media: Media | None, skipped: list[str], spoken: str = "") -> dict:
+    """The lesson as the screens play it: each step with its second on the clock, its sound, and what is seen of him. Skipped steps are left out.
+    `spoken`: the folder in which his service has spoken this lesson of the school (voice.py)."""
+    own, place = finished(media, look, body), look.get("lesson", "")
+    filmed_by_him = bool(own)
+    if not own and spoken and media:
+        own, place = media.read_json(spoken + "lesson.json"), spoken + "lesson.json"
+    folder = place.rsplit("/", 1)[0] + "/" if own else ""
     sound = lambda file: folder + file if own and file else ""  # noqa: E731
     theirs = {s["id"]: s for s in (own or {}).get("steps", [])}
-    films = look.get("films", []) if own else []
+    films = look.get("films", []) if filmed_by_him else []
     filmed = {s["id"]: (f, s) for f in films if f["what"] == "speak" for s in f["sentences"]}
     steps, start = [], 0.0
     for step in body.get("steps", []):
@@ -215,20 +231,24 @@ def script(body: dict, look: dict, media: Media | None, skipped: list[str]) -> d
         steps.append({"id": step["id"], "event": step["event"], "say": said, "start": round(start, 3), "seconds": seconds, "film": film["id"] if film else "", "film_at": sentence["at"] if film else 0,
                       "audio": folder + mine["audio"] if own and mine.get("audio") else "", "parts": [{"say": p.get("say", ""), "write": p.get("write", ""), "at": p.get("at", 0), "seconds": p.get("write_seconds", 0)} for p in parts],
                       "line": step.get("line"), "color": step.get("color") or "white", "target": step.get("target", ""), "clip": move,
+                      "words": ask("lessons.shown_words", step.get("target", ""), body.get("language", "en"), stand_in="") if step["event"] == "board.show" else "",  # the picture or drawing, for who does not see it
                       "pose": POSES.get(step["event"], "ready")})
         start += seconds + (float(mine.get("wait") or step.get("wait") or 0) + REST if said else 0)
     if steps:
         start = steps[-1]["start"] + steps[-1]["seconds"] + END
     sure = (own or body).get("when_not_sure") or {}
     still = {k: {"clip": next((m for m in moves if m in look["clips"]), ""), "pose": pose} for k, (moves, pose) in STILL.items()}
+    notes = {q["id"]: q.get("note", "") for q in body.get("questions", [])}  # the same in simpler words: it stays in the lesson of the school, his recording does not know it
     return {"title": body.get("title", ""), "language": body.get("language", "en"), "direction": body.get("direction", "ltr"), "length": round(start, 3), "steps": steps, "films": films,
             "still": still, "not_sure": {"say": sure.get("say", ""), "audio": folder + sure["audio"] if own and sure.get("audio") else ""},
             # "audio": one sound for each sentence of the answer, in the same order; what he says before and after it has a sound of its own
             "questions": [{"id": q["id"], "question": q["question"], "student": q.get("student") or "", "ready": q.get("ready_sentence") or "", "ready_audio": sound(q.get("ready_sentence_audio")),
                            "answer": q.get("answer", []), "audio": [sound(a) for a in q.get("answer_audio", [])] if own else [], "side_note": q.get("side_note", ""),
-                           "then": q.get("then") or "", "then_audio": sound(q.get("then_audio")),
+                           "then": q.get("then") or "", "then_audio": sound(q.get("then_audio")), "note": q.get("note") or notes.get(q["id"], ""),
                            "seconds": q.get("seconds", 0), "about": q.get("about", "the lesson")} for q in (own or body).get("questions", [])],
-            "own_lesson": bool(own)}
+            "own_lesson": filmed_by_him, "sayings": look.get("sayings", {}) if filmed_by_him or not own else media.sayings(place),
+            # whose voice it is: "own", "practice" (a stand-in speaks), or "": nobody speaks, the class reads what he says
+            "voice": "" if not own or not any(s["audio"] for s in steps) else "practice" if (own.get("practice_voice") if not filmed_by_him else not look.get("own_voice")) else "own"}
 
 
 @dataclass
@@ -244,7 +264,7 @@ class Asked:
     lesson_id: str = ""
     avatar_id: str = ""
     picture: str = ""
-    sound: bytes = b""
+    person: str = ""  # the student who asks: how he explains to this one comes from module 6 (reports.teach), and never leaves this PC
     level: float = 0.5  # how much he explains: the office of the school chooses it (manner.py)
 
 
@@ -267,12 +287,18 @@ class Reply:
     practice: str = ""
     """What of the answer is only practice, in a few words for the label. "": nothing."""
 
-    def length(self) -> float:
-        words = len(" ".join([self.ready, *self.sentences]).split())
-        return round(self.seconds or max(2.5, words / 2.6), 2)
+
+
+class Heard(NamedTuple):
+    """What the ear understood. `sure`: 0 to 1. `room`: from the microphone of the whole class: "two" spoke at once, the room was as "loud" as the voice, or it was "quiet"; then there is no text."""
+    text: str
+    sure: float
+    room: str = ""
 
 
 class Teacher(Protocol):
+    """Start, stop and the rest reach the avatar's service as the screens hear of them (bridge.py); these calls are for a teacher that keeps something of his own."""
+
     kind: str
 
     def start(self, session: str, lesson: dict, at: float) -> None: ...
@@ -283,6 +309,12 @@ class Teacher(Protocol):
     def say(self, session: str, text: str) -> None: ...
     def back(self, session: str, at: float) -> None: ...
     def ask(self, c, question: Asked, lesson: dict) -> Reply | None: ...
+    def can(self) -> dict:
+        """{"speaks": [languages], "hears": [languages]}: what he can do at once. Empty: what nobody prepared is read and typed."""
+    def voice(self, text: str, own: bool = True, pace: float = 1.0) -> tuple[bytes, float, bool] | None:
+        """One sentence: the sound (WAV), its seconds, and whether a stand-in spoke it."""
+    def hear(self, sound: bytes, language: str, room: bool = False) -> Heard | None:
+        """What was said. None: it cannot hear now. `room`: one microphone for the whole class (trainer/live/room.py looks at it first)."""
 
 
 NUMBERS = {w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())}
@@ -330,8 +362,16 @@ def from_the_lesson(lesson: dict, text: str, heard: str = "") -> Reply | None:
                  seconds=q["seconds"], side_note=q["side_note"], practice="prepared")
 
 
+def how_for(c, question: Asked) -> dict:
+    """How he explains to this student. What the office of the school has chosen (short, in depth) goes before what fits the student best."""
+    how = dict(ask("reports.teach", c, question.person, question.lesson_id or None, stand_in={}) or {}) if question.person and there("reports.teach") else {}
+    if question.level != 0.5:
+        how.pop("level", None)
+    return how
+
+
 class Practice:
-    """The stand-in: it holds nothing of its own. The screens play the lesson by the clock of the session; this answers questions."""
+    """The stand-in: it holds nothing of its own, and has no voice and no ear. The screens play the lesson by the clock of the session; this answers questions."""
 
     kind = "practice"
 
@@ -343,14 +383,23 @@ class Practice:
     def say(self, session: str, text: str) -> None: ...
     def back(self, session: str, at: float) -> None: ...
 
+    def can(self) -> dict:
+        return {}
+
+    def voice(self, text: str, own: bool = True, pace: float = 1.0) -> tuple[bytes, float, bool] | None:
+        return None
+
+    def hear(self, sound: bytes, language: str, room: bool = False) -> Heard | None:
+        return None
+
     def ask(self, c, question: Asked, lesson: dict) -> Reply | None:
-        """None: it could not hear the question. The practice teacher has no ear: a spoken question goes to the human teacher."""
-        if question.way == "voice":
+        """None: there is no question, because nobody heard it. It goes to the human teacher."""
+        if not question.text.strip():
             return None
         if own := from_the_lesson(lesson, question.text):
             return own
-        known = ask("knowledge.answer", c, question.text, lesson_id=question.lesson_id or None, language=question.language, level=question.level, before=[],
-                    avatar_id=question.avatar_id or None, stand_in=STAND_IN)
+        known = ask("knowledge.answer", c, question.text, lesson_id=question.lesson_id or None, language=question.language, avatar_id=question.avatar_id or None,
+                    **{"level": question.level, "before": []} | how_for(c, question), stand_in=STAND_IN)
         if known is STAND_IN:
             return Reply([], False, practice="no_knowledge")  # a code: the pages say it in every language
         sentences = [s for s in known.get("sentences", []) if s]  # module 4: what this avatar may know, from the approved books of its sets
@@ -361,156 +410,59 @@ class Practice:
 
 # --- the service of module 1 ---------------------------------------------------------------------------------------------------------------------------------
 
-class Line:
-    """One WebSocket to `WS /avatars/{id}/live` of module 1, in plain Python (wsproto). A thread reads what comes and keeps the answers."""
-
-    def __init__(self, address: str, timeout: float = 2.0) -> None:
-        from wsproto import ConnectionType, WSConnection
-        from wsproto.events import Request
-        part = urlsplit(address)
-        self.sock = socket.create_connection((part.hostname, part.port or 80), timeout=timeout)
-        self.ws = WSConnection(ConnectionType.CLIENT)
-        self.sock.sendall(self.ws.send(Request(host=f"{part.hostname}:{part.port or 80}", target=part.path)))
-        self.lock, self.answers, self.sounds, self.open = threading.Lock(), {}, {}, False
-        self.came = threading.Condition()
-        self._accept(timeout)
-        self.sock.settimeout(None)
-        threading.Thread(target=self._read, daemon=True).start()
-
-    def _accept(self, timeout: float) -> None:
-        from wsproto.events import AcceptConnection, RejectConnection
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            self.ws.receive_data(self.sock.recv(65536))
-            for event in self.ws.events():
-                if isinstance(event, AcceptConnection):
-                    self.open = True
-                    return
-                if isinstance(event, RejectConnection):
-                    raise ConnectionError("module 1 refused the live lesson")
-        raise TimeoutError("module 1 did not answer")
-
-    def send(self, message: dict | bytes) -> None:
-        from wsproto.events import Message
-        with self.lock:
-            self.sock.sendall(self.ws.send(Message(data=message if isinstance(message, bytes) else json.dumps(message))))
-
-    def _read(self) -> None:
-        from wsproto.events import BytesMessage, CloseConnection, TextMessage
-        text, last = "", None
-        try:
-            while data := self.sock.recv(65536):
-                self.ws.receive_data(data)
-                for event in self.ws.events():
-                    if isinstance(event, TextMessage):
-                        text += event.data
-                        if event.message_finished:
-                            last, text = json.loads(text), ""
-                            self._came(last)
-                    elif isinstance(event, BytesMessage) and last and last.get("type") == "sound" and event.message_finished:
-                        self.sounds.setdefault(last.get("question", ""), []).append(len(event.data))
-                    elif isinstance(event, CloseConnection):
-                        return
-        except (OSError, ValueError):
-            pass
-        finally:
-            self.open = False
-            with self.came:
-                self.came.notify_all()
-
-    def _came(self, message: dict) -> None:
-        with self.came:
-            if message.get("type") == "answer":
-                self.answers[message["question"]] = message
-            elif message.get("type") == "sound" and message.get("question"):
-                self.answers.setdefault(f"{message['question']}:sounds", []).append(message)
-            self.came.notify_all()
-
-    def wait_answer(self, question: str, seconds: float) -> dict | None:
-        end = time.monotonic() + seconds
-        with self.came:
-            while question not in self.answers and self.open and time.monotonic() < end:
-                self.came.wait(max(0.05, end - time.monotonic()))
-            return self.answers.pop(question, None)
-
-    def close(self) -> None:
-        from wsproto.events import CloseConnection
-        try:
-            with self.lock:
-                self.sock.sendall(self.ws.send(CloseConnection(code=1000)))
-        except Exception:  # noqa: BLE001 - it is closed anyway
-            pass
-        self.sock.close()
-
-
-class Module1:
-    """The service of module 1. Every call returns at once or after a short wait; when that service hangs, the class goes on with the screens (they stop by themselves first)."""
+class Module1(Practice):
+    """The service of module 1: his voice for what nobody could prepare, and his ear. What he says is decided here, from the lesson and the school's books; the service only
+    speaks and hears. When it is away or hangs, a sentence is read and a question is typed: the class never waits for it. His live face: bridge.py."""
 
     kind = "module1"
 
     def __init__(self, trainer_id: str) -> None:
         self.trainer_id = trainer_id
-        self.lines: dict[str, Line] = {}
+        self.known: tuple[float, dict] = (0.0, {})
 
-    def _line(self, session: str) -> Line | None:
-        line = self.lines.get(session)
-        return line if line and line.open else None
+    def _at(self, what: str) -> str:
+        return f"{trainer_url()}/avatars/{self.trainer_id}/{what}"
 
-    def _send(self, session: str, message: dict) -> None:
-        if line := self._line(session):
+    def can(self) -> dict:
+        when, was = self.known
+        if when and time.monotonic() - when < 20:
+            return was
+        now: dict = {}
+        if alive():
             try:
-                line.send(message)
-            except OSError as e:
-                log.warning("module 1 lost: %s", e)
+                answer = httpx.get(self._at("class"), timeout=3)
+                now = answer.json() if answer.status_code == 200 else {}
+            except (httpx.HTTPError, ValueError) as e:
+                log.warning("the avatar's service does not answer: %s", type(e).__name__)
+        self.known = (time.monotonic(), now)
+        return now
 
-    def start(self, session: str, lesson: dict, at: float) -> None:
-        address = trainer_url().replace("http", "ws", 1) + f"/avatars/{self.trainer_id}/live"
+    def voice(self, text: str, own: bool = True, pace: float = 1.0) -> tuple[bytes, float, bool] | None:
         try:
-            self.lines[session] = Line(address)
-            self._send(session, {"type": "hello", "lesson": lesson.get("id", ""), "at": None, "face": False})
-        except (OSError, ConnectionError, TimeoutError) as e:
-            log.warning("module 1 does not answer: %s", e)
+            answer = httpx.post(self._at("say"), json={"text": text, "own": own, "pace": min(1.6, max(0.6, pace))}, timeout=12)
+        except httpx.HTTPError as e:
+            log.warning("the avatar's service did not speak: %s", type(e).__name__)
+            return None
+        if answer.status_code != 200:
+            return None
+        return answer.content, length_of(answer.content), answer.headers.get("x-practice", "1") != "0"
 
-    def pause(self, session: str, at: float) -> None:
-        self._send(session, {"type": "pause", "at": {"step": "", "part": 0, "stroke": 0}})
-
-    def go_on(self, session: str) -> None:
-        self._send(session, {"type": "go_on"})
-
-    def stop(self, session: str) -> None:
-        self._send(session, {"type": "bye"})
-        if line := self.lines.pop(session, None):
-            line.close()
-
-    def mute(self, session: str, on: bool) -> None:
-        """The contract of module 1 has no mute yet: the screens are silent by themselves."""
-
-    def say(self, session: str, text: str) -> None:
-        """The contract of module 1 has no `say` yet: the screens show the sentence."""
-
-    def back(self, session: str, at: float) -> None:
-        self._send(session, {"type": "back"})
-
-    def ask(self, c, question: Asked, lesson: dict) -> Reply | None:
-        """A written question is answered here at once, from the lesson or from the same books: module 1 would need seconds for it, and its sound does not reach the
-        screens yet. A spoken one it has to hear."""
-        line = self._line(question.session) if question.sound else None
-        if not line:
-            return Practice().ask(c, question, lesson)
-        at = {"step": question.step or "", "part": 0, "stroke": 0}
+    def hear(self, sound: bytes, language: str, room: bool = False) -> Heard | None:
         try:
-            line.send({"type": "question", "id": question.id, "at": at, "sound": "begins"})
-            for i in range(0, len(question.sound), 32000):
-                line.send(question.sound[i:i + 32000])
-            line.send({"type": "question", "id": question.id, "at": at, "sound": "ends"})
-        except OSError:
-            return Practice().ask(c, question, lesson)
-        answer = line.wait_answer(question.id, 12.0)
-        if answer is None:
-            return Reply([], False, heard=question.text, practice="module1_late")
-        line.answers.pop(f"{question.id}:sounds", None)
-        heard, sure = answer.get("heard", ""), bool(answer.get("sure"))
-        return from_the_lesson(lesson, heard, heard) or Reply(answer.get("sentences", []), sure, heard=heard, sources=answer.get("sources", []), practice="written" if sure else "")
+            answer = httpx.post(self._at("hear"), params={"language": language} | ({"room": True} if room else {}), content=sound, timeout=12)
+            said = answer.json() if answer.status_code == 200 else None
+            return Heard(str(said["text"]).strip()[:500], float(said.get("sure", 1)), str(said.get("room", ""))) if said else None
+        except (httpx.HTTPError, ValueError, KeyError) as e:
+            log.warning("the avatar's service did not hear: %s", type(e).__name__)
+            return None
+
+
+def length_of(wav: bytes) -> float:
+    try:
+        with wave.open(io.BytesIO(wav)) as sound:
+            return round(sound.getnframes() / sound.getframerate(), 2)
+    except (EOFError, wave.Error, ZeroDivisionError):
+        return 0.0
 
 
 _module1: dict[str, Module1] = {}

@@ -6,4 +6,7 @@ export { along } from "./board/board.ts";
 export { drawGlow, drawStroke } from "./board/ink.ts";
 export { canWrite, circle, find, stroke, timed, underline, write, type Box, type Ink, type Point, type Stroke } from "./board/strokes.ts";
 export { Print, type Arm } from "./player/arm.ts";
-export { Clip as Moving } from "./player/layers.ts";
+export { Clip as Moving, type Teacher as Moved } from "./player/layers.ts";
+/** His live face: the pictures of a sentence with their times, and how they are laid on the head of his body. */
+export { LiveFace, type Head, type Seen as Face } from "./player/face.ts";
+export { OnBody } from "./player/onbody.ts";

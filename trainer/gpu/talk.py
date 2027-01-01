@@ -15,7 +15,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from ..settings import REPO
+from ..settings import REPO, no_window
 from . import cloud, prompt14
 
 TEXTS = {
@@ -72,6 +72,22 @@ TEXTS = {
            "starting_p": "يبدأ التدريب على معالجات Modal (بلا بطاقة رسوميات). قد يستغرق ذلك دقيقة.",
            "banner": "تدريب: لا تُستأجر بطاقة رسوميات. شخصية مرسومة بدل إيتان؛ يعمل على معالجات Modal ويكلّف بضعة سنتات من ميزانية التدريب، لذلك لا يظهر هنا أي سعر."},
 }
+
+
+def texts() -> dict:
+    """The same page for every avatar of this PC: its own name instead of the one of the first teacher."""
+    try:
+        name = prompt14.avatar()[0].name
+    except Exception:  # noqa: BLE001 - no such avatar: the start says so
+        name = cloud.who()
+    if cloud.who() == prompt14.FIRST:
+        return TEXTS
+    said = {lang: {k: v.replace("Eitan", name).replace("איתן", name).replace("إيتان", name) for k, v in t.items()} for lang, t in TEXTS.items()}
+    said["en"]["photo"] = f"{name}, an AI teacher, made by AI, not a real person"
+    said["he"]["photo"] = f"{name}, מורה AI. נוצר בבינה מלאכותית, לא אדם אמיתי"
+    return said
+
+
 FIX = "python -m trainer gpu stop-all"  # stops every app and container of ours, then reads Modal's own list
 
 PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Talk with Eitan</title>
@@ -212,12 +228,12 @@ class Talk:
             if self.asked == "time" and not self.why:
                 self.why = "time"
             self.proof = entry.get("proof") or {}
-            if not self.proof.get("nothing_runs"):  # the step did not prove it (refused, broken off): stop and read Modal's own list here
+            if cloud.ours_run(self.proof):  # the step did not prove it (refused, broken off): stop and read Modal's own list here
                 try:
                     self.proof = {"stopped": cloud.stop_all()} | cloud.proof()
                 except Exception as e:  # noqa: BLE001
                     self.proof = {"nothing_runs": False, "problem": f"{type(e).__name__}: {str(e)[:300]}"}
-            self.state = "ended" if self.proof.get("nothing_runs") else "unproved"
+            self.state = "unproved" if cloud.ours_run(self.proof) else "ended"
 
     def _live(self, looked) -> dict:
         return prompt14.live("e", None, looked, minutes=cloud.LIVE_MINUTES, wait=self._wait, practice=self.practice)
@@ -255,8 +271,8 @@ class Talk:
         port = prompt14.free_port()
         env = os.environ | {"VITE_TRAINER": "1", "TRAINER_PORT": str(service), "TRAINER_PAGE": str(port)}
         self.vite = subprocess.Popen([node, "node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", str(port), "--strictPort", "--logLevel", "silent"],
-                                     cwd=front, env=env, stdin=subprocess.PIPE)
-        return f"http://127.0.0.1:{port}/#teacher/eitan"
+                                     cwd=front, env=env, stdin=subprocess.PIPE, creationflags=no_window())
+        return f"http://127.0.0.1:{port}/#teacher/{cloud.who()}"
 
     def _end_pages(self) -> None:
         if self.vite and self.vite.poll() is None:
@@ -319,7 +335,7 @@ def serve(port: int = 8797, practice: bool = False) -> None:
                 except Exception:  # noqa: BLE001 - no picture: the page shows the card without it
                     picture = b""
                 return self._send(picture, "image/png") if picture else self._refuse()
-            self._send(PAGE.replace("__TEXTS__", json.dumps(TEXTS, ensure_ascii=False)).replace("__TOKEN__", token).replace("__FIX__", FIX).encode(),
+            self._send(PAGE.replace("__TEXTS__", json.dumps(texts(), ensure_ascii=False).replace("</", "<\\/")).replace("__TOKEN__", token).replace("__FIX__", FIX).encode(),
                        "text/html; charset=utf-8")
 
         def do_POST(self) -> None:
@@ -338,7 +354,7 @@ def serve(port: int = 8797, practice: bool = False) -> None:
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Answer)
-    print(f"Talk with Eitan: http://127.0.0.1:{port}  (Ctrl+C ends it, and with it everything on the card)", flush=True)
+    print(f"{texts()['en']['title']}: http://127.0.0.1:{port}  (Ctrl+C ends it, and with it everything on the card)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

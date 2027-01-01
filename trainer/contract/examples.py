@@ -55,7 +55,9 @@ EXAMPLES: dict[str, m.Model] = {type(e).__name__: e for e in (
     m.Stopped(place="runpod", stopped=2, left=0, say="RunPod lists no machine of the Avatar Trainer any more."),
     for_teacher, m.Consent(file="consent/form.pdf", at=BEGAN, rented=False), avatar.yes,
     m.Event(id=214, at=later(105), kind="again", say="Writing 4 is made again: a finger was wrong.", state="training", progress=progress, item="movements/write2_1"),
+    m.Leads(leads=[m.Lead(movement="to_board", name="Turning to the board", clips=3, there=True, on=False, at=BEGAN, seconds=3.1)], missing="The video model that follows a film is not at the rented place yet."), m.Lead(movement="to_board", name="Turning to the board", clips=3, there=True, on=False, at=BEGAN, seconds=3.1),
     # what a page sends
+    m.UseLead(on=True),
     m.MovePhoto(place="head_45_left"), m.Delete(name="Noor"), m.StartCheck(), m.Approve(which="first", voice="calm"), m.Train(place="practice", gpus=6, limit_inr=1000),
     m.GoOnWith(limit_inr=2000), m.Verdict(part="writing", word="again", wrong="The hand covers the last sign.", items=["write2_1"]), m.Look(item="poses/write2", word="again", wrong="A hand is not right"), m.Export(what="everything"),
     # a job

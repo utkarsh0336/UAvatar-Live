@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from ..settings import big
+from ..settings import big, no_window
 
 
 @dataclass(frozen=True)
@@ -89,7 +89,7 @@ def _numbers(moment: Moment) -> dict[str, float]:
         try:
             if _program is None:
                 _program = subprocess.Popen([torch_python(), "-X", "utf8", Path(__file__).with_name("small_model.py"), "serve", big("models/choose"), "cpu"],
-                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8")
+                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", creationflags=no_window())
                 if _program.stdout.readline().strip() != "ready":
                     raise OSError("it did not start")
             _program.stdin.write(key + "\n")

@@ -23,7 +23,7 @@
     "learning.quiz": {
       "what": {"en": "Quizzes", "he": "בחנים", "ar": "الاختبارات"},
       "group": "marks", "where": "this_pc", "keep": "learning_record", "clock": ["closed_at", "due_at", "opened_at", "made_at"],
-      "columns": {"id": "key", "school_id": "key", "class_id": "key", "subject_id": "key", "session_id": "key", "made_by": "key", "released_by": "key", "title": "content", "language": "setting", "place": "setting", "minutes": "setting", "state": "setting", "shown": "setting", "due_at": "time", "made_at": "time", "opened_at": "time", "closed_at": "time", "released_at": "time", "changed_at": "time"}
+      "columns": {"id": "key", "school_id": "key", "class_id": "key", "subject_id": "key", "session_id": "key", "made_by": "key", "released_by": "key", "title": "content", "language": "setting", "place": "setting", "minutes": "setting", "state": "setting", "shown": "setting", "due_at": "time", "made_at": "time", "opened_at": "time", "closed_at": "time", "released_at": "time", "changed_at": "time", "kind": "setting", "for_some": "setting"}
     },
     "learning.quiz_question": {
       "what": {"en": "Questions of a quiz", "he": "שאלות בבוחן", "ar": "أسئلة الاختبار"},
@@ -44,6 +44,26 @@
       "what": {"en": "Marks", "he": "ציונים", "ar": "العلامات"},
       "group": "marks", "where": "this_pc", "keep": "with_lesson",
       "columns": {"id": "key", "school_id": "key", "answer_id": "key", "person_id": "key", "points": "learning", "out_of": "learning", "correct": "learning", "why": "learning", "note": "learning", "how": "setting", "final": "setting", "at": "time", "changed_at": "time"}
+    },
+    "learning.quiz_for": {
+      "what": {"en": "Who gets which exercises, and why", "he": "מי מקבל אילו תרגילים, ולמה", "ar": "من يحصل على أي تمارين ولماذا"},
+      "group": "marks", "where": "this_pc", "keep": "with_lesson",
+      "columns": {"id": "key", "school_id": "key", "quiz_id": "key", "person_id": "key", "question_ids": "learning", "minutes": "setting", "why": "learning", "changed_at": "time"}
+    },
+    "learning.reminder": {
+      "what": {"en": "Reminders of homework", "he": "תזכורות לשיעורי בית", "ar": "تذكيرات بالواجب"},
+      "group": "marks", "where": "this_pc", "keep": "with_lesson",
+      "columns": {"id": "key", "school_id": "key", "quiz_id": "key", "person_id": "key", "by_id": "key", "at": "time", "changed_at": "time"}
+    },
+    "learning.homework_rule": {
+      "what": {"en": "Minutes of homework a day", "he": "דקות שיעורי בית ביום", "ar": "دقائق الواجب في اليوم"},
+      "group": "lessons", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "grade": "setting", "minutes": "setting", "changed_at": "time"}
+    },
+    "learning.own_homework": {
+      "what": {"en": "Own exercises on or off for a student", "he": "תרגילים אישיים לתלמיד: פועל או כבוי", "ar": "تمارين خاصة بالطالب: مفعّلة أو متوقفة"},
+      "group": "marks", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "class_id": "key", "subject_id": "key", "person_id": "key", "is_on": "setting", "by_id": "key", "at": "time", "changed_at": "time"}
     }
   },
   "files": {

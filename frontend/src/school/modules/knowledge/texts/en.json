@@ -183,7 +183,7 @@
   "knowledge.material.mine.other": "{n} proposals of yours",
   "problem.too_large": "The file is larger than 60 MB. Split it into parts.",
   "problem.empty_file": "The file is empty.",
-  "problem.unreadable": "This file cannot be read. PDF, Word (.docx), PowerPoint (.pptx), pictures and plain text can.",
+  "problem.unreadable": "This file cannot be read. PDF, Word (.docx), PowerPoint (.pptx), EPUB, Common Cartridge, pictures and plain text can.",
   "problem.picture_words": "Write a few sentences about the picture.",
   "problem.no_book": "This book does not exist.",
   "problem.wrong_state": "This cannot be done in the present state of the book. Reload the page.",

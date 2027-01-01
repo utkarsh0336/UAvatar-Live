@@ -4,6 +4,7 @@ import type { Me, Page, Role } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { subjectName, useTexts } from "../../kit/texts";
 import { BarChart, Busy, Button, Card, Empty, Icon, Notice, PageHead, Pill, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
+import { Signs } from "./offers";
 import "./reports.css";
 
 /** Module 6: what was really learned, counted from the events (tasks 6.1 and 6.2), and the report of the day up to the trustee (UTemplates, 6.4). */
@@ -322,7 +323,7 @@ interface StudentData {
   period: Stamp;
   student: { id: string; name: string; classes: string; left_on: string | null };
   /** homework null: nothing was given, so no number */
-  totals: Tally & { held: number; present: number; hands: number; questions: number; homework: number | null };
+  totals: Tally & { held: number; present: number; hands: number; questions: number; homework: number | null; homework_given: number | null; homework_done: number | null };
   subjects: (Tally & { id: string | null; name: string; topics: (Tally & { code: string; name: string; level: number | null; word: Word })[] })[];
   lessons: Lesson[];
   home: Tally;
@@ -350,9 +351,10 @@ function StudentReport({ id }: { id: string }) {
         { label: t("reports.share"), value: pct(s.share), hint: [s.waiting && t("reports.waiting", { n: s.waiting }), s.paper && t("reports.paper", { n: s.paper })].filter(Boolean).join(" · ") || undefined },
         { label: t("reports.present"), value: t("reports.of", { a: n(s.present), b: n(s.held) }), hint: t("reports.lessons_held") },
         { label: t("reports.taking_part"), value: n(s.hands + s.questions), hint: t("reports.hands_questions", { hands: n(s.hands), questions: n(s.questions) }) },
-        ...(s.homework === null ? [] : [{ label: t("reports.homework"), value: n(s.homework) }]),
+        ...(s.homework_given ? [{ label: t("reports.homework"), value: t("reports.of", { a: n(s.homework_done ?? 0), b: n(s.homework_given) }) }] : s.homework === null ? [] : [{ label: t("reports.homework"), value: n(s.homework) }]),
       ]} />
       <Rule rules={data.rules} />
+      <LearningPlans id={id} />
       {data.subjects.length ? data.subjects.map((sub) => (
         <Card key={sub.id ?? "none"} title={t("reports.subject_named", { name: sub.name || t("reports.no_subject") })}>
           <Table title={sub.name} rows={sub.topics} rowKey={(x) => x.code} columns={[
@@ -367,6 +369,31 @@ function StudentReport({ id }: { id: string }) {
       )) : <Empty title={t("reports.no_answers")}>{t("reports.no_answers_more")}</Empty>}
       <Weeks weeks={data.weeks} />
       {(data.lessons.length > 0 || data.home.answers > 0 || data.own.answers > 0) && <Lessons lessons={data.lessons} own home={data.home} alone={data.own} />}
+    </>
+  );
+}
+
+interface Plans {
+  plans: { subject: string; teacher: string; look_at: string; steps: { kind: string; name: string; text: string; right: number; of: number; now_right: number; now_of: number }[] }[];
+}
+/** The learning plan as the teacher approved it: the parents and the student read the same. Without one there is nothing here. */
+function LearningPlans({ id }: { id: string }) {
+  const { t, language } = useTexts();
+  const day = useDay();
+  const { n } = useNumbers();
+  const { data } = useCall<Plans>(`/reports/student/${id}/plan?language=${language}`);
+  return (
+    <>
+      {data?.plans.map((p) => (
+        <Card key={p.subject} title={`${t("reports.plan")}: ${p.subject}`}>
+          <p className="uav-muted">{t("reports.plan_by", { teacher: p.teacher || "–", date: day(p.look_at) })}</p>
+          <ul className="rp-list">
+            {p.steps.map((s, i) => (
+              <li key={i}><span dir="auto">{s.kind === "own" ? s.text : t(`reports.plan.${s.kind}`, { topic: s.name })}{s.kind !== "own" && s.text && `. ${s.text}`}</span>{s.kind !== "own" && s.kind !== "catch_up" && s.of > 0 && <small className="uav-muted"> {t("reports.plan.numbers", { a: n(s.right), b: n(s.of), c: n(s.now_right), d: n(s.now_of) })}</small>}</li>
+            ))}
+          </ul>
+        </Card>
+      ))}
     </>
   );
 }
@@ -407,6 +434,7 @@ function ClassReport({ params }: { params: Record<string, string> }) {
       ]} />
       <Rule rules={data.rules} />
       <Topics topics={data.topics} />
+      <ClassGoals id={params.id} />
       <Card title={t("reports.students")}>
         <p className="uav-muted">{t("reports.students_about")}</p>
         <Table title={t("reports.students")} rows={data.students} rowKey={(x) => x.id} columns={[
@@ -422,6 +450,30 @@ function ClassReport({ params }: { params: Record<string, string> }) {
       <Weeks weeks={data.weeks} />
       <Lessons lessons={data.lessons} home={data.home} />
     </>
+  );
+}
+
+interface Goals {
+  id: string;
+  subject: string;
+  reached: number;
+  topics: { code: string; name: string; state: "reached" | "begun" | "open"; share: number | null }[];
+}
+/** Which topics of the curriculum the class has reached, begun, and not yet. */
+function ClassGoals({ id }: { id: string }) {
+  const { t, language } = useTexts();
+  const { n } = useNumbers();
+  const { data } = useCall<Goals[]>(`/reports/class/${id}/goals?language=${language}`);
+  if (!data?.length) return null;
+  return (
+    <Card title={t("reports.goals")}>
+      {data.map((g) => (
+        <section key={g.id}>
+          <p><strong>{t("reports.goals_of", { subject: g.subject, a: n(g.reached), b: n(g.topics.length) })}</strong></p>
+          <ul className="rp-list">{g.topics.map((x) => <li key={x.code}><Pill kind={x.state === "reached" ? "good" : x.state === "begun" ? "info" : "warning"}>{t(`reports.goal.${x.state}`)}</Pill> <span dir="auto">{x.name}</span></li>)}</ul>
+        </section>
+      ))}
+    </Card>
   );
 }
 
@@ -502,6 +554,7 @@ function SchoolReport() {
         { label: t("reports.share"), value: pct(s.share) },
         { label: t("reports.attendance"), value: pct(s.expected ? s.present / s.expected : null), hint: t("reports.lessons_n", { n: s.held }) },
       ]} />
+      <div className="rp-no-print"><Signs /></div>
       <Card title={t("reports.classes")}>
         <BarChart title={t("reports.share_by_class")} label={t("reports.class")} value={t("reports.share")} percent rows={data.classes.map((k) => ({ label: k.name, value: Math.round((k.share ?? 0) * 100) }))} />
         <Table title={t("reports.classes")} rows={data.classes} rowKey={(k) => k.id} columns={[
@@ -625,7 +678,7 @@ interface DayData {
   totals: DayTotals;
   classes: (Partial<DayTotals> & { id?: string; name: string; shown?: boolean; explain_again?: { code: string; name: string }[] })[];
   lessons?: (DayTotals & { id: string; class: string; subject: string; lesson: string; teacher: string; starts: string; minutes: number; explain_again: { code: string; name: string }[]; missing?: string[] })[];
-  sent: { mine: { at: string; note: string } | null; below: { name: string; at: string; note?: string }[]; waiting_for: string[] };
+  sent: { mine: { at: string; note: string } | null; below: { name: string; at: string; note?: string; by_itself?: boolean }[]; waiting_for: string[] };
 }
 
 /** The report of the day (UTemplates): the teacher, the class in charge, the principal, the trustee. Each level adds up the one below. */
@@ -726,7 +779,7 @@ function Send({ data, done }: { data: DayData; done: () => void }) {
           <ul className="rp-list">
             {data.sent.below.map((b) => (
               <li key={b.name + b.at}>
-                <Pill kind="good">{t("reports.sent_at", { at: at(b.at) })}</Pill> <b dir="auto">{b.name}</b>
+                <Pill kind="good">{t("reports.sent_at", { at: at(b.at) })}</Pill> <b dir="auto">{b.name}</b>{b.by_itself && <small className="uav-muted"> {t("reports.by_itself")}</small>}
                 {b.note && <p dir="auto" className="rp-note">{b.note}</p>}
               </li>
             ))}

@@ -33,7 +33,7 @@ class Killed(Programs):
             if os.name != "nt":
                 os.kill(process, 0)
                 return False
-            return str(process) not in subprocess.run(["tasklist", "/fi", f"pid eq {process}", "/nh"], capture_output=True, text=True).stdout
+            return str(process) not in subprocess.run(["tasklist", "/fi", f"pid eq {process}", "/nh"], capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
         except ProcessLookupError:
             return True
 

@@ -15,11 +15,11 @@ from school.settings import practice
 
 from . import api
 
-PLANS = [("A", "Plan A", ["quizzes", "reports"], 40), ("B", "Plan B", ["quizzes", "reports", "offline", "assistant", "camera", "api"], 120),
-         ("C", "Plan C", ["quizzes", "reports", "offline", "assistant", "camera", "api"], None)]
+PLANS = [("A", "Plan A", ["quizzes", "reports"], 40), ("B", "Plan B", ["quizzes", "reports", "offline", "assistant", "camera", "api", "avatars"], 120),
+         ("C", "Plan C", ["quizzes", "reports", "offline", "assistant", "camera", "api", "avatars"], None)]
 # per practice school: plan, seats, what is switched on. A school that is not here (Cedar Hill, the school of the show) gets plan C with everything.
 # Haifa and Cedar Hill have `api`, so that module 11 can be shown; Bergen has not, so that its pages show what a school without it reads.
-SCHOOLS = {"Haifa Practice School": ("B", 30, ["quizzes", "reports", "offline", "assistant", "camera", "api"]), "Bergen Practice School": ("A", 15, ["quizzes", "reports"])}
+SCHOOLS = {"Haifa Practice School": ("B", 30, ["quizzes", "reports", "offline", "assistant", "camera", "api", "avatars"]), "Bergen Practice School": ("A", 15, ["quizzes", "reports"])}
 PRACTICE_LINE = "Practice amount, not a price"
 
 
@@ -48,7 +48,7 @@ def build() -> list[str]:
     done = []
     start = _add_months(today.replace(day=1), -4)  # the school year began four months ago
     for school in without:
-        code, seats, on = SCHOOLS.get(school["name"], ("C", 200, ["quizzes", "reports", "offline", "assistant", "camera", "api"]))
+        code, seats, on = SCHOOLS.get(school["name"], ("C", 200, ["quizzes", "reports", "offline", "assistant", "camera", "api", "avatars"]))
         ends = today + timedelta(days=12) if code == "A" else _add_months(start, 12) - timedelta(days=1)  # Bergen ends soon: the page shows the warning
         made = api.new_licence(api.LicenceIn(school_id=school["id"], plan_id=plans[code], starts_on=start, ends_on=ends, seats=seats, note="Practice licence"), me=me)
         for key in on:

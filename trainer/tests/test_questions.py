@@ -30,6 +30,16 @@ class Sums(unittest.TestCase):
         for text in ("Three times five equals sixteen.", "x is six.", "15 ÷ 3 = 4", "3x = x + x", "Twenty minus five is sixteen.", "x + 5 = 20", "Five plus five is eleven and so we go on.", "If x is four, then three times four is thirteen."):
             self.assertEqual(sums.wrong([text], LESSON), [text], text)
 
+    def test_percent_degrees_and_parts(self):
+        angles = ["55° + 82° + x = 180°"]
+        for text in ("50% of 20 is 10.", "3/5 = 60/100 = 60%", "1/4 of 20 = 5", "A quarter of 20 is 5.", "Three and four makes seven.", "The sum of 3 and 4 is 7.", "4/3 = 1.333...", "20 is 50% of 40."):
+            self.assertEqual(sums.wrong([text], LESSON), [], text)
+        for text in ("50% of 20 is 11.", "3/5 = 65%", "1/4 of 20 = 6", "90° + 45° = 130°"):
+            self.assertEqual(sums.wrong([text], LESSON), [text], text)
+        self.assertEqual(sums.wrong(["x = 43°", *angles], angles), [])
+        self.assertEqual(sums.wrong(["x = 44°"], angles), ["x = 44°"])
+        self.assertEqual(sums.wrong(["x is five and three times five is sixteen."], LESSON), ["x is five and three times five is sixteen."])
+
     def test_an_example_of_its_own(self):
         self.assertEqual(sums.wrong(["Take 2y + 1 = 7.", "Then y is three."], LESSON), [])
         self.assertEqual(sums.wrong(["Take x + 2 = 6.", "Then x is four."], LESSON), [])

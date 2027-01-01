@@ -9,6 +9,8 @@ import { Offered } from "./offers";
 import { allowed, inMenu, PAGES, VISITOR, type Me } from "./pages";
 import { go, link, match, useAddress } from "./router";
 import { watchCompact } from "./simple";
+import { keepFocus } from "./focus";
+import { watchTongues } from "./tongue";
 import { setLanguage, useTexts } from "./texts";
 import { LANGUAGES, type Language } from "./texts-core";
 import { Button, Busy, Card, Empty, Messages, Notice, Wrong } from "./ui";
@@ -84,17 +86,19 @@ export function SchoolApp() {
   const main = useRef<HTMLElement>(null);
   const [mod, mods, change] = useMod(me, asked);
   useEffect(watchCompact, []);
+  useEffect(watchTongues, []);
+  useEffect(keepFocus, []);
   // "/" is the first page of the person's module
   const first = MENU[mod][0].path, address = asked === "/" && me && PAGES.some((p) => p.path === first && allowed(p, me)) ? first : asked;
   const found = PAGES.map((page) => ({ page, params: match(page.path, address) })).find((f) => f.params);
   const own = me ? PAGES.filter((p) => allowed(p, me)) : [];
   const title = found ? t(found.page.title) : t("kit.title");
 
+  useEffect(() => void (document.title = `${title} · UAvatar`), [title]);
   useEffect(() => {
-    document.title = `${title} · UAvatar`;
     main.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
-  }, [address, title, me?.uid]); // also when somebody signs in further down on the same address
+  }, [address, me?.uid]); // also when somebody signs in further down on the same address; not when they choose another language: the button that they pressed keeps the focus
 
   // another tab of this browser signs out: this one too, in the same moment
   useEffect(() => {
@@ -129,11 +133,11 @@ export function SchoolApp() {
       </Notice>
     );
   else if (found) content = <found.page.view params={found.params!} me={me} />;
-  else if (address !== "/") content = <Empty title={t("kit.not_found")} />;
+  else if (address !== "/") content = <><h1 className="ks-hidden">{t("kit.not_found")}</h1><Empty title={t("kit.not_found")} /></>;
   // The one button of module 8 for captions, text size, contrast, more time and simple mode: in the header of every page, in a corner of the big screen.
-  if (found?.page.bare && own.includes(found.page)) return <><main ref={main} tabIndex={-1}>{content}</main><Offered name="access.Button" me={me} floating /><Messages /></>;
+  if (found?.page.bare && own.includes(found.page)) return <><main aria-label={title} ref={main} tabIndex={-1}>{content}</main><Offered name="access.Button" me={me} floating /><Messages /></>;
 
-  return <Frame me={me} mod={mod} mods={mods} change={change} address={address} leave={leave} main={main}>{content}</Frame>;
+  return <Frame me={me} mod={mod} mods={mods} change={change} address={address} title={title} leave={leave} main={main}>{content}</Frame>;
 }
 
 /** The open pages that lead to each other in the header of a visitor. The first one with a place in the menu is where the logo leads. */
@@ -143,12 +147,12 @@ const FIRST = OPEN.filter((p) => p.menu).sort((a, b) => a.menu!.order - b.menu!.
 /** An open page for a visitor who is not signed in: the header of the website with the other open pages, a way to sign in, and the page in the middle of the screen. */
 function Visitor({ page, params, main }: { page: (typeof PAGES)[number]; params: Record<string, string>; main: RefObject<HTMLElement | null> }) {
   const { t, language } = useTexts();
-  if (page.bare) return <><main ref={main} tabIndex={-1}><page.view params={params} me={{ ...VISITOR, language }} /></main><Offered name="access.Button" floating /><Messages /></>;
+  if (page.bare) return <><main aria-label={t(page.title)} ref={main} tabIndex={-1}><page.view params={params} me={{ ...VISITOR, language }} /></main><Offered name="access.Button" floating /><Messages /></>;
   return (
     <div className="ks-app ks-app--plain ks-app--visitor">
       <a className="ks-skip" href="#content" onClick={(e) => (e.preventDefault(), main.current?.focus())}>{t("kit.to_content")}</a>
       <Head visitor={page} />
-      <main id="content" className="ks-main" ref={main} tabIndex={-1}><page.view params={params} me={{ ...VISITOR, language }} /></main>
+      <main id="content" className="ks-main" aria-label={t(page.title)} ref={main} tabIndex={-1}><page.view params={params} me={{ ...VISITOR, language }} /></main>
       <Messages />
     </div>
   );

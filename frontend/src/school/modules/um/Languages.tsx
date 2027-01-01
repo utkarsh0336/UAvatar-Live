@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { call, standIn, useCall } from "../../kit/api";
 import type { IcName } from "../../kit/icons";
+import { Offered } from "../../kit/offers";
 import { Badge, Btn, Cards, Fold, Ic, Line, Lines, Link, Note, OneFold, Page, Quiet, Say, Sheet, Stage, Tile } from "../../kit/simple";
 import { useTexts } from "../../kit/texts";
 import { Busy, Select, TextInput, Wrong } from "../../kit/ui";
@@ -53,11 +54,12 @@ function One({ language: l, voices, use, onClose }: { language: Known; voices: {
         {voices.map((v) => <Line key={v.id} icon="sound" name={t("um.l.voice_of", { name: v.of })} sub={t("um.l.ai_voice")} right={<Listen file={v.file} />} />)}
         {!voices.length && <Line icon="sound" name={t("um.l.no_voice")} sub={t("um.l.no_voice_sub")} />}
       </Lines>
+      <Offered name="languages.State" code={l.code} />
       <OneFold>
         <Lines>
           <Fold icon="book" label={t("um.l.lessons")} value={n.format(use?.lessons ?? 0)} />
           <Fold icon="school" label={t("um.l.schools")} value={use?.schools.length ? use.schools.join(", ") : t("um.l.no_school")} />
-          <Fold icon="text" label={t("um.l.texts")} value={n.format(l.texts)}><Link href="/languages">{t("um.l.words")}</Link></Fold>
+          <Fold icon="text" label={t("um.l.texts")} value={n.format(l.texts)}><Link href="/languages">{t("um.l.words")}</Link><Offered name="languages.ForTranslator" code={l.code} /></Fold>
         </Lines>
       </OneFold>
     </Sheet>

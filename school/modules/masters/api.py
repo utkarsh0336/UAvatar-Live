@@ -18,12 +18,14 @@ from school.people import Person, need
 from school.problems import Refused
 from school.settings import practice
 
-from . import excel, rooms
+from . import days, excel, rooms, up
 from . import store as s
 
 router = APIRouter()
 router.include_router(excel.router)
 router.include_router(rooms.router)
+router.include_router(days.router)
+router.include_router(up.router)
 ADMIN = ("school_admin",)
 
 
@@ -118,9 +120,9 @@ def subjects(me: Person = need(*ADMIN)) -> list[dict]:
 
 
 @router.post("/subjects", status_code=201)
-def add_subject(new: s.SubjectIn, me: Person = need(*ADMIN)) -> Saved:
+def add_subject(new: s.SubjectNew, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(c, me, "subject", s.save_subject(c, new))
+        return _saved(c, me, "subject", s.save_subject(c, s.SubjectIn(name=new.name, code=new.code or s.free_code(c, "core.subject", s.code_of(new.name)))))
 
 
 @router.patch("/subjects/{id}")
@@ -145,9 +147,9 @@ def topics(subject_id: UUID | None = None, me: Person = need(*ADMIN)) -> list[di
 
 
 @router.post("/topics", status_code=201)
-def add_topic(new: s.TopicIn, me: Person = need(*ADMIN)) -> Saved:
+def add_topic(new: s.TopicNew, me: Person = need(*ADMIN)) -> Saved:
     with s.school(me) as c, s.plain():
-        return _saved(c, me, "topic", s.save_topic(c, new))
+        return _saved(c, me, "topic", s.save_topic(c, s.with_code(c, new)))
 
 
 @router.patch("/topics/{id}")
@@ -170,7 +172,8 @@ def remove_topic(id: UUID, me: Person = need(*ADMIN)) -> None:
 CLASSES = """select k.id, k.uid, k.name, k.grade, k.year_id, y.name as year, k.in_charge, p.shown_name as in_charge_name,
                     (select count(*) from core.class_student s join core.person q on q.id = s.person_id where s.class_id = k.id and q.left_on is null) as students,
                     (select count(*) from core.slot l where l.class_id = k.id) as slots,
-                    coalesce((select array_agg(distinct b.name) from core.teaches t join core.subject b on b.id = t.subject_id where t.class_id = k.id), '{}') as subjects
+                    coalesce((select array_agg(distinct b.name) from core.teaches t join core.subject b on b.id = t.subject_id where t.class_id = k.id), '{}') as subjects,
+                    y.id = masters.this_year() as now
              from core.class k join core.year y on y.id = k.year_id left join core.person p on p.id = k.in_charge"""
 
 
@@ -189,7 +192,7 @@ def one_class(id: UUID, me: Person = need(*ADMIN)) -> dict:
         found["students_list"] = c.execute("""select p.id, p.uid, p.given_name, p.family_name, p.shown_name, s.seat, p.left_on from core.class_student s join core.person p on p.id = s.person_id
                                               where s.class_id = %s order by p.left_on nulls first, p.family_name, p.given_name""", (id,)).fetchall()
         found["teaching"] = c.execute("""select t.id, t.subject_id, b.name as subject, t.person_id, p.shown_name as teacher from core.teaches t join core.subject b on b.id = t.subject_id
-                                         join core.person p on p.id = t.person_id where t.class_id = %s order by b.name, p.shown_name""", (id,)).fetchall()
+                                         join core.person p on p.id = t.person_id where t.class_id = %s and t.during is null order by b.name, p.shown_name""", (id,)).fetchall()
         found["timetable"] = _slots(c, id)
         return found
 
@@ -238,7 +241,7 @@ def teaching(me: Person = need(*ADMIN)) -> list[dict]:
     with s.school(me) as c:
         return c.execute("""select t.id, t.class_id, k.name as class_name, t.subject_id, b.name as subject, t.person_id, p.shown_name as teacher
                             from core.teaches t join core.class k on k.id = t.class_id join core.subject b on b.id = t.subject_id join core.person p on p.id = t.person_id
-                            where p.left_on is null order by k.grade, k.name, b.name, p.shown_name""").fetchall()
+                            where p.left_on is null and t.during is null order by k.grade, k.name, b.name, p.shown_name""").fetchall()
 
 
 @router.post("/teaching", status_code=201)
@@ -309,7 +312,7 @@ def people(c, kind: str, left: bool, id: object = None) -> list[dict]:
                             coalesce((select json_agg(json_build_object('id', q.id, 'uid', q.uid, 'name', q.given_name || ' ' || q.family_name) order by q.given_name)
                                       from core.guardian_of g join core.person q on q.id = g.guardian_id where g.student_id = p.id), '[]') as guardians,
                             coalesce((select array_agg(distinct x.name) from core.class x where x.in_charge = p.id), '{{}}') as in_charge_of,
-                            (select count(*) from core.teaches t where t.person_id = p.id) as teaching
+                            (select count(*) from core.teaches t where t.person_id = p.id and t.during is null) as teaching
                          from core.person p {NEWEST_CLASS} left join masters.staff h on h.person_id = p.id
                          where p.kind = %(kind)s and (%(id)s::uuid is null or p.id = %(id)s::uuid) and (p.left_on is not null) = %(left)s
                          order by p.family_name, p.given_name""", {"kind": kind, "left": left, "id": str(id) if id else None}).fetchall()

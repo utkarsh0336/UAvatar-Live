@@ -3,6 +3,7 @@ import { call, Refused } from "../../kit/api";
 import type { IcName } from "../../kit/icons";
 import { Badge, Btn, Go, Say, Sheet, Tall, Tile, useCompact, type Kind } from "../../kit/simple";
 import { useTexts } from "../../kit/texts";
+import { LANGUAGES } from "../../kit/texts-core";
 import { tell } from "../../kit/ui-more";
 
 export interface Admin { id: string; name: string; login: string; in_already: boolean; until: string | null }
@@ -17,7 +18,7 @@ export interface Plan { id: string; code: string; name: string; price: string; c
 export const endOf = (l: Licence) => l.ended_on ?? l.ends_on;
 /** Days from today until this day; under zero: it is over. */
 export const daysTo = (day: string) => Math.round((new Date(`${day}T12:00:00`).getTime() - new Date().setHours(12, 0, 0, 0)) / 86_400_000);
-export const LAW = ["en", "he", "ar"];
+export const LAW: string[] = LANGUAGES.map((l) => l.code);
 
 /** One change that is asked of the service: `run` gives true when it was done; `no` is what the service said against it. */
 export function useDo() {

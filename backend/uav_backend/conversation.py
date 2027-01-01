@@ -6,6 +6,8 @@ Protocol (JSON text frames unless noted):
     {"type":"mic","enabled":bool}
     {"type":"playback","event":"started"|"ended"|"stopped","turn_id":n,
        "wait_ms":x, "output_latency_ms":y, "discarded_chunks":k}
+    {"type":"sees","on":bool,"signs":[[name, how sure, for how many seconds], ...]}   SEES=1 and only after the visitor's yes: what his own browser makes of his own
+                                                                    camera picture (seeing.py). Never a picture
     {"type":"bye"}
   server → client
     {"type":"ready", ...}  {"type":"state","state":"listening"|"thinking"|"speaking"}
@@ -190,6 +192,10 @@ class Conversation:
         self.asked = {"turns": collections.Counter(), "products": collections.Counter()}  # how the avatar answered, and about which products of the cards; counts only
         self.visit, self.leaving = visit, False  # a public call with its clock (visitors.py); leaving: he says or has said goodbye
         self.brain_before = None  # (turn, what the core knew before it): a turn that nobody heard did not happen
+        self.sight = None  # SEES=1: what the visitor's own browser says of him, after his yes (seeing.py)
+        if getattr(settings, "sees", False):
+            from .seeing import Sight
+            self.sight = Sight()
         self.brain_for, self.brain = brain_for, None  # KNOWLEDGE=...: the avatar of the hello, with its cards and its voice (brain.py)
         # Sales Nancy (SALES_NANCY=1, default off): per-call meeting state; see sales.py
         self.sales_enabled = bool(getattr(settings, "sales_nancy", False))
@@ -671,6 +677,8 @@ class Conversation:
             self.on_live_voice_only()
         elif t == "ping":
             pass
+        elif t == "sees":
+            self.on_sees(msg)
         elif t == "bye":
             self.log(f"the page ended the call{': ' + why if (why := re.sub(r'[^A-Za-z ,.]', '', str(msg.get('reason', '')))[:60]) else ''}")
             self.closed = True
@@ -715,19 +723,19 @@ class Conversation:
         self.local_tts = voice
         self.voice_idle(0)
 
-    def brain_turn(self, turn: Turn, text: str) -> None:
-        """One turn by the core: a card, a fixed sentence, or at most two guarded sentences of the language model."""
+    def brain_turn(self, turn: Turn, text: str, shown: str = "") -> None:
+        """One turn by the core: a card, a fixed sentence, or at most two guarded sentences of the language model. `shown`: what the page writes for the caller, when he did not say it."""
         from .brain import spoken
         from .costs import answered
         if self.brain_before and (self.brain_before[0].chunks_sent == 0 or self.brain_before[0].m.get("outcome") == "merged_into_next"):
             self.brain.memory = self.brain_before[1]  # he went on speaking: that answer was never heard
         self.brain_before = (turn, self.brain.memory)
         self.brain.memory = replace(self.brain.memory, free=list(self.brain.memory.free))
-        said = self.brain.decide(text)
+        said = self.decided(text)
         if self.goes_on(turn, self.brain.may_go_on(said)):
             return
         turn.llm.model = f"brain-{said.lane}" + (f"-{said.why}" if said.why else "")
-        self.turn_send(turn, {"type": "caption", "speaker": "user", "text": text, "final": True, "turn_id": turn.turn_id})
+        self.turn_send(turn, {"type": "caption", "speaker": "user", "text": shown or text, "final": True, "turn_id": turn.turn_id})
         if said.table:
             self.turn_send(turn, {"type": "table", **said.table, "turn_id": turn.turn_id})
 
@@ -748,7 +756,9 @@ class Conversation:
                 return  # he goes on
             turn.m["llm_request"] = now()
             try:
-                answer = self.brain.free(text, self.llm.stream(self.brain.messages(text), turn.cancel, turn.llm), label)
+                answer = self.brain.free(text, self.llm.stream(self.with_hint(self.brain.messages(text)), turn.cancel, turn.llm), label)
+                if self.sight and self.sight.on:
+                    answer = self.without_judging(answer)
                 # Not in a video call: the face needs the sound of 1.12 s before it draws, so a lead alone only made it wait for the next sentence, up to 2.7 s (30 December 2026)
                 yield from answer if self.live_avatar else self._with_lead(turn, text, answer)
             except LLMError as e:
@@ -762,6 +772,87 @@ class Conversation:
         if turn.chunks_sent and turn.m.get("outcome") != "merged_into_next":
             for group, what in answered(self.brain, last[0], text, "llm_failed" in turn.m):
                 self.asked[group][what] += 1
+
+    # ---------- what the visitor's own browser sees of him (SEES=1, seeing.py)
+    def decided(self, text: str):
+        """The answer of the core. Before it: a yes to what the avatar asked because of a sign, and "can you see me?"."""
+        if self.sight is None:
+            return self.brain.decide(text)
+        from .brain import Said
+        from .seeing import shorter
+        meant = self.sight.meant(text)
+        fixed = meant if isinstance(meant, tuple) else self.sight.answer(text)
+        if fixed:
+            return Said("fixed", fixed, why="sees")
+        said = self.brain.decide(meant)
+        if said.lane == "talk" and len(said.sentences) > 2 and self.sight.busy():
+            said = replace(said, sentences=shorter(said.sentences))
+        return said
+
+    def with_hint(self, messages: list[dict]) -> list[dict]:
+        hint = self.sight.hint() if self.sight else ""
+        return [{**messages[0], "content": messages[0]["content"] + hint}, *messages[1:]] if hint else messages
+
+    def without_judging(self, answer):
+        """The language model knows the hint, so a sentence about how the caller looks or feels is left out. Nothing left: the usual word for "I do not know"."""
+        from .seeing import judges
+        said = False
+        try:
+            for sentence in answer:
+                if not judges(sentence):
+                    said = True
+                    yield sentence
+        finally:
+            answer.close()
+        if not said:
+            yield self.brain.without_model()
+
+    def can_reword(self) -> bool:
+        """Is there another wording of the last answer? Tried on a copy of what the core knows."""
+        before = self.brain.memory
+        self.brain.memory = replace(before, free=list(before.free))
+        try:
+            return self.brain.reworded("Can you say that in other words?") is not None
+        finally:
+            self.brain.memory = before
+
+    def on_sees(self, msg: dict) -> None:
+        """A few words of the page about the moment. They may make the avatar wait, or say one sentence; they never change what is true."""
+        if self.sight is None or self.brain is None or self.awaiting_live or self.leaving or not self.sight.take(msg):
+            return
+        with self.lock:
+            turn = self.turn
+            speaking = turn is not None and "playback_started" in turn.m and not turn.cancel.is_set()
+            if turn is not None and (not speaking or turn.fallback in ("local_greeting", "local_goodbye")):
+                return  # an answer is on its way, or the welcome sounds
+            last = self.nancy_text.strip()
+            what = self.sight.next(speaking=speaking, quiet_s=0.0 if speaking else now() - self.spoke_until, asks=bool(self.brain.memory.offer) and last.endswith("?"),
+                                   can_reword=self.can_reword, caller_speaks=self.utter_start_sample is not None)
+            if what is None:
+                return
+            kind, line = what
+            if kind == "finish":
+                self.finish_sentence(turn)
+                return
+            self.turn_seq += 1
+            turn = self.turn = Turn(self.turn_seq, user_text=line if kind == "word" else "", fallback=None if kind == "word" else "sees")
+            turn.m["ear_done"] = now()
+        if kind == "word":
+            self.set_state("thinking")
+
+        def speak() -> None:
+            try:
+                if kind == "word":
+                    self.brain_turn(turn, line, "(You nodded: yes.)" if line == "Yes." else "(You shook your head: no.)")
+                else:
+                    self.speak_stream(turn, None, fixed_reply=line)
+            except Exception as exc:  # noqa: BLE001 - a small courtesy must never break the call
+                self.log(f"a word of its own accord failed: {type(exc).__name__}")
+                with self.lock:
+                    if self.turn is turn:
+                        self.turn = None
+                        self.set_state("listening")
+        threading.Thread(target=speak, daemon=True).start()
 
     def _with_lead(self, turn: Turn, text: str, answer):
         """The sentences of the language model, and before them a short word if the first one is late."""

@@ -760,3 +760,219 @@ def test_what_a_person_can_take_with_him(client, as_, made, haifa):
     with db.school(haifa) as c:
         own = offers.export_person(c, student.id)
     assert any(a["quiz"] == "Ten questions" and a["marks"] for a in own["answers"]) and own["quizzes"]
+
+
+# --- homework for named students (5.5) --------------------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def levels(monkeypatch):
+    """What module 6 says of each student: the tests choose it. {student id: {topic: (level, answers)}}"""
+    from school.modules.learning import own
+    chosen: dict[str, dict] = {}
+    real = own.ask
+
+    def asked(what, *args, **more):
+        if what == "reports.levels":
+            return {t: {"level": v, "answers": n} for t, (v, n) in chosen.get(str(args[1]), {}).items()}
+        return real(what, *args, **more)
+    monkeypatch.setattr(own, "ask", asked)
+    return chosen
+
+
+@pytest.fixture
+def own_ends(database):
+    """Own exercises, rules and switches of a test are taken away again."""
+    yield
+    with db.pool().connection() as c:
+        c.execute("delete from core.event where data->>'quiz' in (select id::text from learning.quiz where kind <> 'quiz')")
+        c.execute("delete from learning.quiz where kind <> 'quiz'; delete from learning.own_homework; delete from learning.homework_rule")
+
+
+def people_of(client, as_, name="8A", who=T):
+    with db.school(by_email("teacher@haifa.example")) as c:
+        return [str(r["id"]) for r in c.execute("select x.person_id as id from core.class_student x join core.class k on k.id = x.class_id join core.person p on p.id = x.person_id where k.name = %s order by p.email", (name,)).fetchall()]
+
+
+def test_a_quiz_for_named_students_is_nobody_elses(client, as_, made, haifa):
+    group, ids = klass(client, as_, T, "8A"), people_of(client, as_)
+    q = made(students=ids[:2], count=3)
+    assert q["for_some"] and do(client, as_, q, "open").status_code == 200
+    row = next(r for r in client.get("/learning/quizzes", headers=as_(T)).json() if r["id"] == q["id"])
+    assert row["students"] == 2 and row["done"] == 0, "x of y counts only those who have it"
+    with db.school(haifa) as c:
+        first, other = offers.to_answer(c, ids[0]), offers.to_answer(c, ids[2])
+    assert any(r["id"] == q["id"] for r in client.get("/learning/quizzes", headers=as_(S)).json())
+    for path in ("play", "result"):
+        assert client.get(f"/learning/quizzes/{q['id']}/{path}", headers=as_("student3@haifa")).status_code == 404, "a classmate does not see it"
+    assert client.post(f"/learning/quizzes/{q['id']}/start", headers=as_("student3@haifa")).status_code == 404
+    assert not any(r["id"] == q["id"] for r in client.get("/learning/quizzes", headers=as_("student3@haifa")).json())
+    assert {s["id"] for s in client.get(f"/learning/quizzes/{q['id']}/marks", headers=as_(T)).json()["students"]} == set(ids[:2])
+    client.post(f"/learning/quizzes/{q['id']}/start", headers=as_(S))
+    item = client.get(f"/learning/quizzes/{q['id']}/play", headers=as_(S)).json()["items"][0]
+    assert give(client, as_, q, item | {"key": next(i for i in q["items"] if i["id"] == item["id"])["key"]}).status_code == 201
+    assert client.post(f"/learning/quizzes/{q['id']}/send", headers=as_(S)).status_code == 200
+    with db.school(haifa) as c:
+        assert offers.to_answer(c, ids[0]) == first - 1 and offers.to_answer(c, ids[2]) == other
+        homework = c.execute("select data from core.event where kind = 'homework.done' and data->>'homework' = %s", (q["id"],)).fetchall()
+    assert len(homework) == 1 and homework[0]["data"]["class"] == group, "handed in: homework done, once"
+    client.post(f"/learning/quizzes/{q['id']}/send", headers=as_(S))
+    with db.school(haifa) as c:
+        assert c.execute("select count(*) as n from core.event where kind = 'homework.done' and data->>'homework' = %s", (q["id"],)).fetchone()["n"] == 1
+    body = {"class_id": group, "title": "x", "language": "en", "topics": [], "question_ids": [q["items"][0]["id"]]}
+    stranger = people_of(client, as_, "8B")[0]
+    assert client.post("/learning/quizzes", headers=as_(T), json=body | {"place": "home", "students": [stranger]}).json()["code"] == "no_student", "a student of another class"
+    assert client.post("/learning/quizzes", headers=as_(T), json=body | {"place": "class", "students": ids[:1]}).json()["code"] == "only_at_home"
+
+
+def test_own_exercises_more_from_what_is_hard_and_never_more_than_the_day_allows(client, as_, made, levels, own_ends, haifa):
+    group, ids = klass(client, as_, T, "8A"), people_of(client, as_)
+    hard, sure = "equations.two_step", "equations.balance"
+    levels[ids[0]] = {hard: (0.2, 10), sure: (0.9, 10)}
+    levels[ids[1]] = {hard: (1.0, 10), sure: (1.0, 10)}
+    seen = client.get(f"/learning/own?class_id={group}", headers=as_(T)).json()
+    assert seen["limit"] == 30 and seen["subject"] == "Mathematics"
+    rows = {r["id"]: r for r in seen["students"]}
+    n = {w["topic"]: w["n"] for w in rows[ids[0]]["why"]}
+    assert rows[ids[0]]["state"] == "new" and rows[ids[0]]["ready"] == "ready" and n[hard] > n.get(sure, 0), rows[ids[0]]
+    assert next(w for w in rows[ids[0]]["why"] if w["topic"] == hard) | {"names": 0, "n": 0} == {"topic": hard, "names": 0, "right": 2, "of": 10, "n": 0}, "the numbers it comes from"
+    assert rows[ids[1]]["questions"] <= 3, "whoever is sure only keeps in practice"
+    assert rows[ids[2]]["ready"] == "too_few" and rows[ids[2]]["questions"] == 0, "nobody knows yet what he needs"
+    with db.school(haifa) as c:
+        assert not c.execute("select 1 from learning.quiz where kind = 'own'").fetchone(), "looking gives nothing"
+
+    # the limit of the day over all subjects: with five minutes, and two of them taken by another homework of the same day, three are left
+    assert client.put("/learning/homework/rules", headers=as_("admin@haifa"), json={"grade": 8, "minutes": 5}).json()["rules"] == [{"grade": 8, "minutes": 5}]
+    day = datetime.fromisoformat(seen["due"] + "T12:00:00+00:00")
+    ready = client.get("/learning/questions?state=approved&language=en", headers=as_(T)).json()
+    two = made(question_ids=[next(q["id"] for q in ready if q["kind"] == "number")], due_at=day.isoformat(), topics=[])
+    assert do(client, as_, two, "open").status_code == 200
+    less = {r["id"]: r for r in client.get(f"/learning/own?class_id={group}&due={seen['due']}", headers=as_(T)).json()["students"]}
+    assert 0 < less[ids[0]]["minutes"] <= 3, less[ids[0]]
+    over = made(question_ids=[q["id"] for q in ready if q["kind"] == "number"][:3], due_at=day.isoformat(), topics=[])
+    refused = do(client, as_, over, "open")
+    assert refused.status_code == 409 and refused.json()["code"] == "too_much_homework", "also a teacher's own quiz at home"
+
+    # the teacher's yes
+    yes = {"class_id": group, "subject_id": seen["subject_id"], "students": [ids[0], ids[2]], "due": seen["due"]}
+    for who, code in (("student1@haifa", 403), ("parent@haifa", 403), ("admin@haifa", 403), ("teacher@bergen", 404)):
+        assert client.post("/learning/own", headers=as_(who), json=yes).status_code == code, who
+    done = client.post("/learning/own", headers=as_(T), json=yes)
+    assert done.status_code == 201, done.text
+    rows = {r["id"]: r for r in done.json()["students"]}
+    assert rows[ids[0]]["state"] == "on" and rows[ids[0]]["ready"] == "open" and rows[ids[2]]["state"] == "new", "only who got something is switched on"
+    mine = next(r for r in client.get("/learning/quizzes", headers=as_(S)).json() if r["kind"] == "own")
+    assert mine["why"][0]["topic"] == hard and mine["why"][0]["right"] == 2 and mine["why"][0]["names"]["en"] == "Two-step equations", "the student sees why he got it"
+    assert not any(r["kind"] == "own" for r in client.get("/learning/quizzes", headers=as_("student2@haifa")).json())
+    play = client.post(f"/learning/quizzes/{mine['id']}/start", headers=as_(S)).json()
+    assert len(play["items"]) == mine["questions"] == play["quiz"]["questions"] and [i["n"] for i in play["items"]] == list(range(1, mine["questions"] + 1))
+    assert client.post("/learning/own", headers=as_(T), json=yes).json()["code"] == "nothing_for_them", "not twice"
+
+    # switched off for one student
+    off = {"class_id": group, "subject_id": seen["subject_id"], "person_id": ids[1], "on": False}
+    assert client.put("/learning/own/student", headers=as_("student1@haifa"), json=off).status_code == 403
+    assert client.put("/learning/own/student", headers=as_(T), json=off | {"person_id": people_of(client, as_, "8B")[0]}).status_code == 404
+    assert client.put("/learning/own/student", headers=as_(T), json=off).json() == {"on": False}
+    client.put("/learning/homework/rules", headers=as_("admin@haifa"), json={"minutes": 60})
+    again = {r["id"]: r for r in client.get(f"/learning/own?class_id={group}", headers=as_(T)).json()["students"]}
+    assert again[ids[1]]["state"] == "off" and again[ids[1]]["questions"] == 0
+    for who in (T, S):
+        assert client.put("/learning/homework/rules", headers=as_(who), json={"minutes": 240}).status_code == 403, "only the office"
+
+
+def test_each_student_gets_his_own_questions_and_only_his(client, as_, made, levels, own_ends):
+    """Two students, other questions: nobody reads or answers a question of the other, and the points are out of his own."""
+    group, ids = klass(client, as_, T, "8A"), people_of(client, as_)
+    levels[ids[0]], levels[ids[1]] = {"equations.two_step": (0.2, 10)}, {"equations.one_step": (0.2, 10)}
+    seen = client.get(f"/learning/own?class_id={group}", headers=as_(T)).json()
+    given = client.post("/learning/own", headers=as_(T), json={"class_id": group, "subject_id": seen["subject_id"], "students": ids[:2]})
+    assert given.status_code == 201 and [r["ready"] for r in given.json()["students"] if r["id"] in ids[:2]] == ["open"] * 2, (seen["students"], given.json())
+    quiz = next(r for r in client.get("/learning/quizzes", headers=as_(S)).json() if r["kind"] == "own")
+    began = [client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(who)) for who in (S, "student2@haifa")]
+    assert [r.status_code for r in began] == [200, 200], [r.text for r in began]
+    first, second = (r.json()["items"] for r in began)
+    assert first and second and not {i["id"] for i in first} & {i["id"] for i in second}
+    foreign = client.post(f"/learning/quizzes/{quiz['id']}/answers", headers=as_(S), json={"id": str(uuid.uuid4()), "question_id": second[0]["id"], "way": "text", "given": {"value": "1"}})
+    assert foreign.status_code == 404 and foreign.json()["code"] == "no_question"
+    keys = {i["id"]: i for i in client.get(f"/learning/quizzes/{quiz['id']}", headers=as_(T)).json()["items"]}
+    for item in first:
+        assert give(client, as_, quiz, keys[item["id"]]).status_code == 201
+    client.post(f"/learning/quizzes/{quiz['id']}/send", headers=as_(S))
+    marks = client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).json()
+    row = next(s for s in marks["students"] if s["id"] == ids[0])
+    assert row["out_of"] == sum(keys[i["id"]]["marks"] for i in first) and row["questions"] == row["answered"] == len(first)
+
+
+def test_a_quiz_follows_the_level(client, as_, made, levels):
+    """The same topics for everybody; easier questions for one, harder ones for the other."""
+    ids = people_of(client, as_)
+    levels[ids[0]], levels[ids[1]] = ({t: (v, 10) for t in bank.TOPICS} for v in (0.2, 1.0))
+    q = made(follow=True, count=4)
+    assert q["for_some"] and q["kind"] == "quiz" and do(client, as_, q, "open").status_code == 200
+    level = {i["id"]: i["level"] for i in q["items"]}
+    easy, harder = ([level[i["id"]] for i in client.post(f"/learning/quizzes/{q['id']}/start", headers=as_(who)).json()["items"]] for who in (S, "student2@haifa"))
+    assert len(easy) == len(harder) == 4 and sum(easy) < sum(harder), (easy, harder)
+    assert client.get("/learning/quizzes", headers=as_(S)).json()[0]["why"] == [], "an ordinary quiz says no numbers about him"
+
+
+def test_who_has_done_it_and_a_reminder_for_the_others(client, as_, made, haifa):
+    group, ids = klass(client, as_, T, "8A"), people_of(client, as_)
+    before = client.get(f"/learning/done?class_id={group}", headers=as_(T)).json()
+    q = made(count=2)
+    assert client.post(f"/learning/quizzes/{q['id']}/remind", headers=as_(T)).json()["code"] == "quiz_state", "not open yet"
+    do(client, as_, q, "open")
+    client.post(f"/learning/quizzes/{q['id']}/start", headers=as_(S))
+    give(client, as_, q, q["items"][0])
+    client.post(f"/learning/quizzes/{q['id']}/send", headers=as_(S))
+    row = next(r for r in client.get("/learning/quizzes", headers=as_(T)).json() if r["id"] == q["id"])
+    assert row["done"] == 1 and row["students"] == len(ids)
+    now = client.get(f"/learning/done?class_id={group}", headers=as_(T)).json()
+    assert now["done"] == before["done"] + 1 and now["given"] == before["given"] + 1, "one that is still open was missed by nobody"
+    for who, code in ((S, 403), ("parent@haifa", 403), ("teacher2@haifa", 404), ("teacher@bergen", 404)):
+        assert client.post(f"/learning/quizzes/{q['id']}/remind", headers=as_(who)).status_code == code, who
+        assert client.get(f"/learning/done?class_id={group}", headers=as_(who)).status_code in (403, 404), who
+    assert client.post(f"/learning/quizzes/{q['id']}/remind", headers=as_(T)).json() == {"reminded": len(ids) - 1}
+    assert client.post(f"/learning/quizzes/{q['id']}/remind", headers=as_(T)).json()["code"] == "reminded", "once a day"
+    mine = lambda who: next(r for r in client.get("/learning/quizzes", headers=as_(who)).json() if r["id"] == q["id"])["reminded_at"]  # noqa: E731
+    assert mine("student2@haifa") and mine(S) is None, "who has handed it in is not reminded"
+    with db.school(haifa) as c:
+        assert [r["quiz"] for r in offers.reminded(c, ids[1])] == [q["id"]] and offers.reminded(c, ids[0]) == []
+        assert "reminders" in offers.export_person(c, ids[1]) and "reminders" not in offers.export_person(c, ids[0])
+    do(client, as_, q, "close")
+    with db.school(haifa) as c:
+        found = offers.homework(c, ids[:2], class_id=group)
+    closed = client.get(f"/learning/done?class_id={group}", headers=as_(T)).json()
+    assert closed["given"] == before["given"] + len(ids) and closed["done"] == before["done"] + 1
+    assert found[ids[0]]["done"] >= 1 and found[ids[1]]["given"] > found[ids[1]]["done"]
+
+
+def test_own_exercises_go_on_by_themselves_after_the_first_yes(client, as_, levels, own_ends, haifa):
+    """New ones a week after the last, only after school, only when the marks of the last ones were given out, and never for who was switched off."""
+    from school.modules.learning import daily
+    group, ids = klass(client, as_, T, "8A"), people_of(client, as_)
+    for p in ids[:3]:
+        levels[p] = {"equations.two_step": (0.2, 10)}
+    seen = client.get(f"/learning/own?class_id={group}", headers=as_(T)).json()
+    after_school = datetime.now(UTC).replace(hour=14, minute=0)  # 16 or 17 o'clock in Haifa
+    count = lambda: db.pool().connection()  # noqa: E731
+    def sets() -> int:
+        with count() as c:
+            return c.execute("select count(*) as n from learning.quiz where kind = 'own' and school_id = %s", (haifa.school_id,)).fetchone()["n"]
+    assert daily.look(after_school + timedelta(days=8)) == 0, "without a first yes nothing is given"
+    client.post("/learning/own", headers=as_(T), json={"class_id": group, "subject_id": seen["subject_id"], "students": ids[:2]})
+    client.put("/learning/own/student", headers=as_(T), json={"class_id": group, "subject_id": seen["subject_id"], "person_id": ids[1], "on": False})
+    assert sets() == 1 and daily.look(after_school + timedelta(days=2)) == 0, "not within a week"
+    with db.pool().connection() as c:
+        c.execute("update learning.quiz set opened_at = opened_at - interval '8 days', due_at = now() - interval '3 days' where kind = 'own'")
+    assert daily.look(after_school.replace(hour=23)) == 0, "not in the night"
+    assert daily.look(after_school) == 1 and sets() == 2
+    assert daily.look(after_school) == 0 and sets() == 2, "a second look, or a second service, gives nothing twice"
+    with db.school(haifa) as c:
+        new = c.execute("select f.person_id::text as person from learning.quiz_for f join learning.quiz z on z.id = f.quiz_id where z.kind = 'own' and z.opened_at > now() - interval '1 day'").fetchall()
+    assert [r["person"] for r in new] == [ids[0]], "not for him who was switched off, and not for him nobody said yes to"
+    quiz = next(r for r in client.get("/learning/quizzes", headers=as_(S)).json() if r["kind"] == "own")
+    client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S))
+    item = client.get(f"/learning/quizzes/{quiz['id']}", headers=as_(T)).json()["items"][0]
+    give(client, as_, quiz, item)
+    with db.pool().connection() as c:
+        c.execute("update learning.quiz set opened_at = opened_at - interval '8 days', due_at = now() - interval '3 days' where kind = 'own'")
+    assert daily.look(after_school) == 0 and sets() == 2, "answers that wait for the teacher: nothing new is known yet"

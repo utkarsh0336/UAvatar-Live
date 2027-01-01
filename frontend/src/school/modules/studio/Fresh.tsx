@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { call, upload, useCall } from "../../kit/api";
 import { go, link, newTab } from "../../kit/router";
-import { Badge, Btn, Chips, Ic, Link, Note, Page, Quiet, Say, Sheet, Tag, useCompact, type Choice } from "../../kit/simple";
+import { Badge, Btn, Chips, Fold, Ic, Lines, Link, Note, Page, Quiet, Say, Sheet, Tag, useCompact, type Choice } from "../../kit/simple";
 import { useTexts } from "../../kit/texts";
 import { Check, TextInput, Wrong } from "../../kit/ui";
 import { AWAY, useAgain, type Detail, type Shelf, type Upload } from "./api";
 import { Ahead, Portrait, eitan, home, useDo, type Mod } from "./simple-parts";
+import { Wear, useWorn } from "./Wishes";
 import { Erase } from "./Settings";
 
 const PICTURES = ".jpg,.jpeg,.png,.webp,.heic", MOST = 25_000_000; // as the service takes them: 25,000,000 bytes, and 1,024 pixels on the longer side
@@ -16,7 +17,7 @@ export function Fresh({ mod, draft, load }: { mod: Mod; draft?: Detail; load?: (
   const { t, language } = useTexts(), small = useCompact(), { data: shelf, error, again } = useCall<Shelf>("/studio/avatars"), { wrong, busy, run } = useDo(), [say, setSay] = useState("");
   const [file, setFile] = useState<File>(), [sample, setSample] = useState(false), [url, setUrl] = useState(""), [size, setSize] = useState(0), [over, setOver] = useState(false);
   const [name, setName] = useState(""), [who, setWho] = useState<"ai" | "real">(), [look, setLook] = useState<"woman" | "man">(), [adult, setAdult] = useState(false), [rented, setRented] = useState(false), [paper, setPaper] = useState<File>();
-  const [make, setMake] = useState(false), [gone, setGone] = useState(false), pick = useRef<HTMLInputElement>(null), form = useRef<HTMLInputElement>(null);
+  const [clothes, setClothes] = useState(""), worn = useWorn(), [make, setMake] = useState(false), [gone, setGone] = useState(false), pick = useRef<HTMLInputElement>(null), form = useRef<HTMLInputElement>(null);
   useAgain(shelf && !shelf.trainer, again, AWAY);
   useEffect(() => {
     if (!file) return setUrl("");
@@ -47,7 +48,7 @@ export function Fresh({ mod, draft, load }: { mod: Mod; draft?: Detail; load?: (
     setSay(lacks && t(lacks));
     if (lacks) return;
     void run(async () => {
-      let a = draft ?? (await upload<Detail>("/studio/avatars", who === "real" && paper ? [paper] : [], { name: "consent", fields: { name: name.trim(), language, person: who!, look: look!, adult: String(adult), rented: String(rented && who === "real"), voice_words: "", speed: "1" } }));
+      let a = draft ?? (await upload<Detail>("/studio/avatars", who === "real" && paper ? [paper] : [], { name: "consent", fields: { name: name.trim(), language, person: who!, look: look!, adult: String(adult), rented: String(rented && who === "real"), voice_words: "", speed: "1", clothes: who === "ai" ? clothes : "" } }));
       const at = `/studio/avatars/${a.id}`;
       if (file || sample) {
         for (const p of a.photos) await call("DELETE", `${at}/photos/${p.id}`);
@@ -96,7 +97,7 @@ export function Fresh({ mod, draft, load }: { mod: Mod; draft?: Detail; load?: (
               <div><p className="av-label">{t("studio.simple.who")}</p><Chips label={t("studio.simple.who")} value={who} set={setWho} options={choice(["ai", "real"] as const, me ? "who_me" : "who")} /></div>
               <div><p className="av-label">{t("studio.simple.look")}</p><Chips label={t("studio.simple.look")} value={look} set={setLook} options={choice(["woman", "man"] as const, "look")} /></div>
               {who && <Check label={t(who === "real" && me ? "studio.simple.adult_me" : "studio.simple.adult")} checked={adult} onChange={(e) => setAdult(e.target.checked)} />}
-              {who === "ai" && <Quiet>{t("studio.simple.no_form")}</Quiet>}
+              {who === "ai" && <><Quiet>{t("studio.simple.no_form")}</Quiet><Lines><Fold icon="image" label={t("studio.wear")} value={worn(clothes)}><Wear value={clothes} set={setClothes} /><Quiet>{t("studio.wear.real")}</Quiet></Fold></Lines></>}
               {who === "real" && (
                 <>
                   <div className="av-row av-row--start">

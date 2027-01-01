@@ -3,12 +3,17 @@ import { call } from "../../kit/api";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Icon } from "../../kit/ui";
+import { Notes, useHow } from "./Helper";
 import "./camera.css";
+
+export { Helper } from "./Helper";
+export { Own, OwnPicture } from "./OwnCamera";
 
 interface Seen {
   on: boolean;
   people: number | null;
   hands: number | null;
+  heads: boolean;
 }
 
 /** Does a camera count in this lesson? Asked when the page opens, when a message of the kind "camera" comes (`turn` counts them), and again and again while it counts:
@@ -29,23 +34,25 @@ function useSeen(session: string, turn: unknown, every: number) {
 /** `<Offered name="camera.Sign" session={id} turn={n} />`: for every screen of a lesson. Shows nothing while no camera counts. `big`: for the big screen, readable from the last row. */
 export function Sign({ session, turn, more, big }: { session: string; turn?: number; more?: boolean; big?: boolean }) {
   const { t } = useTexts();
-  if (!useSeen(session, turn, 8_000)?.on) return null;
+  const seen = useSeen(session, turn, 8_000);
+  if (!seen?.on) return null;
   return (
     <p className={`cam-here ${big ? "cam-here--big" : ""}`} role="status">
       <span className="cam-dot" aria-hidden="true" />
       <span>
-        {t("camera.sign.class")}
+        {t(seen.heads ? "camera.sign.heads" : "camera.sign.class")}
         {more && <>{" "}<a href={link("/camera/sheet")}>{t("camera.sheet.link")}</a></>}
       </span>
     </p>
   );
 }
 
-/** `<Offered name="camera.Hands" session={id} turn={n} />`: for the console of the teacher, "3 hands up", and that a camera can be wrong. */
+/** `<Offered name="camera.Hands" session={id} turn={n} />`: for the console of the teacher, "3 hands up", how many look to the front where that is allowed, and that a camera can be wrong.
+ * Also the quiet note that somebody seems to look away. Nothing while there is nothing to say. */
 export function Hands({ session, turn }: { session: string; turn?: number }) {
   const { t } = useTexts();
-  const seen = useSeen(session, turn, 2_000), had = useRef(false);
-  if (!seen?.on) return ((had.current = false), null);
+  const seen = useSeen(session, turn, 2_000), { how } = useHow(session, turn), had = useRef(false);
+  if (!seen?.on) return ((had.current = false), how?.notes.length ? <div className="cam-console"><Notes how={how} /></div> : null);
   if (seen.people !== null) had.current = true;
   return (
     <div className="cam-console">
@@ -54,8 +61,10 @@ export function Hands({ session, turn }: { session: string; turn?: number }) {
           <Icon name="hand" size={20} />
           <b>{t("camera.hands", { n: seen.hands })}</b>
           <span>{t("camera.people", { n: seen.people })}</span>
+          {how?.front != null && <span>{t("camera.front", { n: how.front })}</span>}
         </p>
       )}
+      <Notes how={how} />
       <small>{t("camera.console.uncertain")}</small>
     </div>
   );

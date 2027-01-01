@@ -27,7 +27,7 @@ from ..contract import (Approve, Avatar, Consent, Cost, Delete, Event, Export, F
 from ..files import gone, move, write
 from ..gpu import PLACES
 from ..jobs import ledger
-from ..jobs.plan import home, plan
+from ..jobs.plan import dressed, home, is_there, plan, wanted
 from ..live import faces, head, knowledge, session, talk, timeline
 from ..live.sentences import folder_of, print_of
 from ..live.speech import Own, Speech, own_voice
@@ -36,7 +36,8 @@ from ..settings import settings
 from ..steps.finish import stylus
 from . import states, transfer
 from .kit import KEPT
-from .overview import complete, of_part
+from .leads import LeadingFilms
+from .overview import best_photo, complete, of_part
 from .problems import Refused
 from .runs import NEW_LIMIT, Runs
 from .store import GONE, NO_FILE, Store
@@ -51,7 +52,7 @@ SENTENCES = 20  # so many of the last ones a new page gets
 FOR_EVER = {"Cache-Control": "private, max-age=31536000, immutable"}  # a new version always has a new path
 
 
-class Service:
+class Service(LeadingFilms):
     def __init__(self) -> None:
         self.limits = settings().limits
         self.store = Store()
@@ -76,11 +77,11 @@ class Service:
     def avatar(self, id: str) -> Avatar:
         return self.store.avatar(id)
 
-    def create(self, name: str, person: str, look: str, voice_words: str, rented: bool, consent: UploadFile | None) -> Avatar:
+    def create(self, name: str, person: str, look: str, voice_words: str, clothes: str, rented: bool, consent: UploadFile | None) -> Avatar:
         name, form = name.strip(), self._form(consent)
         id = f"{re.sub('[^a-z0-9]+', '-', name.lower()).strip('-')[:20] or 'avatar'}-{secrets.token_hex(2)}"
         now = datetime.now(timezone.utc)
-        avatar = Avatar(id=id, name=name, person=person, look=look, voice_words=voice_words.strip(), state="draft", created=now, changed=now)
+        avatar = Avatar(id=id, name=name, person=person, look=look, voice_words=voice_words.strip(), clothes=_clothes(clothes), state="draft", created=now, changed=now)
         with self.store.unfinished("new") as work:
             if form:
                 avatar.consent = self._keep(work / id, form, rented)
@@ -89,7 +90,8 @@ class Service:
         self.store.tell(avatar, "state")
         return avatar
 
-    def change(self, id: str, name: str | None, person: str | None, look: str | None, voice_words: str | None, rented: bool | None, consent: UploadFile | None) -> Avatar:
+    def change(self, id: str, name: str | None, person: str | None, look: str | None, voice_words: str | None, clothes: str | None, voice: str | None, short: bool | None, rented: bool | None,
+               consent: UploadFile | None) -> Avatar:
         form = self._form(consent)
         with self.store.edit(id) as (a, _):
             if name is not None:
@@ -100,6 +102,18 @@ class Service:
                 if new is not None and new != getattr(a, field):
                     states.change(a, "photos")
                     setattr(a, field, new)
+            if clothes is not None and _clothes(clothes) != a.clothes:
+                states.change(a, "photos")
+                a.clothes = _clothes(clothes)
+                for p in a.pictures:  # the old ones show the other clothes
+                    if not p.by_me:
+                        p.state = "waiting" if p.tries else "missing"
+            if voice is not None and voice != a.voice:
+                self._other_voice(a, voice)
+            if short is not None and short != a.short:
+                if a.state in ("checking", "training"):
+                    raise Refused(409, "It is being made now. Wait until it is finished, or stop it.")
+                a.short, a.without = short, []
             if (person or a.person) == "real" and a.photos and not (form or a.consent):
                 raise Refused(409, "First add the signed consent form. Without it no photo of a real person is stored.", "consent", "Add the form")
             a.person = person or a.person
@@ -113,6 +127,18 @@ class Service:
                 a.consent.rented = rented
         return a
 
+    def _other_voice(self, a: Avatar, voice: str) -> None:
+        """Another one of his four voices, also when he is ready: what was made with the one before is made again with the next run, and I listen to it again."""
+        states.may(a, "voice")
+        if voice not in {v.id for v in a.voices if v.state == "done"}:
+            raise Refused(409, "First listen to the four voices and choose one.", "approve", "Choose a voice")
+        a.voice = voice
+        for part in (p for p in a.parts if p.id in ("voice", "questions")):
+            part.word, part.new = "", True
+            for r in of_part(a, part.id):
+                r.state = "waiting" if r.tries else "missing"
+        states.change(a, "voice")
+
     def delete(self, id: str, typed: Delete) -> None:
         with self.store.lock:
             if typed.name.strip() != self.store.avatar(id).name:
@@ -123,6 +149,8 @@ class Service:
             self.store.delete(id)
             for folder in spoken:
                 gone(folder)
+            for place in PLACES.values():
+                place.forget(id)
 
     # --- photos ---
     def photos(self, id: str, files: list[UploadFile], place: str) -> list[Upload]:
@@ -343,6 +371,8 @@ class Service:
             else:
                 if open_ := [part.name for part in a.parts if part.at == "second" and part.word != "good"]:
                     raise Refused(409, f"First judge all six parts. Still open: {', '.join(open_)}.", "approve", "Judge the parts")
+                if any(r.state == "waiting" for part in a.parts if part.at == "second" for r in of_part(a, part.id)):
+                    raise Refused(409, "Something waits to be made again. First let that happen, or take the mark back.", "train", "Make it again")
                 states.change(a, "second yes")
                 a.yes.second, a.version = now, a.version + 1
                 tell("state", f"{a.name or 'The avatar'} is ready.")
@@ -433,7 +463,16 @@ class Service:
             place = how.place or last.place
             gpus = how.gpus or min(last.gpus, PLACES[place].most_gpus)
             limit = how.limit_inr if how.limit_inr is not None or last.place != place else self._rest(last)
+            if how.leave_out:
+                left = [r.id for r in (*a.movements, *a.expressions) if r.state == "failed" and not r.file]
+                if phase != "training" or not left:
+                    raise Refused(409, "Only movements and faces that did not succeed can be left out.")
+                a.without += left
             states.change(a, "go on")
+            if how.leave_out and not plan(a, phase, place, failed=True):
+                states.change(a, "everything is made")
+                a.problem = None
+                return a
             _count_marks(a, phase, new=True)
             self._run(a, tell, phase, place, gpus, limit)
         return a
@@ -453,7 +492,7 @@ class Service:
     def _run(self, a: Avatar, tell: Callable, phase: Phase, place: str, gpus: int, limit_inr: float | None) -> None:
         """Everything that has to be true before a run may begin."""
         to, most = PLACES[place], self.limits
-        if why := to.why_not():
+        if why := to.closed():
             raise Refused(409, f"{to.name}: {why}", "places", "Choose another place")
         if gpus > to.most_gpus:
             raise Refused(422, f"{to.name} has {to.most_gpus} GPU{'s' * (to.most_gpus > 1)} at most.")
@@ -464,8 +503,13 @@ class Service:
                 raise Refused(409, "A photo from the front is needed.", "photos", "Add a photo")
             if bad := next((p for p in a.pictures if p.by_me and p.problem), None):
                 raise Refused(409, f"{bad.name}: {bad.problem}. Take another photo or leave it out.", "photos", "Change the photos")
-        elif not to.example and any(r.practice for r in (*a.pictures, *(v for v in a.voices if v.id == a.voice and to.can("voice.read")))):
+            if a.clothes and (why := best_photo(a, "head_front").problem):  # in other clothes my photos are no pictures of his, but all of them are made from this one
+                raise Refused(409, f"{PICTURES['head_front']}: {why}. Take another photo or leave it out.", "photos", "Change the photos")
+        elif not to.example and any(r.practice and not is_there(r, to.id) for r in (*a.pictures, *(v for v in a.voices if v.id == a.voice and to.can("voice.read")))):
             raise Refused(409, "The pictures and the voice are only stand-ins from practice mode. First start the check on a real place.", "check", "Start the check")
+        for r in (*a.movements, *a.expressions) if phase == "training" and a.short else ():
+            if r.practice and not wanted(a, r, to.id):  # a stand-in that nobody will replace now must not stay in an avatar that is really made
+                r.state, r.file, r.preview, r.practice = "waiting" if r.tries else "missing", "", "", False
         open_ = plan(a, phase, to.id, failed=True)
         never = {f"{home(job)[0]}/{job.item}" for job in open_ if not to.can(job.kind)}
         if open_ and not any(to.can(job.kind) and never.isdisjoint(job.needs) for job in open_):
@@ -484,17 +528,18 @@ class Service:
         answer = []
         for p in PLACES.values():
             check, training = (plan(a, phase, p.id, failed=True) if a else [] for phase in ("checking", "training"))
-            why = p.why_not()
+            why = p.closed()
             answer.append(Place(
                 id=p.id, name=p.name, about=p.about, ready=not why, why=why, example=p.example, inr_per_hour=round(ledger.rupees(p, 3600), 2), most_gpus=p.most_gpus,
                 best_gpus=p.best_gpus, needs_limit=p.needs_limit, running=self.runs.at_work(p.id), checking=ledger.estimate(p, 1, check) if check else None,
-                training=[ledger.estimate(p, n, training) for n in range(1, p.most_gpus + 1)] if training else []))
+                training=[ledger.estimate(p, n, training) for n in range(1, p.most_gpus + 1)] if training else [],
+                training_short=ledger.estimate(p, 1, few) if a and (few := plan(a.model_copy(update={"short": True}), "training", p.id, failed=True)) else None))
         return answer
 
     def stop_all(self) -> list[Stopped]:
         """Every run at every place ends."""
         with self.store.lock:
-            before = {p.id: self.runs.at_work(p.id) for p in PLACES.values() if not p.why_not()}
+            before = {p.id: self.runs.at_work(p.id) for p in PLACES.values() if not p.closed() or self.runs.at_work(p.id)}
             for id in list(self.runs.runs):
                 self.stop(id)
             left = {place: self.runs.at_work(place) for place in before}
@@ -579,6 +624,14 @@ async def _says(socket: WebSocket, part: str | bytes) -> None:
 def _marked(a: Avatar, part: Part) -> list[Result]:
     """What has to be made again because of this part. My own photos never."""
     return [r for r in of_part(a, part.id) if part.word == "again" and (not part.items or r.id in part.items) and not (isinstance(r, Picture) and r.by_me)]
+
+
+def _clothes(said: str) -> str:
+    """Only what the picture model has words for. "own": what he wears on my photos (a form cannot say "nothing")."""
+    if said := said.strip().removeprefix("own"):
+        if not dressed(said):
+            raise Refused(422, f"There are no clothes with the name “{said}”.")
+    return said
 
 
 def _mark(a: Avatar, at: str) -> None:

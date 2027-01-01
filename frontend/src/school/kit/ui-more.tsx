@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "../../components/Icon";
+import { topWindow } from "./focus";
 import { bytes, checkFiles, messages, nextTab, pageNumbers, scale, share, type FileFault, type FileRules } from "./parts";
 import { useTexts } from "./texts";
 
@@ -167,23 +169,29 @@ export function Extra({ title, children }: { title: string; children: ReactNode 
 const told = messages();
 /** The short message after saving: `tell(t("kit.saved"))`, or `tell(text, "bad")`. It shows at the bottom of the page and goes by itself. */
 export const tell = told.tell;
-/** Where the messages appear: once in the app (App.tsx). */
+/** Where the messages appear: once in the app (App.tsx). Over an open window they stand inside of it, else nobody could read, press or hear them.
+ * They come a moment later than they are told: a window that closes with "Saved" is gone by then, and a screen reader hears the page again. */
 export function Messages() {
   const { t } = useTexts();
-  const shown = useSyncExternalStore(told.listen, told.now);
-  return (
-    <div className="ks-messages" role="status" aria-live="polite">
-      {shown.map((m) => (
-        <div key={m.id} className={`ks-message ks-message--${m.kind}`}>
-          <Icon name={m.kind === "good" ? "check" : "alert"} size={20} />
-          <span>{m.text}</span>
-          <button type="button" aria-label={t("kit.close")} onClick={() => told.close(m.id)}>
-            <Icon name="close" size={16} />
-          </button>
-        </div>
-      ))}
+  const now = useSyncExternalStore(told.listen, told.now), [{ shown, over }, show] = useState<{ shown: typeof now; over?: Element }>({ shown: [] });
+  useEffect(() => {
+    const look = () => {
+      const over = now.length ? topWindow() : undefined;
+      show((s) => (s.shown === now && s.over === over ? s : { shown: now, over }));
+    };
+    const first = setTimeout(look, 150), i = now.length ? setInterval(look, 300) : 0;
+    return () => (clearTimeout(first), clearInterval(i));
+  }, [now]);
+  const all = shown.map((m) => (
+    <div key={m.id} className={`ks-message ks-message--${m.kind}`}>
+      <Icon name={m.kind === "good" ? "check" : "alert"} size={20} />
+      <span>{m.text}</span>
+      <button type="button" aria-label={t("kit.close")} onClick={() => told.close(m.id)}>
+        <Icon name="close" size={16} />
+      </button>
     </div>
-  );
+  ));
+  return <><div className="ks-messages" role="status" aria-live="polite">{!over && all}</div>{over && createPortal(<div className="ks-messages" role="alert">{all}</div>, over)}</>;
 }
 
 export interface Bar {

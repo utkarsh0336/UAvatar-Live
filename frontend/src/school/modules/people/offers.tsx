@@ -24,6 +24,15 @@ interface Practising {
   position: string;
 }
 const AS: Record<string, string> = { office: "people.as_office", principal: "people.as_principal", trustee: "people.as_trustee", class_in_charge: "people.as_class_teacher" };
+/** Somebody came back from Google, Microsoft or a Moodle (links/arrive.tsx) and still needs the second step; afterwards he goes to what he wanted to open. Both live only in this tab. */
+const COMES = "uav-sign-in-step", AFTER = "uav-after-sign-in";
+const cameWith = (): Step | undefined => {
+  try {
+    return JSON.parse(sessionStorage.getItem(COMES) ?? "null") ?? undefined;
+  } catch {
+    return undefined;
+  }
+};
 const asRole = (p: Practising) => AS[p.position] ?? `people.as_${{ school_admin: "office", platform_admin: "platform", guardian: "parent" }[p.role] ?? p.role}`;
 
 export function SignIn({ done, practice, visit }: { done: () => void; practice?: ReactNode; visit?: string }) {
@@ -31,7 +40,7 @@ export function SignIn({ done, practice, visit }: { done: () => void; practice?:
   const address = useAddress();
   const fromCard = address.startsWith("/people/start") ? new URLSearchParams(address.split("?")[1] ?? "") : null;
   const [first, setFirst] = useState(!!fromCard);
-  const [step, setStep] = useState<Step>();
+  const [step, setStep] = useState<Step | undefined>(cameWith);
   const [wrong, setWrong] = useState<Refused>();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<"" | "forgot" | "people">("");
@@ -39,14 +48,18 @@ export function SignIn({ done, practice, visit }: { done: () => void; practice?:
 
   const finish = () => {
     standIn.set("");
-    if (address.startsWith("/people/start")) go("/");
+    const to = sessionStorage.getItem(AFTER);
+    sessionStorage.removeItem(COMES);
+    sessionStorage.removeItem(AFTER);
+    if (to?.startsWith("/")) go(to);
+    else if (address.startsWith("/people/start")) go("/");
     done();
   };
   const after = (s: Step) => (s.next === "done" && !s.spare.length ? finish() : setStep(s));
   const as = (who: string) => (standIn.set(who), go("/"), done());
   const turn = (card: boolean) => (setFirst(card), setWrong(undefined), setOpen(""));
   // Back from the second step: its half-finished sign-in ends, and the page begins again.
-  const back = () => void call("POST", "/people/sign-out").catch(() => undefined).finally(() => (setStep(undefined), setWrong(undefined)));
+  const back = () => void (sessionStorage.removeItem(COMES), call("POST", "/people/sign-out").catch(() => undefined).finally(() => (setStep(undefined), setWrong(undefined))));
   const send = (path: string, body: Record<string, string>) => async () => {
     setBusy(true);
     setWrong(undefined);
@@ -54,7 +67,7 @@ export function SignIn({ done, practice, visit }: { done: () => void; practice?:
       after(await call<Step>("POST", path, body));
     } catch (no) {
       if (isRefused(no)) setWrong(no);
-      if (isRefused(no) && no.problem.code === "sign_in_again") setStep(undefined);
+      if (isRefused(no) && no.problem.code === "sign_in_again") (sessionStorage.removeItem(COMES), setStep(undefined));
     } finally {
       setBusy(false);
     }
@@ -115,6 +128,7 @@ export function SignIn({ done, practice, visit }: { done: () => void; practice?:
           <Password label={t("people.password")} name="password" autoComplete="current-password" />
           <Wrong error={wrong} />
           <Btn kind="primary" type="submit" large wide round busy={busy}>{t("people.sign_in")}</Btn>
+          <Offered name="links.SignInWith" />
           {open === "forgot" ? <Note icon="help" title={t("people.forgot_do")} /> : <Btn kind="ghost" small onClick={() => setOpen("forgot")}>{t("people.forgot")}</Btn>}
         </form>
       )}

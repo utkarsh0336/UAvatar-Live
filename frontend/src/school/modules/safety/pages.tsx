@@ -3,7 +3,8 @@ import { call, Refused, standIn, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Dialog, Empty, Notice, PageHead, Pager, Pill, Select, Table, Tabs, tell, TextInput, Wrong } from "../../kit/ui";
+import { Busy, Button, Card, Dialog, Empty, Notice as Told, PageHead, Pager, Pill, Select, Table, Tabs, tell, TextInput, Wrong } from "../../kit/ui";
+import { Notice } from "./Notice";
 import "./safety.css";
 
 /** Module 14 (PDF 9): the audit log with what is unusual on top, how long data stays with the clean-up, and what we store.
@@ -59,7 +60,7 @@ function WorthALook({ show }: { show: (f: Filter) => void }) {
   const day = (d: string) => date(`${d}T12:00:00`, { dateStyle: "medium" });
   return (
     <Card title={t("safety.look.title")}>
-      {chain && !chain.whole && <Notice kind="bad" title={t("safety.log.broken")}><p>{t("safety.log.broken_text")}</p></Notice>}
+      {chain && !chain.whole && <Told kind="bad" title={t("safety.log.broken")}><p>{t("safety.log.broken_text")}</p></Told>}
       <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
       {data && data.length === 0 && chain?.whole !== false && <p className="sf-calm">{t("safety.look.nothing")}</p>}
@@ -219,8 +220,8 @@ function CleanUp({ onDone }: { onDone: () => void }) {
       <p>{t("safety.clean.about")}</p>
       <div className="ks-row"><Button kind="primary" onClick={see}>{t(look ? "safety.clean.look_again" : "safety.clean.look")}</Button></div>
       <Wrong error={wrong} />
-      {done !== undefined && <Notice kind="good" title={t("safety.clean.done", { n: done })}><p>{t("safety.clean.done_text")}</p></Notice>}
-      {look && look.going.length === 0 && <Notice kind="good" title={t("safety.clean.nothing")} />}
+      {done !== undefined && <Told kind="good" title={t("safety.clean.done", { n: done })}><p>{t("safety.clean.done_text")}</p></Told>}
+      {look && look.going.length === 0 && <Told kind="good" title={t("safety.clean.nothing")} />}
       {look && look.going.length > 0 && (
         <>
           <p className="sf-count" role="status">{t("safety.clean.would", { n: look.total })}</p>
@@ -277,7 +278,7 @@ function HowLong() {
   if (!keep) return error ? <Wrong error={error} again={again} /> : <Busy />;
   return (
     <>
-      <Notice kind="warning" title={t("safety.map.proposal")}><p>{t("safety.map.proposal_text")}</p></Notice>
+      <Told kind="warning" title={t("safety.map.proposal")}><p>{t("safety.map.proposal_text")}</p></Told>
       <CleanUp onDone={() => (setSaved(undefined), again())} />
       <Card title={t("safety.keep.title")}>
         <p>{t("safety.keep.about")}</p>
@@ -330,7 +331,7 @@ function WhatWeStore({ me }: { me: Me }) {
   return (
     <>
       <PageHead title={t("safety.map.title")} text={t("safety.map.about")} />
-      <Notice kind="warning" title={t("safety.map.proposal")}><p>{t("safety.map.proposal_text")}</p></Notice>
+      <Told kind="warning" title={t("safety.map.proposal")}><p>{t("safety.map.proposal_text")}</p></Told>
       <nav className="sf-jump" aria-label={t("safety.map.groups")}>
         {data.groups.map((g) => <a key={g.id} href={`#sf-${g.id}`} onClick={(e) => (e.preventDefault(), document.getElementById(`sf-${g.id}`)?.scrollIntoView({ behavior: "smooth" }))}>{pick(g.title)}</a>)}
       </nav>
@@ -384,4 +385,5 @@ export const pages: Page[] = [
   { path: "/safety", title: "safety.title", roles: OFFICE, menu: { order: 140, icon: "shield" }, view: ({ me }) => <Safety me={me} at="log" /> },
   { path: "/safety/keep", title: "safety.tab.keep", roles: OFFICE, view: ({ me }) => <Safety me={me} at="keep" /> },
   { path: "/safety/map", title: "safety.map.title", roles: EVERYONE, menu: { order: 141, icon: "layout" }, view: WhatWeStore },
+  { path: "/safety/notice", title: "safety.notice", roles: EVERYONE, view: Notice },
 ];

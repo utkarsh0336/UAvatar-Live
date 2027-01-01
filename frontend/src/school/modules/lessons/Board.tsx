@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { standIn } from "../../kit/api";
 import { useTexts } from "../../kit/texts";
 import { Button, Notice } from "../../kit/ui";
+import { drawShown, PLACE, readDrawing, shownNow } from "./drawn";
+import { pictureOf } from "./picture";
 
 /**
  * The lesson on the smart board, as the class will see it: the trainer's own timeline (trainer/live/timeline.py, worked out by the service),
@@ -47,6 +49,8 @@ export interface Shown {
   teacher: Teacher | null;
   why: string;
   avatar_name?: string;
+  /** What each picture and drawing shows, in words. */
+  shown?: Record<string, string>;
 }
 
 const INK: Record<string, string> = { white: "#f4f4f0", yellow: "#ffd447", blue: "#8ec5ff", green: "#9be7a4", red: "#ff9a8a" };
@@ -133,7 +137,13 @@ function usePictures(shown: Shown) {
   return pictures;
 }
 
-function draw(ctx: CanvasRenderingContext2D, shown: Shown, t: number, pictures: Record<string, HTMLImageElement>) {
+/** The picture or drawing that stands on the board at second t: its step begins with its sentence. */
+export function hangingAt(shown: Shown, t: number) {
+  const says = new Map(shown.cues.filter((c) => c.what === "say" || c.what === "page").map((c) => [c.step, c.at]));
+  return shownNow(shown.lesson.steps.map((s) => ({ ...s, start: says.get(s.id) ?? 0 })).filter((s) => says.has(s.id)), t);
+}
+
+function draw(ctx: CanvasRenderingContext2D, shown: Shown, t: number, pictures: Record<string, HTMLImageElement>, again: () => void) {
   const [width, height] = shown.stage.size;
   const glass = shown.stage.board_glass, area = shown.stage.text_area;
   const wall = ctx.createLinearGradient(0, 0, 0, height);
@@ -146,6 +156,8 @@ function draw(ctx: CanvasRenderingContext2D, shown: Shown, t: number, pictures: 
   ctx.fillStyle = "#15191f";
   ctx.fillRect(glass.left, glass.top, glass.right - glass.left, glass.bottom - glass.top);
 
+  const up = hangingAt(shown, t), drawing = up && readDrawing(up.step.target);
+  if (up && drawing) drawShown(ctx, drawing, PLACE, Math.min(1, up.since / 0.6), drawing.kind === "picture" ? pictureOf(drawing.id, again) : null);
   const { lines, mark } = boardAt(shown, t);
   ctx.textBaseline = "middle";
   ctx.direction = "ltr"; // mathematics runs left to right on the board, whatever the language of the page
@@ -209,13 +221,13 @@ export function Board({ shown }: { shown: Shown }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const pictures = usePictures(shown);
+  const pictures = usePictures(shown), [came, setCame] = useState(0); // came: a picture of the board has arrived
   const starts = useMemo(() => [...new Set(shown.cues.filter((c) => c.what === "say" || c.what === "write").map((c) => c.at))].sort((a, b) => a - b), [shown]);
 
   useEffect(() => {
     const ctx = canvas.current?.getContext("2d");
-    if (ctx) draw(ctx, shown, time, pictures);
-  }, [shown, time, pictures]);
+    if (ctx) draw(ctx, shown, time, pictures, () => setCame((n) => n + 1));
+  }, [shown, time, pictures, came]);
 
   useEffect(() => {
     if (!playing) return;
@@ -235,7 +247,7 @@ export function Board({ shown }: { shown: Shown }) {
 
   const back = () => setTime([...starts].reverse().find((s) => s < time - 0.5) ?? 0);
   const forward = () => setTime(starts.find((s) => s > time + 0.05) ?? shown.length);
-  const saying = sayingAt(shown, time);
+  const saying = sayingAt(shown, time), hangs = shown.shown?.[hangingAt(shown, time)?.step.id ?? ""];
 
   return (
     <div className="ls-board">
@@ -249,7 +261,7 @@ export function Board({ shown }: { shown: Shown }) {
           aria-label={t("lessons.board.picture", { title: shown.lesson.title })} />
         {shown.teacher && <div className="ls-board__ai"><span dir={dir} lang={language}>{t("lessons.board.ai", { name: shown.avatar_name ?? "" })}</span></div>}
       </div>
-      <p className="ls-board__caption" dir="ltr" lang="en" aria-live="polite">{saying || "\u00a0"}</p>
+      <p className="ls-board__caption" dir="ltr" lang="en" aria-live="polite">{hangs && <span className="ks-hidden">{hangs} </span>}{saying || "\u00a0"}</p>
       <div className="ls-board__do">
         <Button small kind="ghost" icon="again" onClick={back} aria-label={t("lessons.board.back")}>{t("lessons.board.back")}</Button>
         <Button small kind="primary" icon={playing ? "pause" : "play"} onClick={() => (time >= shown.length && setTime(0), setPlaying((p) => !p))}>

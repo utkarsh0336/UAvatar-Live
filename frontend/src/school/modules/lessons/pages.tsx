@@ -5,6 +5,7 @@ import { go, link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Empty, Notice, PageHead, Pager, Pill, Select, Table, Tabs, TextInput, Wrong, ltr, pageCount, pageOf, tell } from "../../kit/ui";
 import { Board, type Shown, type Step } from "./Board";
+import { ShowForm, Small } from "./Show";
 import "./lessons.css";
 
 /**
@@ -60,6 +61,9 @@ interface Detail extends Row {
   book_url: string;
   book_name: string;
   section: string;
+  avatar_id: string;
+  /** What each picture and drawing shows, in words. */
+  shown?: Record<string, string>;
   versions?: { n: number; at: string; why: string; who: string | null }[];
   review?: { verdict: "yes" | "no"; remark: string; looked: string[]; at: string; who: string } | null;
 }
@@ -326,15 +330,18 @@ function Say({ value, readOnly, onChange }: { value: string; readOnly: boolean; 
   );
 }
 
-const EDITABLE = new Set(["lesson.start", "lesson.end", "ask.class", "board.write", "board.point", "board.circle", "board.underline"]);
+const EDITABLE = new Set(["lesson.start", "lesson.end", "ask.class", "board.show", "board.write", "board.point", "board.circle", "board.underline"]);
 const event = (e: string) => (e.startsWith("speak") ? "speak" : e);
+
+/** A picture stands between two pages of the board: before which step it can be put. */
+const placesIn = (steps: Step[], label: (n: number) => string) => steps.filter((s) => s.event === "board.new_page" || s.event === "lesson.end").map((s, i) => ({ value: s.id, label: label(i + 1) }));
 
 function Steps({ lesson, mine, onSaved }: { lesson: Detail; mine: boolean; onSaved: () => void }) {
   const { t } = useTexts();
   const [title, setTitle] = useState(lesson.title);
   const [steps, setSteps] = useState<Step[]>(lesson.body.steps);
   const [busy, setBusy] = useState(false);
-  const [wrong, setWrong] = useState<Refused>();
+  const [wrong, setWrong] = useState<Refused>(), [showing, setShowing] = useState<Step | "new">();
   useEffect(() => (setSteps(lesson.body.steps), setTitle(lesson.title)), [lesson]);
   const changed = title !== lesson.title || JSON.stringify(steps) !== JSON.stringify(lesson.body.steps);
   const put = (i: number, s: Partial<Step>) => setSteps((all) => all.map((x, n) => (n === i ? { ...x, ...s } : x)));
@@ -355,6 +362,15 @@ function Steps({ lesson, mine, onSaved }: { lesson: Detail; mine: boolean; onSav
   return (
     <div className="ls-steps">
       {mine && <TextInput label={t("lessons.edit.title")} value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} dir="auto" />}
+      {mine && <div className="ks-row"><Button icon="plus" onClick={() => setShowing("new")}>{t("lessons.show.new")}</Button></div>}
+      {showing && (
+        <ShowForm avatar={lesson.avatar_id} step={showing === "new" ? undefined : showing} places={placesIn(steps, (n) => t("lessons.show.after", { n }))} onClose={() => setShowing(undefined)}
+          done={(made, before) => {
+            if (showing === "new") setSteps((all) => { const at = Math.max(1, all.findIndex((s) => s.id === before)); return [...all.slice(0, at), { id: `new-${Date.now()}`, event: "board.show", ...made }, ...all.slice(at)]; });
+            else setSteps((all) => all.map((s) => (s.id === showing.id ? { ...s, ...made } : s)));
+            setShowing(undefined);
+          }} />
+      )}
       <ol className="ls-step-list">
         {steps.map((s, i) => (
           <li key={s.id} className="ls-step">
@@ -375,6 +391,12 @@ function Steps({ lesson, mine, onSaved }: { lesson: Detail; mine: boolean; onSav
                   <Say value={p.say} readOnly={!mine} onChange={(v) => put(i, { parts: s.parts!.map((q, k) => (k === j ? { ...q, say: v } : q)) })} />
                 </div>
               ))
+            ) : s.event === "board.show" ? (
+              <>
+                <Small target={s.target ?? ""} words={lesson.shown?.[s.id]} />
+                {s.say && <p dir="auto">{s.say}</p>}
+                {mine && <Button small onClick={() => setShowing(s)}>{t("lessons.show.change")}</Button>}
+              </>
             ) : s.event === "board.new_page" ? (
               <p className="ls-muted">{t("lessons.edit.new_page")}</p>
             ) : (
@@ -588,6 +610,7 @@ function Review({ params, me }: { params: Record<string, string>; me: Me }) {
                 <li key={s.id} className="ls-said">
                   <span>{s.parts?.length ? t("lessons.review.writes") : s.event === "ask.class" ? t("lessons.review.asks") : t("lessons.review.says")}</span>
                   {s.parts?.length ? <code className="ls-board-text" dir="ltr">{s.parts.map((p) => p.write).join(" ")}</code> : <span dir="ltr" lang={lesson.language}>{s.say}</span>}
+                  {s.event === "board.show" && <Small target={s.target ?? ""} words={lesson.shown?.[s.id]} />}
                 </li>
               ))}
             </ol>

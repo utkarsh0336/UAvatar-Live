@@ -40,14 +40,14 @@ LARGER = os.environ.get("TRAINER_CLIPS_LARGER", "1") != "0"
 BIG, MOST = 1.5, 960
 
 
-def _plain_text() -> None:
+def _plain_text(kind: str = "pipeline_wan_i2v") -> None:
     """The pipeline cleans the sentence with the package ftfy, which the environment of the clips does not have (its own program never needed it). Our sentences are
     plain English: only entities and spaces are cleaned, as the pipeline does after ftfy."""
     import html
+    import importlib
     import re
 
-    from diffusers.pipelines.wan import pipeline_wan_i2v as wan
-
+    wan = importlib.import_module(f"diffusers.pipelines.wan.{kind}")
     wan.basic_clean = lambda text: html.unescape(html.unescape(text)).strip()
     wan.prompt_clean = lambda text: re.sub(r"\s+", " ", wan.basic_clean(text)).strip()
 
@@ -119,11 +119,21 @@ def smaller(clip: np.ndarray, size: int) -> np.ndarray:
 
 
 class Clips:
+    WAYS = ((True, False), (True, True), (False, False))  # (at 1.5 times the size, the reader of the text leaves the card): each when the one before did not fit
+    STEPS = STEPS
+
     def __init__(self, model: Path) -> None:
         began = time.monotonic()
-        self.pipe = pipeline(model)
+        self.pipe = self.pipeline(model)
         self.pipe.set_progress_bar_config(disable=True)
         self.load = round(time.monotonic() - began, 1)
+
+    def pipeline(self, model: Path):
+        return pipeline(model)
+
+    def asked(self, m: dict, first: Image.Image, last: Image.Image, box: tuple[int, int, int, int], work: int, many: int) -> dict:
+        """What the model gets besides the words: clips_led_program.py gives more."""
+        return {"image": first, "last_image": last, "guidance_scale": GUIDE, "guidance_scale_2": GUIDE}
 
     def make(self, m: dict) -> dict:
         began = time.monotonic()
@@ -135,7 +145,7 @@ class Clips:
         if m["frames"] % 4 != 1 or any(edge % 16 for edge in (size, *window)):
             raise ValueError("A clip has 4 times something plus 1 pictures, and its size is 16 times something")
         # at 640 the card held 72 to 74 of 96 GB. If 960 does not fit: the reader of the text leaves the card after reading and the pictures are decoded in tiles; then 640
-        ways = [(True, False), (True, True), (False, False)] if LARGER and m.get("larger", True) else [(False, False)]
+        ways = self.WAYS if LARGER and m.get("larger", True) else self.WAYS[-1:]
         said = []
         for n, (big, leaves) in enumerate(ways):
             try:
@@ -149,7 +159,7 @@ class Clips:
                     torch.cuda.empty_cache()
         np.save(m["to"], smaller(clip, size))
         gb = torch.cuda.max_memory_reserved() / 2**30 if CARD == "cuda" else 0
-        return {"seconds": round(time.monotonic() - began, 1), "memory_gb": round(gb, 2), "made_at": made_at, "spent": {"load": self.load, "steps": STEPS, "not_fitted": said}}
+        return {"seconds": round(time.monotonic() - began, 1), "memory_gb": round(gb, 2), "made_at": made_at, "spent": {"load": self.load, "steps": self.STEPS, "not_fitted": said}}
 
     def _made(self, m: dict, size: int, window: list[int], big: bool, leaves: bool) -> tuple[np.ndarray, int]:
         """The clip at the size the model works at, the whole picture: number x work x work x 3, and that size."""
@@ -162,14 +172,15 @@ class Clips:
                                                   device=p.text_encoder.device)
                 words, reader = {"prompt_embeds": embeds, "negative_prompt_embeds": against}, p.text_encoder
                 p.text_encoder = None  # the pipeline takes its place from its first part: without the reader that is the card
+                embeds, against = (e.to(CARD) if hasattr(e, "to") else e for e in (embeds, against))  # a reader that waits on the processor has read there
                 reader.to("cpu")
                 if hasattr(p.vae, "enable_tiling"):
                     p.vae.enable_tiling()
                 if CARD == "cuda":
                     torch.cuda.empty_cache()
-            made = p(image=first, last_image=last, **words, height=bottom - top, width=right - left, num_frames=5 if STAND_IN else m["frames"],
-                     num_inference_steps=2 if STAND_IN else STEPS, guidance_scale=GUIDE, guidance_scale_2=GUIDE,
-                     generator=torch.Generator("cpu").manual_seed(m["seed"]), output_type="np").frames[0]
+            many = 5 if STAND_IN else m["frames"]
+            made = p(**self.asked(m, first, last, (left, top, right, bottom), work, many), **words, height=bottom - top, width=right - left, num_frames=many,
+                     num_inference_steps=2 if STAND_IN else self.STEPS, generator=torch.Generator("cpu").manual_seed(m["seed"]), output_type="np").frames[0]
         finally:
             if reader is not None:
                 p.text_encoder = reader.to(CARD)
@@ -188,9 +199,9 @@ def _out_of_memory(e: Exception) -> bool:
     return torch is not None and isinstance(e, torch.cuda.OutOfMemoryError) or "out of memory" in str(e).lower()
 
 
-def main(model: Path, answer) -> None:
+def main(make, answer) -> None:
     torch.set_grad_enabled(False)
-    clips = Clips(model)
+    clips = make()
     answer({"ready": True, "gpu": torch.cuda.get_device_name(0) if CARD == "cuda" else "stand-in on the processor"})
     for line in sys.stdin:
         try:
@@ -212,4 +223,4 @@ if __name__ == "__main__":
     sys.stdin.reconfigure(encoding="utf-8")
     to_caller = os.fdopen(os.dup(1), "w", encoding="utf-8")
     os.dup2(2, 1)  # what a library prints does not go into the answers
-    main(Path(sys.argv[1]), lambda m: (to_caller.write(json.dumps(m) + "\n"), to_caller.flush()))
+    main(lambda: Clips(Path(sys.argv[1])), lambda m: (to_caller.write(json.dumps(m) + "\n"), to_caller.flush()))

@@ -16,7 +16,7 @@ import psycopg
 from school import events, rights
 from school.problems import Refused
 
-from . import find, read
+from . import find, mind, read
 
 
 def _subject(c: psycopg.Connection, subject_id: object) -> str | None:
@@ -45,12 +45,26 @@ def search(c: psycopg.Connection, text: str, subject_id: object, grade: int | No
 
 
 def answer(c: psycopg.Connection, question: str, lesson_id: object = None, language: str = "en", level: float = 0.5, before: list[str] | None = None,
-           avatar_id: object = None) -> dict:
-    """{"kind", "sure", "sentences", "side_note", "sources"} as in docs/avatar-trainer/KNOWLEDGE.md. Not sure: "I don't know that from our books"."""
+           avatar_id: object = None, way: str = "", about: str = "", grade: int | None = None, subject_id: object = None, style: dict | None = None, **_: object) -> dict:
+    """{"kind", "sure", "sentences", "side_note", "sources", "to_teacher"} as in docs/avatar-trainer/KNOWLEDGE.md. Not sure: "I don't know that from our books".
+
+    way "simpler", "example" or "check": the same once more, another way; `about` is what was said last. The dict then says `way`, the one it really is, and for "check"
+    also {"check": {"question", "choices": three texts or None, "right": one of them, or None where only the student himself can say}}.
+    "picture", if the sets have one that shows it: the path of an approved picture (GET, signed in), and "picture_words", what stands on it.
+    level, grade, subject_id, before and style come from `reports.teach`: they choose among the sentences of the approved books and never leave this PC.
+    A keyword that nobody knows here is no mistake."""
     name = None
     if avatar_id is not None:
         name = find.avatar_name(c, avatar_id) or "-"
-    return find.answer(c, question, name, language, level, before or [], lesson_id).plain()
+    subject = _subject(c, subject_id)
+    return find.answer(c, question, name, language, level, before or [], lesson_id, way=way, about=about, grade=grade, subject=None if subject == "-" else subject, style=style).plain()
+
+
+def maker(back: object) -> object:
+    """Who plans a lesson out of a chapter (lessons/maker.Maker): with a language model set (SCHOOL_MIND, see mind.py) one whose facts it chooses word for word out of the book;
+    else `back`, as today."""
+    own = mind.mind()
+    return mind.Planner(own, back) if own else back
 
 
 def sets(c: psycopg.Connection, avatar_id: object) -> list[dict]:
@@ -67,6 +81,15 @@ def sets(c: psycopg.Connection, avatar_id: object) -> list[dict]:
                         from knowledge.kset k left join knowledge.set_book sb on sb.set_id = k.id
                         left join knowledge.book b on b.id = sb.book_id and b.state = 'approved' and (b.owner_school is null or b.owner_school = core.this_school())
                         where k.id = any(%s::uuid[]) group by k.id order by k.name""", (ids,)).fetchall()
+    return [dict(r, id=str(r["id"])) for r in rows]
+
+
+def pictures(c: psycopg.Connection, avatar_id: object) -> list[dict]:
+    """The approved pictures in the sets of that avatar, for a step of a lesson (module 21): [{"id", "title", "words"}]. The page fetches one at GET /knowledge/pictures/{id}."""
+    ids = _sets(c, avatar_id) or []
+    rows = c.execute("""select b.id, b.title, coalesce((select string_agg(p.text, ' ' order by p.page, p.paragraph) from knowledge.passage p where p.book_id = b.id), '') as words
+                        from knowledge.book b where b.kind = 'picture' and b.state = 'approved' and (b.owner_school is null or b.owner_school = core.this_school())
+                          and exists (select from knowledge.set_book sb where sb.book_id = b.id and sb.set_id = any(%s::uuid[])) order by b.title limit 200""", (ids,)).fetchall() if ids else []
     return [dict(r, id=str(r["id"])) for r in rows]
 
 

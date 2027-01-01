@@ -6,13 +6,12 @@ The pixels of a picture are read from its header, never by decoding it: a small 
 from __future__ import annotations
 
 import io
-import os
 import struct
 from pathlib import Path
 from typing import BinaryIO
 from uuid import UUID
 
-from school import settings
+from school import settings, vault
 
 MOST_BYTES = 25_000_000  # one photo, one signed form
 MOST_PIXELS = 100_000_000  # one photo: width × height, as module 1 (trainer/checks/photos.py MAX_IMAGE_PIXELS); 10,000 × 10,000 at most
@@ -99,25 +98,17 @@ def _folder() -> Path:
 
 
 def keep(studio_id: UUID | str, data: bytes) -> None:
-    folder = _folder()
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"{studio_id}.form").write_bytes(data)
+    vault.write(_folder() / f"{studio_id}.form", data)
 
 
 def form(studio_id: UUID | str) -> bytes | None:
     path = _folder() / f"{studio_id}.form"
-    return path.read_bytes() if path.is_file() else None
+    return vault.read(path) if path.is_file() else None
 
 
 def forget(studio_id: UUID | str) -> None:
     """Overwritten first, then away: the form is not left on the disk."""
-    path = _folder() / f"{studio_id}.form"
-    if path.is_file():
-        with open(path, "r+b") as f:
-            f.write(b"\0" * path.stat().st_size)
-            f.flush()
-            os.fsync(f.fileno())
-        path.unlink()
+    vault.forget(_folder() / f"{studio_id}.form")
 
 
 def kind(data: bytes) -> str:

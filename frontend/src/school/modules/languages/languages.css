@@ -29,3 +29,11 @@
 .lg-en small { font-size: var(--uav-fs-xs); }
 .lg-icon { display: inline-grid; place-items: center; inline-size: 40px; block-size: 40px; border-radius: var(--uav-r-md); background: var(--uav-violet-50); color: var(--uav-violet-700); }
 .lg-sending { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--uav-s-3); }
+/* A lesson in several languages, sentence by sentence (Read.tsx) */
+.lg-marks { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; }
+.lg-lines { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.lg-lines li { display: flex; align-items: center; gap: 12px; padding-block: 12px; border-block-end: 1px solid var(--uav-border); }
+.lg-lines li:last-child { border-block-end: 0; }
+.lg-lines li > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.lg-lines p { margin: 0; }
+.lg-lines .ks-formula { justify-self: start; }

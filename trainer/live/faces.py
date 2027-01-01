@@ -33,6 +33,12 @@ AGAIN = 5.0  # seconds: so long after a lost line to the face server it is tried
 @functools.lru_cache(maxsize=64)
 def sound_of(file: Path) -> bytes:
     """A sound file of the lesson as 16 bit, 16 kHz, one channel. Empty: it cannot be read."""
+    try:
+        with wave.open(str(file)) as w:  # one that has this form already needs no program
+            if (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (RATE, 1, 2):
+                return w.readframes(w.getnframes())
+    except (OSError, EOFError, wave.Error):
+        pass
     done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-i", str(file), "-f", "s16le", "-ac", "1", "-ar", str(RATE), "-"], stdin=subprocess.DEVNULL, capture_output=True,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return done.stdout

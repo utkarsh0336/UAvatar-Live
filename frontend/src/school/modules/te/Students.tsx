@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { call, useCall, type Refused } from "../../kit/api";
-import { Bars, Btn, Cards, Columns, Face, Fold, Lines, None, OneFold, Page, Quiet, Sheet, Tile } from "../../kit/simple";
+import { Bars, Btn, Cards, Columns, Face, Fold, Line, Lines, None, OneFold, Page, Quiet, Sheet, Tile } from "../../kit/simple";
 import { subjectName, useTexts } from "../../kit/texts";
 import { LANGUAGES } from "../../kit/texts-core";
 import { Busy, Select, tell, TextInput, Wrong } from "../../kit/ui";
 import { fetchFile } from "../safety/offers";
+import { Plan, useDuePlans } from "./Plan";
 import { ClassTabs, Helps, percent, shortNames, Tint, useClass, type ClassReport, type Counted, type Pupil } from "./parts";
 
 interface Known extends Counted {
@@ -24,6 +25,7 @@ interface Report {
 export function Students() {
   const { t } = useTexts(), k = useClass(), [one, setOne] = useState<Pupil>();
   const { data, error, again } = useCall<ClassReport>(k.open ? `/reports/class/${k.open.id}` : "");
+  const due = useDuePlans(k.open?.id);
   const pupils = data?.class.id === k.open?.id ? data?.students.filter((s) => !s.left_on) : undefined, names = shortNames((pupils ?? []).map((p) => p.name));
   return (
     <Page title={t("te.students")} sub={t("te.students.sub")} act={<ClassTabs classes={k.classes} value={k.open?.id ?? ""} set={k.set} />}>
@@ -34,7 +36,7 @@ export function Students() {
           {pupils.map((p, i) => (
             <Tile key={p.id} onClick={() => setOne(p)} className="te-pupil">
               <Face name={p.name} size={52} />
-              <span className="te-now__t"><b dir="auto">{names[i]}</b><small data-kind={p.more_practice ? "warn" : p.sure ? "good" : undefined}>{p.more_practice ? t("te.students.practise", { n: p.more_practice }) : p.sure ? t("te.students.sure", { n: p.sure }) : t("te.students.on_the_way")}</small></span>
+              <span className="te-now__t"><b dir="auto">{names[i]}</b><small data-kind={due.has(p.id) || p.more_practice ? "warn" : p.sure ? "good" : undefined}>{due.has(p.id) ? t("te.level.plan_due") : p.more_practice ? t("te.students.practise", { n: p.more_practice }) : p.sure ? t("te.students.sure", { n: p.sure }) : t("te.students.on_the_way")}</small></span>
             </Tile>
           ))}
         </Cards>
@@ -46,14 +48,15 @@ export function Students() {
 
 /** Canvas "TeStudentOne": what goes well, what is hard and what helps; the numbers one press deeper. */
 function One({ p, klass, mine, onClose }: { p: Pupil; klass: { id: string; name: string }; mine: (subject: string) => boolean; onClose: () => void }) {
-  const { t, language } = useTexts(), { data, error, again } = useCall<Report>(`/reports/student/${p.id}`), [help, setHelp] = useState(false), [report, setReport] = useState(false);
+  const { t, language } = useTexts(), { data, error, again } = useCall<Report>(`/reports/student/${p.id}`), [help, setHelp] = useState(false), homework = useCall<{ students: { id: string; given: number; done: number }[] }>(`/learning/done?class_id=${klass.id}`).data?.students.find((s) => s.id === p.id), [report, setReport] = useState(false), [plan, setPlan] = useState(false);
   const subjects = data?.subjects ?? [], own = subjects.filter((s) => mine(s.name)), topics = own.flatMap((s) => s.topics).filter((x) => x.level !== null).sort((a, b) => b.level! - a.level!);
   const well = topics.find((x) => x.word !== "more_practice"), hard = topics.filter((x) => x.word === "more_practice").pop();
   if (report && data) return <ForParents data={data} well={well?.name ?? t(topics.length ? "te.students.none_well" : "te.students.too_few")} hard={hard?.name} subject={own[0]?.name ?? ""} back={() => setReport(false)} onClose={onClose} />;
+  if (plan) return <Plan id={p.id} name={p.name} back={() => setPlan(false)} onClose={onClose} />;
   const bar = (x: Counted & { name: string }) => ({ name: x.name, value: 100 * (x.share ?? 0), text: percent(x.share, language) });
   return (
     <Sheet width={640} lead={<Face name={p.name} size={52} />} title={p.name} sub={t("te.class_n", { name: klass.name })} onClose={onClose}
-      foot={<><Btn icon="plus" href={`/te/quizzes?new=1&class=${klass.id}${hard ? `&topic=${hard.code}` : ""}`}>{t("te.students.exercises")}</Btn><Btn kind="primary" icon="file" disabled={!data} onClick={() => setReport(true)}>{t("te.students.report")}</Btn></>}>
+      foot={<><Btn icon="plus" href={`/te/quizzes?new=1&class=${klass.id}&student=${p.id}${hard ? `&topic=${hard.code}` : ""}`}>{t("te.students.exercises")}</Btn><Btn kind="primary" icon="file" disabled={!data} onClick={() => setReport(true)}>{t("te.students.report")}</Btn></>}>
       <Wrong error={error} again={again} />
       {!data && !error && <Busy />}
       {data && (
@@ -68,6 +71,8 @@ function One({ p, klass, mine, onClose }: { p: Pupil; klass: { id: string; name:
               {own.map((s) => <Fold key={s.id} icon="chart" label={subjectName(t, s.name)} value={t("te.students.right", { share: percent(s.share, language) })}><Bars wide="9.5rem" label={t("te.right")} rows={s.topics.map(bar)} /></Fold>)}
               <Fold icon="book" label={t("te.students.all")} value={t("te.students.subjects", { n: subjects.length })}><Bars wide="9.5rem" label={t("te.right")} rows={subjects.map((s) => ({ ...bar(s), name: subjectName(t, s.name) }))} />{data.weeks.length > 1 && <Columns label={t("te.students.weeks")} rows={data.weeks.slice(-4).map((w, i, all) => ({ name: i === all.length - 1 ? t("te.students.this_week") : new Intl.RelativeTimeFormat(language).format(i - all.length + 1, "week"), value: 100 * (w.share ?? 0), text: percent(w.share, language) }))} />}</Fold>
               <Fold icon="hand" label={t("te.students.part")} value={t("te.students.here", { n: data.totals.present, of: data.totals.held })}><Quiet>{t("te.students.hands", { n: data.totals.hands })}, {t("te.live.asked", { n: data.totals.questions })}</Quiet></Fold>
+              {!!homework?.given && <Fold icon="quiz" label={t("te.level.homework")} value={t("te.level.done_of", { n: homework.done, of: homework.given })} />}
+              <Line icon="flag" name={t("te.level.plan")} onClick={() => setPlan(true)} />
               <Note id={p.id} />
             </Lines>
           </OneFold>

@@ -10,6 +10,7 @@ import zipfile
 from datetime import date, datetime, time, timedelta
 from xml.parsers import expat
 
+from school.languages import RIGHT_TO_LEFT
 from school.problems import Refused
 
 from .files import DAMAGED, LONGEST, MOST_STUDENTS, Clock, Faults, Klass, Roster, Student, bad, check_student, clean_out, grade_of, open_zip, read_part, same_name, unsafe_id, visible
@@ -51,7 +52,7 @@ def write_excel(r: Roster, language: str) -> bytes:
     years = {y.sid: y for y in r.years}
     book = Workbook(write_only=True)  # row by row: 5000 students in about a second
     sheet = book.create_sheet(words["sheet"])
-    sheet.sheet_view.rightToLeft = language in ("he", "ar")
+    sheet.sheet_view.rightToLeft = language in RIGHT_TO_LEFT
     sheet.freeze_panes = "A2"
     for column, width in zip("ABCDEFG", (16, 20, 20, 10, 8, 14, 30)):
         sheet.column_dimensions[column].width = width

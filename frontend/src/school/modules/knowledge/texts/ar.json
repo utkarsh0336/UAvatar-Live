@@ -203,7 +203,7 @@
   "knowledge.material.mine.other": "{n} اقتراح منك",
   "problem.too_large": "الملف أكبر من 60 ميغابايت. قسّمه إلى أجزاء.",
   "problem.empty_file": "الملف فارغ.",
-  "problem.unreadable": "لا يمكن قراءة هذا الملف. يمكن قراءة PDF وWord (.docx) وPowerPoint (.pptx) والصور والنص العادي.",
+  "problem.unreadable": "لا يمكن قراءة هذا الملف. يمكن قراءة PDF وWord ‏(.docx) وPowerPoint ‏(.pptx) وEPUB وCommon Cartridge والصور والنص العادي.",
   "problem.picture_words": "اكتب بضع جمل عن الصورة.",
   "problem.no_book": "هذا الكتاب غير موجود.",
   "problem.wrong_state": "لا يمكن القيام بهذا في الحالة الحالية للكتاب. أعد تحميل الصفحة.",

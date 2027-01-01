@@ -32,6 +32,11 @@ def sets(c: psycopg.Connection, avatar_id: str) -> list[dict]:
     return ask("knowledge.sets", c, str(avatar_id), stand_in=practice_sets(c, avatar_id))
 
 
+def pictures(c: psycopg.Connection, avatar_id: str) -> list[dict]:
+    """The approved pictures in the sets of this avatar: [{"id", "title", "words"}]. [] as long as module 4 does not give them."""
+    return ask("knowledge.pictures", c, str(avatar_id), stand_in=[])
+
+
 def practice_chapter(book_id: str, first: int | None, last: int | None) -> list[dict]:
     if book_id != book.BOOK["id"]:
         return []

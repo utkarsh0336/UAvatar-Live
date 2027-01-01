@@ -6,6 +6,11 @@ import { useTexts } from "../../kit/texts";
 import { keep, mine, onKept } from "../box/offers";
 import type { Quiz } from "./parts";
 
+/** A quiz with why this student got it, in numbers out of his own answers, and when his teacher reminded him. */
+export interface OwnQuiz extends Quiz {
+  why: { topic: string; names: Record<string, string>; right: number; of: number; n: number }[];
+  reminded_at: string | null;
+}
 /** One question as module 5 gives it to a student: never with its key. */
 export interface Item {
   id: string;

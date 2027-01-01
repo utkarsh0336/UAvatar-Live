@@ -212,7 +212,7 @@
   "problem.wrong_dates": "التواريخ غير مناسبة: النهاية قبل البداية، أو المدة طويلة جدًا.",
   "problem.no_licence_found": "هذا الترخيص غير موجود.",
   "problem.not_running": "لا ينتهي اليوم إلا ترخيص ساري اليوم.",
-  "problem.not_in_plan": "خطة هذه المدرسة لا تشمل هذا. اختر أولًا خطة تشمله.",
+  "problem.not_in_plan": "خطة هذه المدرسة لا تشمل هذا. يمكن لـ UAvatar إضافته.",
   "problem.owner_decides": "المالك يقرر هذا لاحقًا. حتى ذلك الحين يبقى متوقفًا.",
   "problem.no_invoice": "هذه الفاتورة غير موجودة.",
   "problem.paid_already": "سُجّل دفع هذه الفاتورة من قبل. يمكن تصحيح يوم الدفع.",
@@ -246,5 +246,7 @@
   "licences.months_n.few": "{n} أشهر",
   "licences.months_n.many": "{n} شهرًا",
   "licences.months_n.other": "{n} شهر",
-  "licences.invoice.this": "إصدار فاتورة"
+  "licences.invoice.this": "إصدار فاتورة",
+  "licences.switch.avatars": "أفاتارات المدرسة",
+  "licences.switch.avatars.about": "ينشئ المعلّمون والمكتب أفاتارات خاصة بهم."
 }

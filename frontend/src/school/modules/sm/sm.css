@@ -50,6 +50,22 @@ html[data-compact] .sm-plan__col > .sm-plan__one { flex-basis: auto; }
 .sm-plan__what .sf-dot { display: inline-block; margin-inline-end: 8px; }
 .sm-plan__what > strong { font-weight: 600; }
 .sm-plan__done { color: var(--sf-good); line-height: 0; }
+.sm-plan__one.is-off { background: transparent; border-color: var(--sf-line); }
+.sm-plan__one.is-off > b, .sm-plan__one.is-off .sm-plan__what > span { color: var(--sf-mut); text-decoration: line-through; }
+.sm-plan__what > small { overflow: hidden; color: var(--sf-ink); font-size: 0.875rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.sm-plan__new { color: var(--sf-acc, var(--uav-accent)); line-height: 0; }
+.sm-plan__free { margin: 0; padding: 12px 4px; color: var(--sf-mut); font-weight: 600; }
+.sm-may { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.sm-may > li { display: grid; grid-template-columns: minmax(0, 1fr) 11em; align-items: center; gap: 12px; min-height: 56px; border-block-end: 1px solid var(--sf-line); }
+.sm-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.sm-up { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.sm-up > li { display: grid; grid-template-columns: 4em minmax(0, 1fr) 8em auto; align-items: center; gap: 12px; min-height: 60px; border-block-end: 1px solid var(--sf-line); }
+html[data-compact] .sm-up > li { grid-template-columns: 3em minmax(0, 1fr) auto; padding-block: 8px; }
+html[data-compact] .sm-up > li > .sf-quiet { display: none; }
+.sm-week { display: flex; align-items: center; gap: 4px; }
+.sm-week > b { min-width: 9em; text-align: center; font-size: 1.0625rem; }
+.sm-term { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+html[data-compact] .sm-term { grid-template-columns: 1fr 1fr; }
 .sm-plan__add { justify-content: center; gap: 8px; border: 1px dashed var(--sf-mut); background: transparent; color: var(--sf-mut); font-weight: 600; }
 html[data-compact] .sm-plan__top { display: grid; }
 html[data-compact] .sm-plan__top > .sf-chips { flex-wrap: nowrap; gap: 6px; }

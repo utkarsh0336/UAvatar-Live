@@ -19,6 +19,12 @@ def maker(c: psycopg.Connection, avatar_id: str) -> str | None:
     return str(row["maker_id"]) if row else None
 
 
+def speed(c: psycopg.Connection, trainer_id: str) -> float:
+    """How quickly this avatar speaks, as its maker chose it: 1 is his own speed, 0.85 slow. An avatar that was not made in the studio: 1."""
+    row = c.execute("select speed from studio.avatar where trainer_id = %s", (trainer_id,)).fetchone()
+    return float(row["speed"]) if row else 1.0
+
+
 def export_person(c: psycopg.Connection, person_id: str) -> dict:
     """Everything the studio holds about this person (PDF 9.3, a request for access). The pictures themselves lie in module 1 and are shown on the studio's pages."""
     rows = c.execute("""select name, language, speed, person, consent_at, rented, state, created_at from studio.avatar where maker_id = %s order by created_at""", (person_id,)).fetchall()

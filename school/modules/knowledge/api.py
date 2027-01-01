@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 
 from school import db, events, rights
+from school.languages import CODES, Language
 from school.offers import ask
 from school.limits import takes_files
 from school.people import Person, need
@@ -28,8 +29,7 @@ from . import find, read, store
 
 router = APIRouter()
 ADMIN = "/admin"
-LANGUAGES = ("en", "he", "ar")
-Language = Literal["en", "he", "ar"]
+LANGUAGES = CODES
 
 
 # --- what goes out ---------------------------------------------------------------------------------------------------------------------------
@@ -286,6 +286,26 @@ def book_pages(id: UUID, page: Annotated[int | None, Query(ge=1)] = None, me: Pe
             "paragraphs": [r["text"] for r in rows]}
 
 
+def _shown(content: bytes):
+    """A picture as the browser may show it, by its first bytes, never by its name."""
+    from fastapi.responses import Response
+    head = content[:12]
+    kind = "image/png" if head.startswith(b"\x89PNG") else "image/jpeg" if head.startswith(b"\xff\xd8") else "image/webp" if head[8:12] == b"WEBP" else "image/gif"
+    return Response(content, media_type=kind, headers={"Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'"})
+
+
+@router.get("/pictures/{id}")
+def picture(id: UUID, me: Person = need("student", "teacher", "school_admin", "guardian")):
+    """A picture that goes with an answer (`picture` of knowledge.answer): only an approved one, of UAvatar or of this school, that an avatar teaches from."""
+    with db.school(me) as c:
+        row = c.execute("""select b.file_hash from knowledge.book b where b.id = %s and b.kind = 'picture' and b.state = 'approved'
+                           and exists (select from knowledge.set_book sb join knowledge.attached a on a.set_id = sb.set_id where sb.book_id = b.id)""", (str(id),)).fetchone()
+    try:
+        return _shown(read.kept(row["file_hash"] if row else ""))
+    except read.Unreadable:
+        raise Refused(404, "There is no such picture.", code="no_file") from None
+
+
 @router.get(f"{ADMIN}/books/{{id}}/file")
 def book_file(id: UUID, me: Person = rights.knowledge_admin()):
     from fastapi.responses import Response
@@ -297,9 +317,7 @@ def book_file(id: UUID, me: Person = rights.knowledge_admin()):
         raise Refused(404, "The file of this book was deleted.", code="no_file")
     content = read.kept(row["file_hash"])
     if row["kind"] == "picture":
-        head = content[:12]
-        kind = "image/png" if head.startswith(b"\x89PNG") else "image/jpeg" if head.startswith(b"\xff\xd8") else "image/webp" if head[8:12] == b"WEBP" else "image/gif"
-        return Response(content, media_type=kind, headers={"Content-Disposition": "inline", "Content-Security-Policy": "default-src 'none'"})
+        return _shown(content)
     return Response(content, media_type="application/octet-stream", headers={"Content-Disposition": "attachment; filename=\"book\""})
 
 
@@ -653,6 +671,7 @@ def door_ask(asked: Asked, at: Door = Depends(door)) -> dict[str, Any]:
     with db.school_by_id(at.school or "") as c:
         avatar = _door_avatar(c, at, asked.avatar)
         lesson = asked.place.lesson.removeprefix("lesson:")
-        reply = find.answer(c, asked.question, avatar, asked.language, before=[*asked.before, *asked.wrong], lesson_id=lesson if at.school else None)
+        again = {"way": "simpler", "about": " ".join(asked.before[-3:])} if asked.before else {}  # `before`: what he explained and the student did not understand
+        reply = find.answer(c, asked.question, avatar, asked.language, before=[*asked.before, *asked.wrong], lesson_id=lesson if at.school else None, **again)
     return reply.plain()
 

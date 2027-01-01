@@ -23,14 +23,16 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from school import db, events, rights
+from school.languages import Language
 from school.offers import ask
 from school.people import Person, need
 from school.problems import Refused
 
-from . import mark, worker
+from . import daily, mark, own, worker
 
-router = APIRouter()
-LANGUAGE = Literal["en", "he", "ar"]
+router = APIRouter(lifespan=daily.start)
+router.include_router(own.router)
+LANGUAGE = Language
 GRACE = timedelta(seconds=30)  # an answer that was on its way when the time ran out still counts
 
 
@@ -129,6 +131,8 @@ class NewQuiz(BaseModel):
     count: int = Field(default=10, ge=1, le=50)
     question_ids: list[UUID] = Field(default=[], max_length=50)
     session_id: UUID | None = None
+    students: list[UUID] = Field(default=[], max_length=200)  # only for these students of the class, at home; empty: the whole class
+    follow: bool = False  # at home: the same topics for everybody, each question at the level of the student who gets it
 
 
 class QuizRow(BaseModel):
@@ -151,11 +155,16 @@ class QuizRow(BaseModel):
     released_at: datetime | None
     session_id: UUID | None
     practice: bool = False  # made of practice questions written by UAvatar: the pages say so
+    kind: str = "quiz"  # quiz, own (own exercises for each student) or revision (older topics again)
+    for_some: bool = False  # not for the whole class
     # for the teacher
     students: int = 0
     answered: int = 0
+    done: int = 0  # handed in
     waiting: int = 0
     # for a student
+    why: list[own.Why] = []  # why he got it, in numbers
+    reminded_at: datetime | None = None  # his teacher reminded him
     started: bool = False
     sent: bool = False
     points: float | None = None
@@ -245,6 +254,7 @@ class StudentRow(BaseModel):
     answered: int
     points: float
     out_of: float
+    questions: int = 0  # his own number, where each student has other ones
     waiting: int
     sent: bool
 
@@ -310,7 +320,7 @@ QUESTION = """select q.id, q.topic_id, t.names as topic, q.kind, q.level, q.lang
 QUIZ = """select z.id, z.title, z.class_id, k.name as class_name, z.subject_id, s.name as subject, z.language, z.place, z.state, z.minutes, z.due_at, z.shown,
                  (select count(*) from learning.quiz_question x where x.quiz_id = z.id) as questions,
                  coalesce((select sum(q.marks) from learning.quiz_question x join learning.question q on q.id = x.question_id where x.quiz_id = z.id), 0)::float as marks,
-                 z.made_at, z.opened_at, z.closed_at, z.released_at, z.session_id,
+                 z.made_at, z.opened_at, z.closed_at, z.released_at, z.session_id, z.kind, z.for_some,
                  exists (select from learning.quiz_question x join learning.question q on q.id = x.question_id where x.quiz_id = z.id and q.made_how = 'practice') as practice
           from learning.quiz z join core.class k on k.id = z.class_id join core.subject s on s.id = z.subject_id"""
 CURRENT = """select distinct on (m.answer_id) m.answer_id, m.points::float as points, m.out_of::float as out_of, m.correct, m.how, m.final, m.why, m.note, p.shown_name as by, m.at
@@ -321,23 +331,63 @@ def staff(me: Person) -> bool:
     return me.is_a("teacher", "school_admin")
 
 
+# How many students have this quiz z, and how many of them handed it in with at least one answer.
+GIVEN = """case when z.for_some then (select count(*) from learning.quiz_for f where f.quiz_id = z.id) else (select count(*) from core.class_student s where s.class_id = z.class_id) end"""
+HANDED_IN = """(select count(*) from learning.attempt t where t.quiz_id = z.id and t.sent_at is not null and exists (select from learning.answer a where a.quiz_id = z.id and a.person_id = t.person_id))"""
+HIS = "(not z.for_some or exists (select from learning.quiz_for f where f.quiz_id = z.id and f.person_id = %(me)s))"
+
+
+def looked(c: psycopg.Connection, me: Person, target: str, kind: str, **detail: Any) -> None:
+    """Who looked at the answers, marks or lists of students goes into the log, once in ten minutes for the same page: a page that loads again is no second look."""
+    if not c.execute("""select 1 from core.audit where person_id = %s and what = 'report.read' and target = %s and detail->>'kind' = %s and at > clock_timestamp() - interval '10 minutes' limit 1""",
+                     (me.id, target, kind)).fetchone():
+        events.audit(c, me, "report.read", target, kind=kind, **detail)
+
+
+def his_part(c: psycopg.Connection, me: Person, quiz: dict) -> list[str] | None:
+    """The questions of this student in a quiz that gives each his own; None: all of them."""
+    if not quiz["for_some"]:
+        return None
+    row = c.execute("select question_ids::text[] as ids from learning.quiz_for where quiz_id = %s and person_id = %s", (str(quiz["id"]), me.id)).fetchone()
+    return row["ids"] if row else None
+
+
+def his_rows(c: psycopg.Connection, me: Person, rows: list[dict]) -> list[dict]:
+    """A quiz as this student has it: how many questions and points, why he got it, and whether his teacher reminded him."""
+    ids = [str(r["id"]) for r in rows]
+    parts = {str(f["quiz_id"]): f for f in c.execute("""select f.quiz_id, f.why, cardinality(f.question_ids) as n, (select sum(q.marks)::float from learning.question q where q.id = any(f.question_ids)) as marks
+                                                        from learning.quiz_for f where f.person_id = %s and f.quiz_id = any(%s::uuid[])""", (me.id, ids)).fetchall()}
+    reminded = {str(r["quiz_id"]): r["at"] for r in c.execute("select quiz_id, max(at) as at from learning.reminder where person_id = %s and quiz_id = any(%s::uuid[]) group by quiz_id", (me.id, ids)).fetchall()}
+    names = {t["code"]: t["names"] for t in c.execute("select code, names from learning.topic").fetchall()} if parts else {}
+    out = []
+    for r in rows:
+        part = parts.get(str(r["id"]))
+        mine_ = {} if not part else {"why": [w | {"names": names.get(w["topic"], {})} for w in part["why"]], **({"questions": part["n"], "marks": part["marks"] or 0.0} if part["n"] else {})}
+        out.append(r | mine_ | {"reminded_at": reminded.get(str(r["id"]))})
+    return out
+
+
 def a_quiz(c: psycopg.Connection, me: Person, id: object) -> dict:
     """The quiz, if this person may see it: the teacher of its class, the office, or a student of the class once it is open. Otherwise it does not exist."""
     row = c.execute(f"{QUIZ} where z.id = %s", (str(id),)).fetchone()
     if row and staff(me) and str(row["class_id"]) in rights.classes(c, me):
         return row
-    if row and me.is_a("student") and row["state"] != "ready" and str(row["class_id"]) in rights.classes(c, me):
+    if row and me.is_a("student") and row["state"] != "ready" and str(row["class_id"]) in rights.classes(c, me) \
+            and (not row["for_some"] or c.execute("select 1 from learning.quiz_for where quiz_id = %s and person_id = %s", (str(id), me.id)).fetchone()):
         return row
     raise Refused(404, "There is no such quiz.", code="no_quiz")
 
 
-def items(c: psycopg.Connection, quiz_id: object, keys: bool, up_to: int | None = None) -> list[dict]:
+def items(c: psycopg.Connection, quiz_id: object, keys: bool, up_to: int | None = None, only: list[str] | None = None) -> list[dict]:
+    """The questions of a quiz. only: those of one student, in his order."""
     rows = c.execute("""select q.id, x.n, q.kind, q.level, t.names as topic, q.text, q.body, q.key, q.marks::float as marks, q.source,
                                (select count(*) from learning.answer a where a.quiz_id = x.quiz_id and a.question_id = q.id) as answers,
                                (select count(*) from learning.answer a join lateral (select m.correct from learning.mark m where m.answer_id = a.id order by m.at desc limit 1) m on true
                                 where a.quiz_id = x.quiz_id and a.question_id = q.id and m.correct) as right
                         from learning.quiz_question x join learning.question q on q.id = x.question_id join learning.topic t on t.id = q.topic_id
                         where x.quiz_id = %s and (%s::int is null or x.n <= %s) order by x.n""", (str(quiz_id), up_to, up_to)).fetchall()
+    if only is not None:
+        rows = [r | {"n": n} for n, r in enumerate(sorted((r for r in rows if str(r["id"]) in only), key=lambda r: only.index(str(r["id"]))), 1)]
     return [r if keys else r | {"key": None, "answers": 0, "right": 0} for r in rows]
 
 
@@ -511,19 +561,19 @@ def quizzes(me: Person = need("teacher", "school_admin", "student")) -> list[Qui
         mine = list(rights.classes(c, me))
         if staff(me):
             return c.execute(f"""select * from ({QUIZ} where z.class_id = any(%(k)s::uuid[])) z,
-                                 lateral (select (select count(*) from core.class_student s where s.class_id = z.class_id) as students,
+                                 lateral (select {GIVEN} as students, {HANDED_IN} as done,
                                                  (select count(distinct a.person_id) from learning.answer a where a.quiz_id = z.id) as answered,
                                                  (select count(*) from learning.answer a join lateral ({CURRENT} where m.answer_id = a.id order by m.answer_id, m.at desc) m on true
                                                   where a.quiz_id = z.id and not m.final) as waiting) n
                                  order by z.made_at desc limit 300""", {"k": mine}).fetchall()
-        rows = c.execute(f"""select * from ({QUIZ} where z.class_id = any(%(k)s::uuid[]) and z.state <> 'ready') z,
+        rows = c.execute(f"""select * from ({QUIZ} where z.class_id = any(%(k)s::uuid[]) and z.state <> 'ready' and {HIS}) z,
                              lateral (select exists (select from learning.attempt t where t.quiz_id = z.id and t.person_id = %(me)s)
                                                or exists (select from learning.answer a where a.quiz_id = z.id and a.person_id = %(me)s) as started,
                                              exists (select from learning.attempt t where t.quiz_id = z.id and t.person_id = %(me)s and t.sent_at is not null) as sent,
                                              case when z.released_at is not null then (select coalesce(sum(m.points), 0)::float from learning.answer a
                                                join lateral ({CURRENT} where m.answer_id = a.id order by m.answer_id, m.at desc) m on true where a.quiz_id = z.id and a.person_id = %(me)s) end as points) n
                              order by z.state = 'closed', z.made_at desc limit 300""", {"k": mine, "me": me.id}).fetchall()
-        his = more_time(c, me)
+        his, rows = more_time(c, me), his_rows(c, me, rows)
         return [r | {"more_time": his_factor(c, me, r, attempt(c, me, r, his) if r["started"] and r["state"] == "open" else None, his)} for r in rows]
 
 
@@ -532,7 +582,18 @@ def new_quiz(new: NewQuiz, me: Person = need("teacher")) -> QuizOut:
     with db.school(me) as c:
         rights.sees_class(c, me, new.class_id)
         licensed(c, me)
-        if new.question_ids:
+        people = [m["id"] for m in own.members(c, new.class_id)]
+        some = list(dict.fromkeys(str(s) for s in new.students))
+        if (some or new.follow) and new.place != "home":
+            raise Refused(422, "In class everybody gets the same questions.", "Give it at home if it is only for some students.", code="only_at_home")
+        if unknown := set(some) - set(people):
+            raise Refused(404, f"{len(unknown)} of these students do not sit in this class.", code="no_student")
+        parts: dict[str, own.Part] = {}
+        if new.follow:
+            parts = own.at_their_level(c, some or people, new.topics, new.language, new.count)
+            order = list(dict.fromkeys(q for p in parts.values() for q in p.questions))
+            chosen = sorted(c.execute("select q.id, t.subject_id from learning.question q join learning.topic t on t.id = q.topic_id where q.id = any(%s::uuid[])", (order,)).fetchall(), key=lambda r: order.index(str(r["id"])))
+        elif new.question_ids:
             chosen = c.execute("""select q.id, t.subject_id from learning.question q join learning.topic t on t.id = q.topic_id
                                   where q.id = any(%s::uuid[]) and q.state = 'approved'""", ([str(q) for q in new.question_ids],)).fetchall()
             order = {str(q): i for i, q in enumerate(new.question_ids)}
@@ -550,12 +611,14 @@ def new_quiz(new: NewQuiz, me: Person = need("teacher")) -> QuizOut:
             session = next((s for s in lessons(c, me) if s["id"] == new.session_id and s["class_id"] == new.class_id), None)
             if not session:
                 raise Refused(404, "This class has no such running lesson.", code="no_lesson")
-        row = c.execute("""insert into learning.quiz (school_id, class_id, subject_id, title, language, place, minutes, due_at, session_id, made_by)
-                           values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id""",
+        row = c.execute("""insert into learning.quiz (school_id, class_id, subject_id, title, language, place, minutes, due_at, session_id, made_by, for_some)
+                           values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning id""",
                         (me.school_id, str(new.class_id), str(chosen[0]["subject_id"]), new.title.strip(), new.language, new.place, new.minutes, new.due_at,
-                         str(new.session_id) if session else None, me.id)).fetchone()
+                         str(new.session_id) if session else None, me.id, bool(some or parts))).fetchone()
         for n, q in enumerate(chosen, 1):
             c.execute("insert into learning.quiz_question (school_id, quiz_id, question_id, n) values (%s, %s, %s, %s)", (me.school_id, row["id"], q["id"], n))
+        for person in some or parts:
+            own.for_one(c, me, row["id"], person, parts.get(person))
         return one_quiz(c, me, row["id"])
 
 
@@ -568,7 +631,8 @@ def one_quiz(c: psycopg.Connection, me: Person, id: object) -> QuizOut:
 def quiz(id: UUID, me: Person = need("teacher", "school_admin")) -> QuizOut:
     with db.school(me) as c:
         out = one_quiz(c, me, id)
-        out.students = c.execute("select count(*) as n from core.class_student where class_id = %s", (str(out.class_id),)).fetchone()["n"]
+        n = c.execute(f"select {GIVEN} as students, {HANDED_IN} as done from learning.quiz z where z.id = %s", (str(id),)).fetchone()
+        out.students, out.done = n["students"], n["done"]
         out.answered = c.execute("select count(distinct person_id) as n from learning.answer where quiz_id = %s", (str(id),)).fetchone()["n"]
         return out
 
@@ -586,6 +650,7 @@ def do(id: UUID, what: Do, me: Person = need("teacher")) -> QuizOut:
             if quiz["state"] != "ready":
                 raise Refused(409, "This quiz has been opened already.", code="quiz_state")
             licensed(c, me)
+            own.fits(c, quiz)
             c.execute("update learning.quiz set state = 'open', opened_at = now(), shown = case when place = 'class' then 1 else 0 end where id = %s", (str(id),))
         elif what.what in ("show", "next"):
             if quiz["state"] != "open" or quiz["place"] != "class":
@@ -659,8 +724,8 @@ def mine(c: psycopg.Connection, me: Person, quiz: dict) -> Mine:
     turn = attempt(c, me, quiz)
     up_to = quiz["shown"] if quiz["place"] == "class" and quiz["state"] == "open" else None
     given = c.execute("select question_id, given, way, at, late from learning.answer where quiz_id = %s and person_id = %s", (str(quiz["id"]), me.id)).fetchall()
-    row = QuizRow(**quiz, started=bool(turn) or bool(given), sent=bool(turn and turn["sent_at"]), more_time=his_factor(c, me, quiz, turn))
-    return Mine(quiz=row, items=items(c, quiz["id"], keys=False, up_to=up_to), answers={str(g["question_id"]): {"given": g["given"], "way": g["way"], "late": g["late"] is not None} for g in given},
+    row = QuizRow(**his_rows(c, me, [quiz])[0], started=bool(turn) or bool(given), sent=bool(turn and turn["sent_at"]), more_time=his_factor(c, me, quiz, turn))
+    return Mine(quiz=row, items=items(c, quiz["id"], keys=False, up_to=up_to, only=his_part(c, me, quiz)), answers={str(g["question_id"]): {"given": g["given"], "way": g["way"], "late": g["late"] is not None} for g in given},
                 until=turn["until"] if turn else None, started_at=turn["started_at"] if turn else None, more_time=row.more_time, now=datetime.now(UTC))
 
 
@@ -747,7 +812,8 @@ def answerable(c: psycopg.Connection, me: Person, id: UUID, new: AnswerIn) -> Sa
     quiz = a_quiz(c, me, id)
     item = c.execute("""select q.id, x.n, q.kind, q.body, q.key, q.marks, t.code as topic from learning.quiz_question x join learning.question q on q.id = x.question_id
                         join learning.topic t on t.id = q.topic_id where x.quiz_id = %s and q.id = %s""", (str(id), str(new.question_id))).fetchone()
-    if not item or (quiz["place"] == "class" and item["n"] > quiz["shown"] and quiz["state"] == "open"):
+    part = his_part(c, me, quiz) if item else None
+    if not item or (part is not None and str(item["id"]) not in part) or (quiz["place"] == "class" and item["n"] > quiz["shown"] and quiz["state"] == "open"):
         raise Refused(404, "There is no such question in this quiz.", code="no_question")
     turn = attempt(c, me, quiz)
     if quiz["place"] == "home" and not turn:
@@ -774,7 +840,7 @@ def board(id: UUID, me: Person = need("teacher", "school_admin")) -> BoardOut:
         quiz = a_quiz(c, me, id)
         item = next((i for i in items(c, id, keys=False) if i["n"] == quiz["shown"]), None) if quiz["state"] == "open" and quiz["place"] == "class" else None
         answers = c.execute("select count(*) as n from learning.answer where quiz_id = %s and question_id = %s", (str(id), str(item["id"]))).fetchone()["n"] if item else 0
-        students = c.execute("select count(*) as n from core.class_student where class_id = %s", (str(quiz["class_id"]),)).fetchone()["n"]
+        students = c.execute(f"select {GIVEN} as n from learning.quiz z where z.id = %s", (str(id),)).fetchone()["n"]
         return BoardOut(quiz=quiz["id"], title=quiz["title"], language=quiz["language"], state=quiz["state"], question=for_class(item, quiz) if item else None,
                         answers=answers, students=students)
 
@@ -802,8 +868,12 @@ def send(id: UUID, me: Person = need("student")) -> Mine:
     """Handed in: no more answers. Marks come only after the teacher's yes."""
     with db.school(me) as c:
         quiz = a_quiz(c, me, id)
+        before = c.execute("select started_at, sent_at from learning.attempt where quiz_id = %s and person_id = %s for update", (str(id), me.id)).fetchone()
         c.execute("""insert into learning.attempt (school_id, quiz_id, person_id, sent_at) values (%s, %s, %s, now())
                      on conflict (quiz_id, person_id) do update set sent_at = coalesce(learning.attempt.sent_at, now())""", (me.school_id, str(id), me.id))
+        if quiz["place"] == "home" and before and not before["sent_at"] and c.execute("select 1 from learning.answer where quiz_id = %s and person_id = %s limit 1", (str(id), me.id)).fetchone():
+            minutes = min(240, round((datetime.now(UTC) - before["started_at"]).total_seconds() / 60))  # since he began, also with a pause in it: never more than four hours
+            events.record(c, me, "homework.done", person=me.id, data={"homework": str(id), "minutes": minutes, "class": str(quiz["class_id"]), "quiz": str(id)})
         return mine(c, me, quiz)
 
 
@@ -825,7 +895,8 @@ def result(id: UUID, me: Person = need("student")) -> Result:
             raise Refused(404, "You have no answers in this quiz.", code="no_answers")
         if not quiz["released_at"]:
             raise Refused(409, "Your teacher has not given the marks yet.", code="not_released")
-        return Result(quiz=QuizRow(**quiz, sent=True, started=True), items=items(c, id, keys=False),
+        quiz = his_rows(c, me, [quiz])[0]
+        return Result(quiz=QuizRow(**quiz, sent=True, started=True), items=items(c, id, keys=False, only=his_part(c, me, quiz)),
                       answers={str(g["question_id"]): {"given": g["given"], "way": g["way"]} for g in given},
                       marks={str(g["question_id"]): Marked(**for_student(g)) for g in given}, points=sum(g["points"] for g in given if g["final"]), out_of=quiz["marks"])
 
@@ -850,6 +921,9 @@ def marks(id: UUID, me: Person = need("teacher", "school_admin")) -> Marks:
     with db.school(me) as c:
         quiz = a_quiz(c, me, id)
         teaches = teaches_class(c, me, quiz["class_id"])
+        looked(c, me, str(id), "answers", title=quiz["title"])
+        parts = {str(f["person_id"]): f for f in c.execute("""select f.person_id, f.question_ids::text[] as ids, (select sum(q.marks)::float from learning.question q where q.id = any(f.question_ids)) as marks
+                                                              from learning.quiz_for f where f.quiz_id = %s""", (str(id),)).fetchall()}
         answers = c.execute("""select a.id, a.person_id, a.question_id, x.n, a.given, a.way, a.at, a.more_time from learning.answer a
                                join learning.quiz_question x on x.quiz_id = a.quiz_id and x.question_id = a.question_id where a.quiz_id = %s order by x.n, a.at""", (str(id),)).fetchall()
         history: dict[str, list[dict]] = {}
@@ -860,13 +934,15 @@ def marks(id: UUID, me: Person = need("teacher", "school_admin")) -> Marks:
         rows = [AnswerRow(**(a if teaches else a | {"more_time": None}), mark=Marked(**history[str(a["id"])][0]), before=[Marked(**m) for m in history[str(a["id"])][1:]]) for a in answers]
         # the full name, as in the reports: a class may have two of the same first name
         people = c.execute("""select p.id, coalesce(nullif(trim(p.given_name || ' ' || p.family_name), ''), p.shown_name) as name, exists (select from learning.attempt t where t.quiz_id = %(q)s and t.person_id = p.id and t.sent_at is not null) as sent
-                              from core.class_student s join core.person p on p.id = s.person_id where s.class_id = %(k)s order by name, p.id""",
-                           {"q": str(id), "k": str(quiz["class_id"])}).fetchall()
+                              from core.person p where case when %(some)s then p.id in (select f.person_id from learning.quiz_for f where f.quiz_id = %(q)s)
+                                else p.id in (select s.person_id from core.class_student s where s.class_id = %(k)s) end order by name, p.id""",
+                           {"q": str(id), "k": str(quiz["class_id"]), "some": quiz["for_some"]}).fetchall()
         students = []
         for p in people:
-            own = [r for r in rows if r.person_id == p["id"]]
-            students.append(StudentRow(id=p["id"], name=p["name"], answered=len(own), points=sum(r.mark.points for r in own), out_of=quiz["marks"],
-                                       waiting=sum(1 for r in own if not r.mark.final), sent=p["sent"]))
+            his = [r for r in rows if r.person_id == p["id"]]
+            part = parts.get(str(p["id"]))
+            students.append(StudentRow(id=p["id"], name=p["name"], answered=len(his), points=sum(r.mark.points for r in his), out_of=part["marks"] if part and part["ids"] else quiz["marks"],
+                                       questions=len(part["ids"]) if part and part["ids"] else quiz["questions"], waiting=sum(1 for r in his if not r.mark.final), sent=p["sent"]))
         return Marks(quiz=QuizRow(**quiz), items=items(c, id, keys=True), students=students, answers=rows)
 
 

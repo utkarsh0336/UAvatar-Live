@@ -47,7 +47,7 @@
   "library.keep_link": "שמירת הקישור",
   "library.link_only": "רק לאנשים. מורה AI עדיין לא יכול לקרוא דפי אינטרנט.",
   "library.files_label": "קבצים",
-  "library.files_hint": "‏PDF, PowerPoint, Word, טקסט או תמונה, עד {size} MB לקובץ",
+  "library.files_hint": "PDF, PowerPoint, Word, ספר דיגיטלי (EPUB, Common Cartridge), טקסט או תמונה, עד {size} MB לכל קובץ",
   "library.there": "מוכן",
   "library.put_in": "להניח בתוך {name}",
   "library.subject": "מקצוע",

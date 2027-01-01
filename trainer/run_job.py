@@ -15,7 +15,7 @@ from pathlib import Path
 from .checks import problem
 from .contract import Job, JobResult
 from .files import gone, keep, write
-from .steps import closer, work
+from .steps import closer, stands_in, work
 from .tools import HAND
 
 
@@ -26,7 +26,7 @@ def run(folder: Path) -> JobResult:
     gone(out)
     out.mkdir()
     HAND.most_gb = 0
-    result = JobResult(job=job.id, place=job.place, seconds=0, practice=job.place == "practice")
+    result = JobResult(job=job.id, place=job.place, seconds=0, practice=job.place == "practice" or stands_in())
     try:
         result.files, result.checks = work(job)(job, folder / "in", out)
         if job.kind in ("picture.make", "pose.make") and not problem(result.checks):

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useCall } from "../../kit/api";
 import type { IcName } from "../../kit/icons";
 import type { Me } from "../../kit/pages";
-import { Badge, Btn, Cards, Ic, None, Note, Page, Sheet, Tile } from "../../kit/simple";
+import { Badge, Btn, Cards, Ic, Line, Lines, Link, None, Note, Page, Sheet, Tile } from "../../kit/simple";
 import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, Wrong } from "../../kit/ui";
 import { Subject, waits, type Quiz } from "./parts";
@@ -18,6 +18,13 @@ interface Own {
   subjects: { id: string; name: string; answers: number; share: number | null; topics: Topic[] }[];
   lessons: { id: string; day: string; subject: string; share: number | null }[];
 }
+/** The learning plan as the teacher approved it (school/modules/reports/plan.py): steps with their numbers then and now. */
+interface MyPlan {
+  subject: string;
+  teacher: string;
+  look_at: string;
+  steps: { kind: "practise" | "revise" | "catch_up" | "go_on" | "own"; name: string; text: string; now_right: number; now_of: number }[];
+}
 type Named = Topic & { subject: string };
 
 /** What has been reached in a subject, in one word. Never a mark of a person, never beside another student. */
@@ -32,7 +39,7 @@ const nextOf = (topics: Named[]) => [...topics.filter((x) => x.word === "more_pr
 export function MyProgress({ me }: { me: Me }) {
   const { t, language } = useTexts();
   const who = useCall<{ students: { id: string; uid: string }[] }>("/reports/mine"), own = who.data?.students.find((s) => s.uid === me.uid);
-  const { data, error, again } = useCall<Own>(own ? `/reports/student/${own.id}?language=${language}` : ""), quizzes = useCall<Quiz[]>("/learning/quizzes");
+  const { data, error, again } = useCall<Own>(own ? `/reports/student/${own.id}?language=${language}` : ""), quizzes = useCall<Quiz[]>("/learning/quizzes"), plans = useCall<{ plans: MyPlan[] }>(own ? `/reports/student/${own.id}/plan?language=${language}` : "").data?.plans ?? [], [plan, setPlan] = useState(false);
   const [seen, setSeen] = useState("");
   const page = (inside: React.ReactNode) => <Page title={t("st.progress.title")}>{inside}</Page>;
   if (who.error && !who.data) return page(<Wrong error={who.error} again={who.again} />);
@@ -48,6 +55,7 @@ export function MyProgress({ me }: { me: Me }) {
         <section className="sf-card st-pane"><h2>{t("st.progress.well")}</h2>{well.length ? list(well, "ok", "good") : <p className="sf-quiet">{t("st.progress.well_none")}</p>}</section>
         <section className="sf-card st-pane">
           <h2>{t("st.progress.next")}</h2>
+          {plans.length > 0 && <Link onClick={() => setPlan(true)}>{t("st.level.plan")}</Link>}
           {next.length ? list(next, "target", "acc") : <p className="sf-quiet">{t("st.progress.next_none")}</p>}
           <Btn kind="primary" round large wide href={open ? "/st/quizzes" : "/st/things"}>{t(open ? "st.progress.practise" : "st.progress.read")}</Btn>
         </section>
@@ -65,20 +73,39 @@ export function MyProgress({ me }: { me: Me }) {
         })}
       </Cards>
       {one && <OneSubject subject={one} lessons={data.lessons} onClose={() => setSeen("")} />}
+      {plan && <PlanSheet plans={plans} onClose={() => setPlan(false)} />}
     </>,
+  );
+}
+
+/** What the teacher and the student have agreed on, step by step. */
+function PlanSheet({ plans, onClose }: { plans: MyPlan[]; onClose: () => void }) {
+  const { t, date } = useTexts();
+  return (
+    <Sheet title={t("st.level.plan")} sub={plans[0].teacher && t("st.level.plan_sub", { teacher: plans[0].teacher })} width={560} foot={<Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn>} onClose={onClose}>
+      {plans.map((p) => (
+        <section key={p.subject} className="st-choice">
+          <Subject name={p.subject} />
+          <Lines>{p.steps.map((s, i) => <Line key={i} lead={<Badge icon={s.kind === "catch_up" ? "book" : s.kind === "go_on" ? "up" : "target"} size={42} />} name={s.kind === "own" ? s.text : t(`st.level.step.${s.kind}`, { topic: s.name })} sub={[s.kind !== "own" && s.text, s.now_of > 0 && t("st.level.right_of", { n: s.now_right, of: s.now_of })].filter(Boolean).join(". ")} />)}</Lines>
+          <p className="sf-quiet">{t("st.level.plan_until", { date: date(`${p.look_at}T12:00:00`, { day: "numeric", month: "long" }) })}</p>
+        </section>
+      ))}
+    </Sheet>
   );
 }
 
 /** Canvas "StProgressOne". */
 function OneSubject({ subject: s, lessons, onClose }: { subject: Own["subjects"][number]; lessons: Own["lessons"]; onClose: () => void }) {
-  const { t, date } = useTexts();
+  const { t, date, language } = useTexts();
   const topics = s.topics.map((x) => ({ ...x, subject: s.name })), well = wellOf(topics)[0], next = nextOf(topics)[0];
+  const said = useCall<{ approved: { text: string; source: string[] } | null }>(next ? `/reports/explanation?topic=${next.code}&language=${language}` : "").data?.approved; // read and approved by the teacher
   const points = lessons.filter((l) => l.subject === s.name && l.share !== null).map((l) => ({ day: l.day, share: l.share! })).reverse().slice(-12);
   return (
     <Sheet title={subjectName(t, s.name)} sub={t("st.progress.who")} width={560} foot={<Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn>} onClose={onClose}>
       {well && <Note kind="good" title={well.name}>{t("st.progress.this_well")}</Note>}
       {points.length > 1 && <div className="st-choice"><small>{t("st.progress.right")}</small><Curve points={points} label={t("st.progress.right")} say={(p) => `${date(p.day, { day: "numeric", month: "long" })}: ${Math.round(p.share * 100)} %`} /></div>}
       {next && <Note kind="acc" icon="target" title={next.name}>{t("st.progress.this_next")}</Note>}
+      {said && <Note kind="info" icon="book" title={t("st.level.another")}><span dir="auto">{said.text}{said.source[0] && ` (${said.source[0]})`}</span></Note>}
       {!well && !next && points.length < 2 && <Note kind="info" title={t("st.progress.short")} />}
     </Sheet>
   );

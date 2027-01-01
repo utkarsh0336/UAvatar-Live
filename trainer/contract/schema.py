@@ -21,7 +21,7 @@ def openapi(app: FastAPI) -> dict:
         if schemas.setdefault(name, schema) != schema:
             raise ValueError(f"The contract has two different things with the name {name}.")
     for route in app.routes:
-        if isinstance(route, APIWebSocketRoute):
+        if isinstance(route, APIWebSocketRoute) and getattr(route, "include_in_schema", True):
             id = {"name": "id", "in": "path", "required": True, "schema": {"$ref": REF.format(model="AvatarId")}}
             paths[route.path] = {"get": {"operationId": route.name, "description": route.endpoint.__doc__, "parameters": [id], "responses": {"101": {"description": "A WebSocket."}}}}
     return {"openapi": doc["openapi"], "info": doc["info"], "paths": paths, "components": {"schemas": dict(sorted(schemas.items()))}}

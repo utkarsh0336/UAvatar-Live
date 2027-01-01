@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { call, Refused, useCall } from "../../kit/api";
-import type { Page } from "../../kit/pages";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { call, oneByOne, Refused, useCall } from "../../kit/api";
+import type { Me, Page } from "../../kit/pages";
 import { Offered } from "../../kit/offers";
 import { go, link, newTab } from "../../kit/router";
 import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, Extra, Icon, Notice, PageHead, Pill, Select, TextInput, Wrong } from "../../kit/ui";
 import { Practice, Stage, useLesson } from "./Lesson";
-import { PICTURES, Recorder, sendVoice, silence, stepAt, clockNow, type Asked, type Member, type Message, type Session, type State } from "./live";
+import { fate, RoomMic, RoomSettings, useMic } from "./Room";
+import { PICTURES, silence, stepAt, clockNow, type Asked, type Member, type Message, type Session, type State } from "./live";
 import "./classroom.css";
 
 interface Today {
@@ -153,7 +154,7 @@ function JoinByQr({ params }: { params: Record<string, string> }) {
 
 // --- the big screen --------------------------------------------------------------------------------------------------------------------------------------------
 
-function Screen({ params }: { params: Record<string, string> }) {
+function Screen({ params, me }: { params: Record<string, string>; me: Me }) {
   const { t } = useTexts();
   // a question of a quiz in class (module 5) comes with kind "quiz" to the board too: shown over the stage, never with its answer
   const [quiz, setQuiz] = useState<Record<string, unknown> | null | undefined>(undefined);
@@ -165,6 +166,12 @@ function Screen({ params }: { params: Record<string, string> }) {
   // the question shown before this screen opened comes with the first load; the live line brings only what comes after
   useEffect(() => void call<{ question: Record<string, unknown> | null }>("GET", `/learning/lessons/${params.id}/now`).then((r) => setQuiz((q) => (q === undefined ? r.question : q)), () => undefined), [params.id]);
   const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState(""); // what became of a question into the one microphone of the room
+  useEffect(() => {
+    if (!note) return;
+    const away = window.setTimeout(() => setNote(""), 9000);
+    return () => clearTimeout(away);
+  }, [note]);
   const [qr, setQr] = useState("");
   const [showCode, setShowCode] = useState(true);
   const s = lesson.session;
@@ -194,12 +201,14 @@ function Screen({ params }: { params: Record<string, string> }) {
   return (
     <div className="cl-screen">
       <h1 className="ks-hidden">{s ? `${s.lesson_title} · ${s.class_name}` : t("classroom.screen")}</h1>
+      <Offered name="box.Class" me={me} lesson={lesson} />
       {s && <Offered name="camera.Sign" session={s.id} turn={camera} big />}
       <div className={`cl-screen__stage ${quiz ? "cl-screen__stage--quiz" : ""}`}>
-        <Stage lesson={lesson} sound quiz={!!quiz} />
+        <Stage lesson={lesson} sound quiz={!!quiz} helper />
         {quiz && <div className="cl-screen__quiz"><Offered name="learning.Board" question={quiz} /></div>}
       </div>
       <Wrong error={wrong} />
+      {note && <p className="cl-screen__said" role="status">{note}</p>}
       {s && (
         <div className="cl-screen__bar">
           {showCode && s.state !== "ended" && (
@@ -218,7 +227,10 @@ function Screen({ params }: { params: Record<string, string> }) {
           )}
           <div className="cl-screen__do">
             {lesson.state === "planned" ? <Button key="start" kind="primary" icon="play" onClick={turn} aria-keyshortcuts="Space">{t("classroom.do.start")}</Button>
-              : s.state !== "ended" && <Button key="ask" kind="primary" icon="mic" onClick={() => setAsking(true)}>{t("classroom.ask")}</Button>}
+              : s.state !== "ended" && <>
+                {lesson.script?.teacher.hears && <RoomMic key="room" session={s.id} tells={setNote} sent={(q) => q.state !== "answered" && q.state !== "not_sure" && setNote(t(fate(q)))} />}
+                <Button key="ask" kind={lesson.script?.teacher.hears ? "ghost" : "primary"} icon="chat" onClick={() => setAsking(true)}>{t("classroom.ask")}</Button>
+              </>}
             {s.state !== "ended" && <Button kind="ghost" small onClick={() => setShowCode((v) => !v)}>{showCode ? t("classroom.hide_code") : t("classroom.show_code")}</Button>}
             <Button kind="ghost" small icon="fullscreen" onClick={() => void document.documentElement.requestFullscreen?.()}>{t("classroom.full_screen")}</Button>
           </div>
@@ -242,48 +254,17 @@ function AskBox({ session, done, room }: { session: string; done?: (q: Asked) =>
   const { t } = useTexts();
   const [text, setText] = useState("");
   const [wrong, setWrong] = useState<Refused>();
-  const [mic, setMic] = useState<"" | "opening" | "open" | "sending">("");
   const [note, setNote] = useState("");
-  const recorder = useRef<Recorder | null>(null), said = useRef<HTMLDivElement>(null);
+  const said = useRef<HTMLDivElement>(null);
   useEffect(() => { if (note || wrong) said.current?.scrollIntoView({ block: "nearest" }); }, [note, wrong]); // what became of the question is never outside the window
   const sent = (q: Asked) => {
     setText("");
     setWrong(undefined);
-    setNote(t(`classroom.asked.${q.state === "waiting" ? q.note || "waiting" : q.state}`));
+    setNote(t(fate(q)));
     done?.(q);
   };
+  const { mic, hold } = useMic(session, sent, setNote);
   const ask = (body: { way: "text" | "picture"; text?: string; picture?: string }) => call<Asked>("POST", `/classroom/sessions/${session}/ask`, body).then(sent, setWrong);
-  const press = async () => {
-    if (mic) return;
-    setMic("opening");
-    setNote("");
-    void call("POST", `/classroom/sessions/${session}/listening`, { on: true }).catch(() => undefined);
-    try {
-      recorder.current = new Recorder();
-      await recorder.current.start();
-      setMic("open");
-    } catch {
-      setMic("");
-      recorder.current = null;
-      void call("POST", `/classroom/sessions/${session}/listening`, { on: false }).catch(() => undefined);
-      setNote(t("classroom.mic_refused"));
-    }
-  };
-  const release = async () => {
-    const r = recorder.current;
-    if (!r) return;
-    recorder.current = null;
-    setMic("sending");
-    const sound = await r.stop();
-    if (sound.length < 3200) {
-      setMic("");
-      void call("POST", `/classroom/sessions/${session}/listening`, { on: false }).catch(() => undefined);
-      setNote(t("classroom.mic_short"));
-      return;
-    }
-    await sendVoice(session, sound).then(sent, () => setNote(t("problem.mistake")));
-    setMic("");
-  };
   return (
     <div className="cl-ask">
       <form className="cl-ask__text" onSubmit={(e) => (e.preventDefault(), text.trim() && void ask({ way: "text", text }))}>
@@ -305,18 +286,14 @@ function AskBox({ session, done, room }: { session: string; done?: (q: Asked) =>
           ))}
         </div>
       </fieldset>
-      <div className="cl-voice">
-        <button type="button" className={`cl-hold ${mic === "open" ? "cl-hold--on" : ""}`} aria-pressed={mic === "open"}
-          onPointerDown={(e) => (e.button === 0 && (e.currentTarget.setPointerCapture(e.pointerId), void press()))}
-          onPointerUp={() => void release()} onPointerCancel={() => void release()}
-          onKeyDown={(e) => (e.key === " " || e.key === "Enter") && !e.repeat && (e.preventDefault(), void press())}
-          onKeyUp={(e) => (e.key === " " || e.key === "Enter") && void release()}
-          onClick={(e) => !e.detail && void (mic === "open" ? release() : press())}>
+      {room && <RoomSettings session={session} />}
+      {!room && <div className="cl-voice">
+        <button type="button" className={`cl-hold ${mic === "open" ? "cl-hold--on" : ""}`} {...hold}>
           <Icon name="mic" size={22} />
           {{ "": t("classroom.hold"), opening: t("classroom.mic_opens"), open: t("classroom.speak_now"), sending: t("classroom.sending") }[mic]}
         </button>
         <span className="cl-muted ks-more">{t("classroom.voice_hint")}</span>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -428,7 +405,7 @@ function Console({ params }: { params: Record<string, string> }) {
   const [speaking, setSpeaking] = useState<Record<string, string>>({});
   const [camera, setCamera] = useState(0); // as on the big screen
   const [, setTick] = useState(0);
-  const loadPeople = useCallback(() => void call<Member[]>("GET", `/classroom/sessions/${params.id}/people`).then(setPeople, () => undefined), [params.id]);
+  const loadPeople = useMemo(() => oneByOne(() => call<Member[]>("GET", `/classroom/sessions/${params.id}/people`).then(setPeople)), [params.id]);
   const loadQuestions = useCallback(() => void call<Asked[]>("GET", `/classroom/sessions/${params.id}/questions`).then(setQuestions, () => undefined), [params.id]);
   const lesson = useLesson(params.id, "console", (m) => {
     if (m.kind === "joined" || m.kind === "hand" || m.kind === "hands") loadPeople();
@@ -448,10 +425,10 @@ function Console({ params }: { params: Record<string, string> }) {
     if (what === "stop" || what === "take_over" || what === "end") silence();
     void call<Session>("POST", `/classroom/sessions/${s.id}/do`, { what, ...more }).then(() => setWrong(undefined), setWrong);
   }, [s]);
-  // The keys of the console: space stops him or lets him go on, M mutes, T takes over.
+  // The keys of the console: space stops him or lets him go on, Alt+M mutes, Alt+T takes over. A letter alone does nothing: who speaks to the computer says letters (WCAG 2.1.4).
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (!s || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!s || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || e.ctrlKey || e.metaKey || e.altKey !== (e.code !== "Space")) return;
       if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) (e.preventDefault(), act(lesson.state === "running" ? "stop" : lesson.state === "planned" ? "start" : "go_on"));
       if (e.code === "KeyM") act(lesson.muted ? "unmute" : "mute");
       if (e.code === "KeyT" && lesson.state !== "taken_over") act("take_over");
@@ -483,8 +460,8 @@ function Console({ params }: { params: Record<string, string> }) {
         {state === "running" && <Button kind="danger" icon="pause" onClick={() => act("stop")} aria-keyshortcuts="Space">{t("classroom.do.stop")}</Button>}
         {state === "paused" && <Button kind="primary" icon="play" onClick={() => act("go_on")} aria-keyshortcuts="Space">{t("classroom.do.go_on")}</Button>}
         {state === "taken_over" && <Button kind="primary" icon="user" onClick={() => act("give_back")}>{t("classroom.do.give_back", { name: s.avatar_name })}</Button>}
-        {state !== "ended" && state !== "taken_over" && state !== "planned" && <Button icon="user" onClick={() => act("take_over")} aria-keyshortcuts="T">{t("classroom.do.take_over")}</Button>}
-        {state !== "ended" && <Button icon="voice" aria-pressed={lesson.muted} onClick={() => act(lesson.muted ? "unmute" : "mute")} aria-keyshortcuts="M">{lesson.muted ? t("classroom.do.unmute") : t("classroom.do.mute")}</Button>}
+        {state !== "ended" && state !== "taken_over" && state !== "planned" && <Button icon="user" onClick={() => act("take_over")} aria-keyshortcuts="Alt+T">{t("classroom.do.take_over")}</Button>}
+        {state !== "ended" && <Button icon="voice" aria-pressed={lesson.muted} onClick={() => act(lesson.muted ? "unmute" : "mute")} aria-keyshortcuts="Alt+M">{lesson.muted ? t("classroom.do.unmute") : t("classroom.do.mute")}</Button>}
         {state !== "ended" && state !== "planned" && <Button icon="again" onClick={() => act("back")}>{t("classroom.do.back")}</Button>}
         {state !== "ended" && <Button kind="ghost" onClick={() => setEnding(true)}>{t("classroom.do.end")}</Button>}
         <p className="cl-keys cl-muted">{t("classroom.keys")}</p>

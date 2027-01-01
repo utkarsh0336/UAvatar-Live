@@ -28,11 +28,11 @@ from school import db
 from school.people import Person
 from school.settings import practice
 
-from . import keep, look, money
+from . import keep, look, money, places
 from . import proof as proofs
 
 EVERY = 30  # seconds between two looks: together with the page, which asks four times a minute, what falls is seen there within a minute
-KEEP_DAYS = 400  # the counts of a day, then they go
+KEEP_DAYS = 400  # the counts of a day and the places that have ended, then they go
 WAS_ON = 600  # seconds: a service that was on so short a while ago and does not answer now has fallen; otherwise it is only off
 OUTAGE = "outage.jsonl"
 COUNTED = ("school", "module1")  # the groups whose answers count for the availability
@@ -146,6 +146,7 @@ def save(seen: list[look.Seen], near: str | None = "", c: psycopg.Connection | N
                              on conflict (what, day) do update set checks = d.checks + excluded.checks, good = d.good + excluded.good""",
                           {"what": s.what, "at": at, "n": times, "good": 0 if s.state == "down" else times})
         c.execute("delete from machines.day where day < current_date - %s", (KEEP_DAYS,))
+        places.old(c, KEEP_DAYS)
         _alarms(c, seen, near, at, until)
 
 
@@ -254,7 +255,7 @@ def look_now(counts: bool = False) -> list[look.Seen]:
 
 def _fresh_lines() -> None:
     try:
-        db.pool().check()
+        db.front().check()
     except Exception:  # noqa: BLE001 - then the next try says it
         log.info("machines: the lines to the database are not fresh yet")
 

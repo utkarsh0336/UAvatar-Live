@@ -7,21 +7,25 @@ Every table of every module, whatever comes later:
 - school_app has no right that it does not need: no TRUNCATE, REFERENCES or TRIGGER, no CREATE in any schema, it owns nothing, is not a superuser,
   cannot get past row level security, and is no member of another of our roles;
 - school_cleaner, the role of the clean-up, may only read and delete, only rows of the own school, and only rows older than the shortest time of the data map;
-- school_app runs no function with the rights of its owner (SECURITY DEFINER), except a trigger function, which nobody can call directly.
+- school_app runs no function with the rights of its owner (SECURITY DEFINER), except a trigger function, which nobody can call directly;
+- school_service, the login of the service (fault F2), owns nothing, inherits nothing, has no right of its own beyond the list of the files that have run, and is a member
+  only of the roles above, none of which can log in, owns anything or stands above the walls. leaves() tries the ways out of it one by one.
 """
 from __future__ import annotations
 
 import psycopg
 
+from school import db
+
 SYSTEM = ("pg_catalog", "information_schema", "pg_toast")
-OURS = ("school_app", "school_platform", "school_door", "school_knowledge", "school_cleaner")
+OURS = ("school_app", "school_platform", "school_door", "school_knowledge", "school_cleaner", "school_machines", "school_visitor")
 # Tables that hold a school_id but are not forced, each with its reason. A module names its own here only with a reason beside it.
 NOT_FORCED = {
     "core.tombstone": "core.mark_gone writes here as the owner of the table (a trigger); school_app may only read the rows of its school (policy own_school)",
     "safety.log_end": "the trigger safety.note_end writes here as the owner of the table; school_app may only read the row of its school (policy own_school)",
 }
 # Tables with a school_id that the service of a school never reads: only the door (module 3).
-DOOR_ONLY = {"people.session", "people.attempt"}
+DOOR_ONLY = {"people.session", "people.attempt", "links.step"}
 
 
 def problems(c: psycopg.Connection) -> list[str]:
@@ -84,16 +88,40 @@ def problems(c: psycopg.Connection) -> list[str]:
                           where p.prosecdef and n.nspname <> all(%s) and has_function_privilege('school_app', p.oid, 'EXECUTE')""", (list(SYSTEM),)).fetchall():
         if f["returns"] != "trigger":
             wrong.append(f"school_app may run {f['name']}, which runs with the rights of its owner")
-    return wrong
+    return wrong + _login(c)
 
 
-def settings_hole(c_owner_url: str, school: str, other: str) -> bool:
-    """True when the service's own login could leave its school by itself if SQL of an attacker ever ran (set_config or reset role).
-    It is so on every PC today: the login of the service is the owner of the database. A server needs its own login (module 3, Next; module 15)."""
-    with psycopg.connect(c_owner_url, autocommit=True) as c:
-        c.execute("select set_config('role', 'school_app', false), set_config('app.school', %s, false)", (school,))
-        c.execute("select set_config('app.school', %s, false)", (other,))
-        moved = c.execute("select count(*) from core.person where school_id = %s", (other,)).fetchone()[0] > 0
-        c.execute("reset role")
-        back = c.execute("select rolsuper from pg_roles where rolname = current_user").fetchone()[0]
-    return moved or back
+def _login(c: psycopg.Connection) -> list[str]:
+    """The login of the service itself."""
+    r = c.execute("select oid, rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolinherit from pg_roles where rolname = %s", (db.SERVICE,)).fetchone()
+    if not r:
+        return [f"the login {db.SERVICE} is not there: the service would come in as the owner of the tables"]
+    wrong = [f"the login {db.SERVICE} has {what.removeprefix('rol')}" for what in ("rolsuper", "rolbypassrls", "rolcreaterole", "rolcreatedb", "rolreplication", "rolinherit") if r[what]]
+    for m in c.execute("""select b.rolname as name, b.rolcanlogin as login, b.rolsuper or b.rolbypassrls as strong, m.admin_option as gives, m.inherit_option as inherits from pg_auth_members m
+                          join pg_roles b on b.oid = m.roleid where m.member = %s""", (r["oid"],)).fetchall():
+        if m["name"] not in OURS or m["login"] or m["strong"] or m["gives"] or m["inherits"]:
+            wrong.append(f"the login {db.SERVICE} gets more than a plain role to put on: {m['name']}")
+    wrong += [f"{o['name']} belongs to the login {db.SERVICE}" for o in c.execute("""select n.nspname || '.' || k.relname as name from pg_class k join pg_namespace n on n.oid = k.relnamespace
+                                                                                       where k.relowner = %s""", (r["oid"],)).fetchall()]
+    own = {t["name"] for t in c.execute("""select distinct n.nspname || '.' || k.relname as name from pg_class k join pg_namespace n on n.oid = k.relnamespace, aclexplode(k.relacl) a
+                                           where a.grantee = %s""", (r["oid"],)).fetchall()}
+    return wrong + [f"the login {db.SERVICE} has a right of its own on {t}" for t in sorted(own - {"public.migration"})]
+
+
+WAYS_OUT = ("set role {owner}", "set session authorization {owner}", "reset session authorization; select * from core.person", "reset role; select * from core.person", "grant {owner} to school_service",
+            "alter role school_service superuser", "alter role school_service bypassrls", "create table public.mine (id int)", "create schema mine", "create role mine", "create extension dblink",
+            "copy (select 1) to program 'true'", "select pg_read_file('PG_VERSION')", "alter table core.person disable row level security", "drop policy own_school on core.person",
+            "set session_replication_role = replica", "update public.migration set hash = ''", "delete from core.audit", "select * from pg_authid")
+
+
+def leaves(c: psycopg.Connection, owner: str) -> list[str]:
+    """Which ways lead out of a line of the service, tried as SQL of an attacker would run there (db.front). Empty: none of them."""
+    out = []
+    for way in WAYS_OUT:
+        try:
+            with c.transaction(force_rollback=True):
+                c.execute(way.format(owner=owner))
+            out.append(way.format(owner=owner))
+        except (psycopg.errors.InsufficientPrivilege, psycopg.errors.InvalidGrantOperation, psycopg.errors.FeatureNotSupported, psycopg.errors.UndefinedFile):
+            pass
+    return out
