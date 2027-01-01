@@ -76,11 +76,12 @@ def export(language: str) -> bytes:
     for column, width in zip("ABCDE", (44, 60, 60, 60, 30), strict=True):
         sheet.column_dimensions[column].width = width
     there = read(language)
-    for key, english in keys(language).items():
-        sheet.append([key, english, there.get(key, ""), "", ""])
-        for cell in sheet[sheet.max_row]:
+    plain, own = (Alignment(wrap_text=True, vertical="top", readingOrder=order) for order in (1, 2 if language in RIGHT_TO_LEFT else 1))
+    for row, (key, english) in enumerate(keys(language).items(), 2):  # cell by cell: to ask the sheet for its last row looks at every cell again, 40 seconds for 9,000 texts
+        for column, said in enumerate((key, english, there.get(key, ""), "", ""), 1):
+            cell = sheet.cell(row, column, said)
             cell.data_type = "s"  # a text that begins with "=" stays a text
-            cell.alignment = Alignment(wrap_text=True, vertical="top", readingOrder=2 if language in RIGHT_TO_LEFT and cell.column in (3, 4) else 1)
+            cell.alignment = own if column in (3, 4) else plain
     out = io.BytesIO()
     book.save(out)
     return out.getvalue()

@@ -23,7 +23,8 @@ OUT = ("__pycache__", "tests", "*.pyc", "*.md", "setup.*", "*.draft", ".pytest_c
 # Only for making and testing: a box never runs it. pixeltable_pgserver is the PostgreSQL of a practice PC; the box has the official one beside it.
 NOT_PACKAGES = ("pip", "pip-*", "pixeltable*", "_pytest", "pytest*", "pygments", "Pygments*", "iniconfig*", "pluggy*")
 NOT_PAGES = ("local-media", "sofia")  # pictures of the website that lie only on our PC, and its live face: no page of the school asks for them
-TRAINER = ("__init__.py", "lists.py", "settings.py", "names.py", "files.py", "contract", "live", "data")  # what the service reads from module 1: the form of a lesson, its rules, its sums. Nothing of an avatar
+# What the service reads from module 1: the form of a lesson, its rules, its sums, the list of languages, and the words of a spoken sentence. Nothing of an avatar
+TRAINER = ("__init__.py", "lists.py", "settings.py", "names.py", "files.py", "languages.py", "contract", "live", "data", "checks/__init__.py", "checks/voice.py", "checks/tongues.py")
 
 BESIDE = ("frontend/src/teacher/board/signs.ts", "docs/school/security/data.json", "docs/school/papers/guides/*.md", "frontend/src/school/**/texts/*.json")  # single files that the service reads
 

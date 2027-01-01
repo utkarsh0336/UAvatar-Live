@@ -38,7 +38,11 @@ def count(sql: str, *values) -> int:
 
 @pytest.fixture(autouse=True)
 def clean():
-    """Every test puts back what it made: its answers, rounds and changes of the line (devices whose name begins with test-) and its lessons."""
+    """Every test puts back what it made: its answers, rounds and changes of the line (devices whose name begins with test-) and its lessons.
+    Lessons that the tests of another module left running are over and long past: the newest lesson of his class is then the one of these tests, in whatever order the modules run."""
+    with db.pool().connection() as c:
+        c.execute("""update core.session set state = 'ended', started_at = least(started_at, clock_timestamp() - interval '9 days'), ended_at = clock_timestamp() - interval '8 days'
+                     where state in ('running', 'paused', 'taken_over') or ended_at > clock_timestamp() - interval '1 day'""")
     yield
     with db.pool().connection() as c:
         c.execute("delete from core.session where planned_at = '2001-01-01'")

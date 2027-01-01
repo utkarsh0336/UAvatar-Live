@@ -107,6 +107,11 @@ def test_the_packed_program_runs_without_the_repository(tmp_path):
     pack.program(tmp_path / "program")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("SCHOOL_", "UAVATAR_", "PYTHON", "TRAINER_"))}
     code = "import sys; sys.path[:0] = [sys.argv[1]]\nfrom school.app import application\nfrom school.boxed import app, sync, place, __main__\nimport school\nprint(school.__path__[0], len(application().openapi()['paths']))"
+    # Also what a module takes from the trainer only when it is needed: a question in the class must not be the first to find that a file is missing. Not in a box: the check and the show of our PC.
+    later = sorted({(a, b.strip()) for f in (pack.REPO / "school").rglob("*.py") if "tests" not in f.parts and f.name not in ("show.py", "checks.py")
+                    for a, names in re.findall(r"^ +from (trainer[\w.]*) import ([\w, ]+)", f.read_text("utf-8"), re.M) for b in names.split(",")})
+    assert ("trainer.checks.voice", "words") in later
+    code += "".join(f"\nfrom {a} import {b}" for a, b in later)
     said = subprocess.run([sys.executable, "-X", "utf8", "-c", code, str(tmp_path / "program")], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=240)
     assert said.returncode == 0, said.stderr[-1500:]
     where, paths = said.stdout.split()
