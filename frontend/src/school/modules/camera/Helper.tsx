@@ -5,10 +5,11 @@ import { useTexts } from "../../kit/texts";
 import { helper, helping, type How } from "./attention";
 import { useOwn } from "./own";
 import mira from "./face/mira.svg";
-import sofia from "./face/sofia.webp";
 import "./camera.css";
 
-const FACE = { sofia, mira };
+// Her picture is never in git. Where it does not lie on this computer, the drawn face stands in for it.
+const pictures = import.meta.glob<string>("./face/*.webp", { eager: true, query: "?url", import: "default" });
+const FACE = { sofia: pictures["./face/sofia.webp"] ?? mira, mira };
 
 /** What is really on in this lesson now. Asked every few seconds while something is on, else less often. Without an answer for 20 seconds nothing is known, and nothing is claimed. */
 export function useHow(session: string, turn?: unknown) {
