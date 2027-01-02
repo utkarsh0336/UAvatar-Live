@@ -35,6 +35,8 @@ from school.settings import REPO
 MODEL, PACKAGES = "model", "packages"  # the two parts of the folder that pack.py makes
 NOTE = "ear.txt"  # in the folder of the box: why the ear does not work, for `look`
 LONGEST = 30 * 32000
+WAITS = 10.0  # seconds: one is heard after the other, and the class waits 12 for the ear (classroom/teacher.py)
+AGAIN, SOON = 5, 2.0  # so many times it begins again when it ended by itself, and after so many seconds
 # Below this the text is a guess: nothing was understood, and the student says it again. Module 1 takes -1.0, but there a second and larger ear hears again what the first is unsure of.
 # 30 made-up questions, 24 of them with noise (2 January 2027): 26 right and one with "high" for "height" had -0.52 and better, the three wrong ones ("Is 7 a crime number?") -0.68 and worse
 HOPELESS = -0.6
@@ -59,6 +61,25 @@ def begin(ear: Path, port: int, note: Path, avatars: Path) -> subprocess.Popen:
                                                                                                  "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1", "UAVATAR_TRAINER_DATA": str(avatars)}
     return subprocess.Popen([python(), "-S", "-m", "school.boxed.speech", str(port), str(ear), str(note)], cwd=REPO, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             **({"creationflags": 0x08000000} if os.name == "nt" else {}))
+
+
+class Kept:
+    """The program as long as the box runs. When it ends by itself (the memory of the PC was full, somebody ended it) it begins again at the same place, and the class hears again."""
+
+    def __init__(self, start: Callable[[], subprocess.Popen]) -> None:
+        self.start, self.program, self.over = start, start(), threading.Event()
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def _watch(self) -> None:
+        for _ in range(AGAIN):
+            self.program.wait()
+            if self.over.wait(SOON):
+                return
+            self.program = self.start()
+
+    def end(self) -> None:
+        self.over.set()
+        end(self.program)
 
 
 def end(program: subprocess.Popen) -> None:
@@ -104,10 +125,14 @@ class Ear:
 
     def hear(self, sound: bytes) -> tuple[str, float]:
         """The text, and how sure the ear is, 0 to 1. "": nothing was understood."""
-        import numpy as np
-        values = np.frombuffer(sound[:len(sound) // 2 * 2], "<i2").astype(np.float32) / 32768
-        with self.lock:
+        if not self.lock.acquire(timeout=WAITS):
+            raise TimeoutError  # nobody waits for it any more: what is asked now is not held up by it
+        try:
+            import numpy as np
+            values = np.frombuffer(sound[:len(sound) // 2 * 2], "<i2").astype(np.float32) / 32768
             return sentence(list(self.model.transcribe(values, language="en", beam_size=5, vad_filter=False, condition_on_previous_text=False, without_timestamps=True, temperature=0.0)[0]))
+        finally:
+            self.lock.release()
 
 
 def sentence(parts: list) -> tuple[str, float]:
@@ -238,11 +263,12 @@ def serve(speech: Speech, port: int) -> ThreadingHTTPServer:
             asked = urlsplit(self.path)
             found = CALL.match(asked.path)
             length = int(self.headers.get("Content-Length") or 0) if (self.headers.get("Content-Length") or "0").isdigit() else -1
+            fits = 0 <= length <= 2 * LONGEST
+            body = self.rfile.read(length) if fits else b""  # taken also where the answer is no: else Windows breaks the line before the answer is read
             if not self._ours():
                 return self._json(403, {"say": "Only the box of this PC asks here."})
-            if length < 0 or length > 2 * LONGEST:
+            if not fits:
                 return self._json(422, {"say": "That is too long."})
-            body = self.rfile.read(length)  # taken also where the answer is no: else Windows breaks the line before the answer is read
             try:
                 if found and found[2] == "hear":
                     q = parse_qs(asked.query)

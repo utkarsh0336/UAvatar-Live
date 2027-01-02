@@ -217,7 +217,8 @@ def class_(t: Path, session: str, sounds: list[bytes], s: dict, o: argparse.Name
         out["asked"].append(one(teacher, text, sound))
         say(json.dumps(out["asked"][-1], ensure_ascii=False))
     out["silence"] = {k: v for k, v in one(teacher, "", bytes(64000)).items() if k in ("understood", "state", "note", "answered_after")}
-    for language in ("he", "ar"):
+    from school.languages import CODES
+    for language in CODES[1:]:  # the ear of the box knows only the first
         out[f"ear_{language}"] = httpx.post(f"http://127.0.0.1:{port}/avatars/eitan/hear", params={"language": language}, content=sounds[0]).status_code
     student = plug.Somebody(ledger, "a student")
     student.sign_in(s["people"][1]["uid"])

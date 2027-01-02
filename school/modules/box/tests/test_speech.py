@@ -119,7 +119,8 @@ def test_a_guess_is_no_question():
 def test_only_the_box_of_this_pc_asks(here):
     at = f"{here.url}/avatars/eitan/hear"
     assert httpx.post(at, content=LOUD).status_code == 200
-    assert httpx.post(at, content=LOUD, headers={"Origin": "https://evil.example"}).status_code == 403, "a page of the internet in the browser of this PC"
+    for _ in range(20):  # the sound is taken before the no: else Windows breaks the line, by chance, before the answer is read
+        assert httpx.post(at, content=LOUD, headers={"Origin": "https://evil.example"}).status_code == 403, "a page of the internet in the browser of this PC"
     assert httpx.get(f"{here.url}/avatars/eitan/class", headers={"Host": "evil.example"}).status_code == 403
     assert httpx.post(at, content=bytes(speech.LONGEST + 2)).status_code == 422 and httpx.post(at, content=b"").status_code == 422
     assert httpx.get(f"{here.url}/avatars/..%2f..%2fkey").status_code == 404 and httpx.post(f"{here.url}/avatars/eitan/lessons/x", json={}).status_code == 404
@@ -192,7 +193,8 @@ def test_the_yes_of_the_parents_and_the_switch_of_the_school_count_here_too(clie
     monkeypatch.setattr(api, "ask", real)
     monkeypatch.setattr(api, "he_answers", lambda c, school: False)
     off = ask_aloud(client, as_, lesson)
-    assert off.status_code == 201 and off.json()["state"] == "waiting" and off.json()["note"] == "no_answers" and not here.speech.voice.read
+    assert off.status_code == 201 and off.json()["state"] == "waiting" and off.json()["note"] == "no_answers"
+    assert not [text for text, *_ in here.speech.voice.read if not text.startswith("Is it clear now?")], "nothing is answered aloud; that one is a fixed sentence of the class, made ready in the background"
 
 
 def test_an_answer_of_a_quiz_may_be_spoken_only_where_an_ear_is(monkeypatch):
@@ -230,6 +232,32 @@ def test_it_ends_with_the_box_and_says_what_is_missing(tmp_path, monkeypatch):
     finally:
         speech.end(program)
     assert program.poll() is not None
+
+
+def test_it_comes_back_when_it_ends_in_the_middle_of_a_class_and_not_after_the_box(tmp_path):
+    (tmp_path / "model").mkdir()
+    port = free()
+    kept = speech.Kept(lambda: speech.begin(tmp_path, port, tmp_path / speech.NOTE, tmp_path))
+    try:
+        first = kept.program
+        first.kill()
+        end = time.monotonic() + 30
+        while kept.program is first and time.monotonic() < end:
+            time.sleep(0.1)
+        assert kept.program is not first and kept.program.poll() is None
+    finally:
+        kept.end()
+    last = kept.program
+    time.sleep(speech.SOON + 0.5)
+    assert kept.program is last and last.poll() is not None
+
+
+def test_who_waits_longer_than_the_class_does_is_let_go(monkeypatch):
+    """A class of thirty asks at once, and one is heard after the other: the class waits 12 seconds. What nobody waits for any more is not worked on, or the next question waits for it too."""
+    monkeypatch.setattr(speech, "WAITS", 0.1)
+    ear = speech.Ear(None)
+    with ear.lock, pytest.raises(TimeoutError):
+        ear.hear(LOUD)
 
 
 # ---- the folder for the stick
