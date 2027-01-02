@@ -80,6 +80,8 @@ class OnlyWhatIsHis(unittest.TestCase):
         self.bad = 1  # so many readings break out before a good one comes
 
     def ask(self, kind: str, q: dict) -> dict:
+        if kind == "hear":  # where the ear is installed, a talk warms it up too
+            return {"text": "", "sure": 0.0}
         self.asked.append(q["seed"])
         data, times = voice(q["shown"], whisper=len(self.asked) <= self.bad)
         return {"wav": base64.b64encode(data).decode(), "seconds": 2.0, "words": times, "understood": 1.0, "missing": [], "heard": q["shown"]}
