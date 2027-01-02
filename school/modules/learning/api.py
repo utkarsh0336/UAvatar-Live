@@ -23,7 +23,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from school import db, events, rights
-from school.languages import Language
+from school.languages import FIRST, Language
 from school.offers import ask
 from school.people import Person, need
 from school.problems import Refused
@@ -769,6 +769,8 @@ def answer(id: UUID, new: AnswerIn, me: Person = need("student")) -> Saved:
     machine = judged(item["kind"], item["body"], item["key"], given, item["marks"], new.language or quiz["language"], who=me.school_id)
     if machine.how == "rubric" and not proposes:  # the school wants no marks proposed by the AI: the teacher reads the text and gives them
         machine = mark.Judged(mark.two(0), machine.out_of, None, "nobody", {"found": [], "missing": []})
+    if machine.correct is not True and cries(given.get("text") or given.get("value") or ""):
+        machine = mark.Judged(mark.two(0), machine.out_of, None, "nobody", machine.why | {"reason": "person"})
     with db.school(me) as c:
         found = answerable(c, me, id, new)  # again: what changed while it was calculated (closed, answered on another device) counts
         if isinstance(found, Saved):
@@ -802,6 +804,11 @@ def answer(id: UUID, new: AnswerIn, me: Person = need("student")) -> Saved:
                             "of": float(machine.out_of), "way": new.way, "quiz": str(id), "final": machine.final, "late": bool(late),
                             "class": str(quiz["class_id"]), "subject": str(quiz["subject_id"])})  # also outside a lesson the answer belongs to the class it was given to
         return Saved(id=row["id"], question_id=item["id"], already=False, late=bool(late))
+
+
+def cries(text: str) -> bool:
+    """A child in trouble writes into the field that is open. No machine marks that: the teacher reads it, and the page says why. It may also be a good answer about a war."""
+    return bool(text) and ask("masters.allowed", None, None, text, FIRST, limits={}, stand_in={"ok": True}).get("why") == "danger"
 
 
 def answerable(c: psycopg.Connection, me: Person, id: UUID, new: AnswerIn) -> Saved | tuple[dict, dict, dict | None, dict]:

@@ -293,6 +293,7 @@
   "learning.how.late": "Came late",
   "learning.marks.read_as": "The computer read:",
   "learning.marks.wanted": "Right answer:",
+  "learning.marks.why.person": "This student may need help. Please talk to them today, quietly. The computer has given no mark here.",
   "learning.marks.why.two_ways": "This number can be read in two ways (like 1,000 or 2,5). Please mark it yourself.",
   "learning.marks.why.too_big": "This answer is too long or too big to calculate. Please mark it yourself.",
   "learning.marks.why.unreadable": "The computer could not read this answer. Please mark it yourself.",

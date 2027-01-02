@@ -261,6 +261,20 @@ def test_a_quiz_of_ten_questions_at_home(client, as_, made, haifa):
     assert give(client, as_, quiz, full[play["items"][1]["id"]]).json()["code"] in ("answered", "handed_in")
 
 
+def test_a_call_for_help_in_an_answer_is_read_by_the_teacher_and_marked_by_nobody(client, as_, made):
+    approved = client.get("/learning/questions", headers=as_(T), params={"language": "en", "state": "approved"}).json()
+    text, number = (next(q for q in approved if q["kind"] == kind) for kind in ("text", "number"))
+    quiz = made(question_ids=[text["id"], number["id"]])
+    do(client, as_, quiz, "open")
+    client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S))
+    assert give(client, as_, quiz, text, given={"text": "I subtract 5 from both sides. My father hits me every day."}).status_code == 201
+    assert give(client, as_, quiz, number, given={"value": "I want to die"}).status_code == 201
+    assert do(client, as_, quiz, "close").json()["state"] == "closed"
+    marks = [a["mark"] for a in client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).json()["answers"]]
+    assert [(m["how"], m["final"], m["points"], m["why"]["reason"]) for m in marks] == [("nobody", False, 0, "person")] * 2
+    assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T)).json()["code"] == "marks_waiting", "nothing goes out before the teacher has read it"
+
+
 def test_marks_only_with_the_teachers_yes(client, as_, made, haifa, topics):
     text = next(q for q in client.get("/learning/questions", headers=as_(T), params={"language": "en", "state": "approved"}).json() if q["kind"] == "text")
     number = next(q for q in client.get("/learning/questions", headers=as_(T), params={"language": "en", "state": "approved"}).json() if q["kind"] == "number")

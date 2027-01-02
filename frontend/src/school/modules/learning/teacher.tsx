@@ -382,7 +382,8 @@ function MachineSays({ m }: { m: Marked }) {
       {m.why.read && m.how !== "rubric" && m.why.wanted !== undefined && (
         <p className="ln-muted">{t("learning.marks.read_as")} <bdi dir="ltr" className="ks-formula">{m.why.read}</bdi> · {t("learning.marks.wanted")} <bdi dir="ltr" className="ks-formula">{m.why.wanted}</bdi></p>
       )}
-      {m.how === "nobody" && <p className="ln-muted">{t(`learning.marks.why.${m.why.reason ?? "unreadable"}`)}</p>}
+      {m.why.reason === "person" && <Notice kind="warning" title={t("learning.marks.why.person")} />}
+      {m.how === "nobody" && m.why.reason !== "person" && <p className="ln-muted">{t(`learning.marks.why.${m.why.reason ?? "unreadable"}`)}</p>}
       {m.why.turned && m.why.turned.length > 0 && <p className="ln-muted">{t("learning.marks.turned", { n: m.why.turned.length })}</p>}
       {late && (
         <Notice kind="warning" title={t(`learning.late.${late.reason}`)}>
