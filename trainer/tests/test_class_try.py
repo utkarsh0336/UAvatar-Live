@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -14,9 +16,11 @@ import wave
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
 from PIL import Image
 
 from ..gpu import beside, class_card, class_try, cloud, voice_door
+from ..video import cv2
 from .helper import WithService
 from .modal_here import ModalHere
 from .test_face import voice
@@ -73,6 +77,9 @@ class OneCard(AtModal):
         card = entry["verdict"]["cards"][0]
         self.assertEqual((card["sentences"], card["way"]), (3, "drawn pictures for the tests"), card)
         self.assertLess(card["first_picture"], 3)
+        self.assertEqual((card["card_steps"], card["card_late_steps"]), (12, 0), "what the card did came through the bridge too")
+        self.assertGreater(card["card_per_second"], 100, "a drawing is made in no time")
+        self.assertTrue(0 < card["kb"] < 30, card)
         self.assertLessEqual({"app", "container", "loading"}, set(card["parts"]))
         self.assertIsNone(entry["verdict"]["good"])
         self.assertIsNone(self.own()["good"])
@@ -83,6 +90,23 @@ class OneCard(AtModal):
         self.assertEqual((line["step"], line["word"], line["open"]), ("t", "class", False))
         self.assertLessEqual(line["dollars"], line["reserved"])
         self.assertTrue((self.private / "runs" / line["run"] / "measured.json").is_file())
+
+    def test_the_time_of_the_card_begins_when_its_software_lies_there(self) -> None:
+        """On 29 December 2026 the software of `fast` took seven minutes to put together (418 s in the log of that run): a third of this trial's estimate would be over before there is a card."""
+        self.faults(build=25)
+        said: list[str] = []
+        entry = class_try.step(said.append, minutes=0.1)[0]
+        call = self.calls()[0]
+        left = float(call["options"]["env"]["UAV_CLASS_END_AT"]) - call["asked"]
+        self.assertGreater(left, entry["deadline_s"] - 60 - 18, "the seconds of the building were taken from the card")
+        self.assertEqual((len(self.calls()), entry["nothing_runs"]), (1, True), self.logs())
+        self.assertTrue(any("No card runs yet" in line for line in said), said)
+
+    def test_what_is_likely_and_the_most_are_two_things(self) -> None:
+        cost = class_try.step(only_cost=True)[0]
+        self.assertRegex(cost["estimate"], r"^about 21 minutes of work and 1\.5 for the start and the end: [0-9.]+ dollars\. It can be less or more")
+        self.assertRegex(cost["at_most"], r"^45 minutes and .* dollars, or your own limit when that is less\. Then it ends by itself")
+        self.assertRegex(cloud.told(class_try.expected(), "class", 1.0)["at_most"], r"^1[0-5] minutes and 1\.00 dollars\. Then it ends by itself")
 
     def test_without_its_own_limit_nothing_starts_and_when_it_is_used_up_neither(self) -> None:
         file = self.private / "walls.json"
@@ -123,7 +147,7 @@ class TwoCards(AtModal):
         self.assertEqual((len(self.calls()), self.working(), entry["nothing_runs"]), (2, [], True))
         began = [c["began"] for c in self.calls()]
         self.assertLess(abs(began[0] - began[1]), 20)
-        self.assertEqual({a["description"] for a in cloud.apps()}, {"uavatar-m01-class-1", "uavatar-m01-class-2"})
+        self.assertEqual({a["description"] for a in cloud.apps()} - {"uavatar-m01-class"}, {"uavatar-m01-class-1", "uavatar-m01-class-2"}, "the third one only put the software together")
         self.assertAlmostEqual(entry["hourly"], 2 * cloud.per_hour(cloud.rates(), gpu=True), 2)
         self.assertFalse((self.private / "class-trial.json").exists())
         with self.assertRaisesRegex(cloud.Refused, "2 to 4 cards"):
@@ -131,14 +155,16 @@ class TwoCards(AtModal):
 
 
 class TheNumbers(unittest.TestCase):
-    good = {"per_second": 28.9, "first_picture": 1.4, "late": 2, "pictures": 9000, "way": "FlashHead, fastest way, 8 bit"}
+    good = {"card_per_second": 29.3, "card_steps": 600, "card_late_steps": 2, "per_second": 28.9, "kb": 23.2, "needs_megabits": 4.6, "first_picture": 1.4, "late": 2, "pictures": 9000, "way": "FlashHead, fastest way, 8 bit"}
 
     def test_the_verdict_of_the_trial(self) -> None:
         self.assertEqual(class_try.verdict([self.good])["good"], True)
-        for change, word in (({"per_second": 21.0}, "not 25"), ({"first_picture": 6}, "first picture"), ({"late": 900}, "late"), ({"problem": "gone"}, "gone")):
+        for change, word, card, line in (({"card_per_second": 21.0, "per_second": 20.6, "late": 900}, "the card draws 21.0 .*not 25$", False, None), ({"per_second": 14.0}, "draws 29.3 .*only 14.0 arrive here.*the line is too slow", True, False),
+                                         ({"first_picture": 6}, "first picture", True, False), ({"late": 900}, "late", True, False), ({"problem": "gone"}, "gone", False, None)):
             said = class_try.verdict([self.good, self.good | change])
-            self.assertIs(said["good"], False)
+            self.assertEqual((said["good"], said["card"], said["line"]), (False, card, line), change)
             self.assertRegex(said["why"], f"card 2: .*{word}")
+        self.assertEqual([class_try.verdict([self.good])[k] for k in ("card", "line")], [True, True])
         self.assertIn("without their pictures", class_try.summed([{"first": None, "pictures": 0, "late": 0, "seconds": 0}])["problem"])
 
     def test_the_verdict_of_the_voice_beside_the_face(self) -> None:
@@ -149,6 +175,68 @@ class TheNumbers(unittest.TestCase):
         self.assertRegex(beside.verdict(slow, talks)["why"], "22.0 pictures a second beside the voice.*90 of 150")
         self.assertIs(beside.verdict(face, {"problem": "The graphics memory is not enough"})["fits"], False)
         self.assertIsNone(beside.verdict(face | {"stand_in": True}, talks)["fits"])
+
+
+class Drop:
+    """A line that carries only so many bytes a second, between this PC and the face server."""
+
+    def __init__(self, address: str, bytes_a_second: float) -> None:
+        self.carried = 0  # bytes that came back through it
+        self.to, self.speed, self.door = address, bytes_a_second, socket.create_server(("127.0.0.1", 0))
+        self.address = f"127.0.0.1:{self.door.getsockname()[1]}"
+        threading.Thread(target=self._one, daemon=True).start()
+
+    def _one(self) -> None:
+        here, _ = self.door.accept()
+        host, _, port = self.to.rpartition(":")
+        there = socket.create_connection((host, int(port)))
+        for s in (here, there):
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 15)
+
+        def copy(a: socket.socket, b: socket.socket, slowly: bool) -> None:
+            try:
+                while piece := a.recv(1 << 13):
+                    b.sendall(piece)
+                    if slowly:
+                        self.carried += len(piece)
+                        time.sleep(len(piece) / self.speed)
+            except OSError:
+                pass
+            b.close()
+        threading.Thread(target=copy, args=(here, there, False), daemon=True).start()
+        copy(there, here, True)
+
+
+class TheLine(unittest.TestCase):
+    """The face server with drawn pictures behind a slow line: what it draws, and what arrives."""
+
+    def setUp(self) -> None:
+        self.room = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.room, True)
+        self.heard = sound(self.room / "heard.wav", 6)
+        luck = np.random.default_rng(1)  # a picture with something in it: a plain one is 3 kB at any quality
+        self.start = self.room / "start.png"
+        Image.fromarray(luck.integers(90, 160, (64, 64, 3), np.uint8)).resize((512, 512), Image.BICUBIC).save(self.start)
+
+    def test_a_slow_line_is_not_taken_for_a_slow_card(self) -> None:
+        with class_try.drawn_server() as address, mock.patch.object(class_try, "SENTENCE", 3.0):
+            quick = class_try.measure(address, self.heard, self.start, 0.1)
+            slow = class_try.measure(Drop(address, 10 * quick["kb"] * 1000).address, self.heard, self.start, 0.1)
+        self.assertLess(slow["per_second"], 20, slow)
+        self.assertGreater(slow["card_per_second"], 100, slow)
+        self.assertEqual(slow["kb"], quick["kb"])
+        said = class_try.verdict([slow | {"way": "a card"}])
+        self.assertEqual((said["good"], said["card"], said["line"]), (False, True, False), said)
+
+    def test_a_picture_fits_through_a_normal_line(self) -> None:
+        """Smaller than at quality 90, which was 8 megabits a second for the real face."""
+        seen = np.asarray(Image.open(self.start).convert("RGB"))
+        at_90 = len(cv2.imencode(".jpg", seen[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 90])[1]) / 1000
+        with class_try.drawn_server() as address, mock.patch.object(class_try, "SENTENCE", 3.0):
+            line = Drop(address, 1e12)
+            seen = class_try.measure(line.address, self.heard, self.start, 0.05)
+        self.assertLess(line.carried / seen["pictures"] / 1000, 0.7 * at_90, "counted in the line")
+        self.assertAlmostEqual(seen["kb"], line.carried / seen["pictures"] / 1000, delta=1.5)
 
 
 class VoiceBeside(AtModal):
@@ -190,9 +278,6 @@ class TheDoor(unittest.TestCase):
             def ask(self, q):
                 asked.append(q | {"bytes": Path(q["like"]).stat().st_size})
                 return super().ask(q)
-
-        import socket
-        import tempfile
 
         room = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, room, True)

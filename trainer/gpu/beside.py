@@ -49,13 +49,13 @@ def step(shown: Callable[[str], None] = print, only_cost: bool = False) -> list[
     from .speaking import left_of
 
     if only_cost:
-        return [expected()]
+        return [expected() | cloud.told(expected(), "beside")]
     _, folder = prompt14.avatar()
     if not any((folder / "lesson").glob("try-*/spoken/*.wav")):  # the face speaks it; without it the card would only say so, and that is paid too
         raise cloud.Refused("This avatar has no sample lesson in its own voice yet, and the face speaks that one in the test.")
     most = left_of("beside", cloud.ledger(), "t")
     run = prompt14.named(RUN, "t", "beside")
-    shown(json.dumps({"run": run, "expected": expected(), "wall": round(most, 2)}))
+    shown(json.dumps({"run": run} | cloud.told(expected(), "beside", most)))
     if not any(e.get("open") and e.get("word") == "beside" for e in cloud.ledger()["steps"]):
         prompt14.upload_avatar(folder, shown)
     entry = cloud.gpu_step("t", "beside", {"run": run, "minutes": MINUTES}, shown, dollars=most)

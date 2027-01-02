@@ -352,16 +352,17 @@ def voice_there() -> None:
         raise cloud.Refused("VoxCPM2, the only voice for Hebrew, is not whole on the Volume uavatar-models. First: python -m trainer gpu fill voice (no card). Nothing was started.")
 
 
-def image_there(shown: Callable[[str], None]) -> None:
-    """The software of this run is put together at Modal before the card's time begins: that time has a fixed end, and building can take many minutes of it. When it lies there already, it is over in seconds."""
+def image_there(shown: Callable[[str], None], program: Path = LIVE, env: dict | None = None) -> None:
+    """The software of this run is put together at Modal before the card's time begins: that time has a fixed end, and building can take many minutes of it. When it lies there already, it is over in seconds.
+    `program`, `env`: another program with the word "build", and its settings: the one of a live class (class_try.py)."""
     if cloud.ASKS and not cloud.ASKS("The software of this run is put together at Modal now, without a card. When it lies there already, that takes seconds, else perhaps 15 minutes."):
         raise cloud.Refused("There was no yes. Nothing was started.")
     shown("The software is put together. No card runs yet.")
-    env = as_live({"deadline": 600, "start": "build", "portrait": ""}, cloud.environment())[1]
+    env = env or as_live({"deadline": 600, "start": "build", "portrait": ""}, cloud.environment())[1]
     seen = sys.stdout is not None and sys.stdout.isatty() and not keys.made_up()
     began = time.monotonic()
     try:
-        done = subprocess.run([cloud.python(), "-X", "utf8", LIVE, "build", "--yes"], cwd=REPO, env=env, stdin=subprocess.DEVNULL, stdout=None if seen else subprocess.PIPE, stderr=None if seen else subprocess.STDOUT, encoding="utf-8", errors="replace",
+        done = subprocess.run([cloud.python(), "-X", "utf8", program, "build", "--yes"], cwd=REPO, env=env, stdin=subprocess.DEVNULL, stdout=None if seen else subprocess.PIPE, stderr=None if seen else subprocess.STDOUT, encoding="utf-8", errors="replace",
                               timeout=3600, creationflags=0 if seen else no_window())
         why = "" if done.returncode == 0 else "its program ended with a fault" + ("" if seen else f": {keys.hide(' | '.join((done.stdout or '').splitlines()[-3:]))[:400]}")
     except subprocess.TimeoutExpired:

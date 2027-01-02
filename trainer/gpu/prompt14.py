@@ -69,7 +69,7 @@ def twelve() -> list[str]:
     return ids
 
 
-CHANGEABLE = ("both_ways", "back_text")  # settings that a --changes file may set for a clip: the way back made too, instead of the way there backwards
+CHANGEABLE = ("both_ways", "back_text", "half_way")  # settings that a --changes file may set for a clip: the way back made too, instead of the way there backwards; half_way false: a turn in one piece
 
 
 KEEP = (" Calm friendly face, the lips are closed. Keep the face, the hair, the beard, the clothes, the feet and the place and the size of the {person} exactly as in the first"
@@ -163,6 +163,8 @@ def clip_jobs(a: Avatar, folder: Path, ids: list[str], run: str, changes: dict |
         step, kind, r, needs, inputs, settings = rows[id]
         inputs, settings, wanted = dict(inputs), dict(settings), (changes or {}).get(id, {})
         settings = changed(settings, wanted)
+        if settings.get("half_way") is False:  # in one piece from the first to the last picture: no picture of him half turned is made, so nothing of it is sent
+            inputs = {k: v for k, v in inputs.items() if k not in ("half", "writing", "turn")}
         if frames:  # step a: the same kind of clip, very short
             settings["frames"] = min(int(settings.get("frames", frames)), frames)
         later = {}
