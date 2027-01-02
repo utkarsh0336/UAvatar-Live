@@ -45,6 +45,18 @@ One system for the four internal panels Admin, Dev, Quality and Live. Code: `fro
 | Drawer, dialog | the project's own `Dialog` (native `<dialog>`), dressed here |
 | States | loading, empty, error, no access, switched off: one part each, for every page (`Page`) |
 
+## Two looks
+
+`data-look="light|dark"` on `<html>`, set in `index.html` before the first picture, kept in `localStorage` (`uav-panels-look`). Light is the start. The button (sun or moon) is in the top bar, at the door and at the sign-in; on a phone in the account menu. Only tokens change, no part has rules of its own.
+
+| Token | Light | Dark |
+|---|---|---|
+| `--desk`, `--paper` | #fafafb, #fff | #121116, #19181e; what floats #1f1e25 |
+| `--stage` (lines, links, marks) | violet 700 | #b3a0fb |
+| `--fill` (filled button, white word on it) | violet 700 | #7442dc |
+| `--on-ink` | white | the paper: message and count are light on dark |
+| `--backdrop` (behind a drawn avatar) | #f4f4f6 | #6a6775, so that dark hair stays visible |
+
 ## Decisions
 
 | Decision | Why | Date |

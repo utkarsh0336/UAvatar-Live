@@ -9,13 +9,15 @@ const here = dirname(fileURLToPath(import.meta.url)), axe = readFileSync(createR
 const url = process.env.URL ?? pathToFileURL(resolve(here, "../dist/index.html")).href, only = process.argv[2];
 const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", args: ["--disable-gpu"] }); // the GPU may be busy with a render
 const bad = new Map(), say = (what, where) => bad.set(what, [...(bad.get(what) ?? []), where]);
+const look0 = process.env.LOOK ?? "light"; // LOOK=dark: the dark look
+const [slice, slices] = (process.env.SLICE ?? "0/1").split("/").map(Number); // SLICE=0/4 to 3/4: the dialogs in four runs beside each other
 const part = process.argv[3]; // one panel only
 const ME = { admin: "mira", dev: "tomas", quality: "leila", live: "amara" }, KEY = "uav-panels-1", PANELS = Object.keys(ME).filter((p) => !part || p === part);
 async function open(width, height, me = ME) {
   const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce", hasTouch: width < 600 }), page = await ctx.newPage();
   page.setDefaultTimeout(8000); page.where = "start"; page.on("pageerror", (e) => say(`error: ${e.message.slice(0, 160)}`, page.where)); page.on("console", (m) => m.type() === "error" && say(`console: ${m.text().slice(0, 160)}`, page.where));
   page.on("request", (r) => { if (!/^(file|data|blob):/.test(r.url()) && !r.url().startsWith("http://127.0.0.1")) say(`asks the network: ${r.url().slice(0, 80)}`, page.where); });
-  await page.addInitScript(axe); await page.goto(url);
+  await page.addInitScript(axe); await page.addInitScript((v) => { try { localStorage.setItem("uav-panels-look", v); } catch { /* an empty page */ } }, look0); await page.goto(url);
   page.fresh = async () => { await page.evaluate(([k, me]) => { const s = JSON.parse(sessionStorage.getItem(k)); s.me = me; sessionStorage.setItem(k, JSON.stringify(s)); }, [KEY, me]); await page.reload(); };
   await page.fresh(); page.first = await page.evaluate((k) => sessionStorage.getItem(k), KEY); return page;
 }
@@ -46,7 +48,7 @@ async function crawl(page, panel, full) {
 /** Every button of one view. Chrome itself sometimes dies in this long run (never at the same place): then the view is done once more, and only a second failure counts. */
 async function dialogs(w, high, panel) {
   const per = {}; // two of a kind are enough: every organization has the same buttons
-  for (const h of [...found].filter((x) => x.startsWith(`${panel}-`) && !x.endsWith("--new") && (!x.includes("--") || (per[x.split("--")[0]] = (per[x.split("--")[0]] ?? 0) + 1) < 3))) for (let t = 0; t < Math.max(1, tabs.get(h) ?? 1); t++) for (let go = 1; go < 3; go++) {
+  for (const h of [...found].filter((x) => x.startsWith(`${panel}-`) && !x.endsWith("--new") && (!x.includes("--") || (per[x.split("--")[0]] = (per[x.split("--")[0]] ?? 0) + 1) < 3)).filter((_, i) => i % slices === slice)) for (let t = 0; t < Math.max(1, tabs.get(h) ?? 1); t++) for (let go = 1; go < 3; go++) {
     const page = await open(w, high); page.on("crash", () => {}); let dead; const gone = new Promise((_, no) => page.on("crash", () => no(new Error("the browser page died"))));
     try { await Promise.race([buttons(page, h, t, w < 600), gone]); dead = false; } catch (e) { dead = true; again++; if (go === 2) say(`fails twice: ${e.message.split("\n")[0]}`, page.where); }
     await Promise.race([page.context().close().catch(() => {}), new Promise((ok) => setTimeout(ok, 1500))]); if (!dead) break;

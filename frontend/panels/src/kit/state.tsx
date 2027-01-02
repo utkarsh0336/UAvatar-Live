@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useReducer, useState, useSyncExternalStore, type ReactNode } from "react";
 import { me, no, reduce, start, why, type Act, type Mod, type PanelId, type State } from "../model";
 
 /** Everybody of a team looks at the same link; what one person clicks stays in their own browser. */
@@ -24,3 +24,11 @@ export function Provider({ children }: { children: (place: ReturnType<typeof rea
 /** Rows of the module that is chosen at the top. */
 export const useRows = (col: string) => { const { s, mod } = useKit(); return useMemo(() => s.rows[col]!.filter((r) => mod === "all" || (r.mods ? r.mods.includes(mod) : !r.mod || r.mod === mod || r.mod === "all")), [s.rows, col, mod]); };
 export const useReleases = () => { const { s, mod } = useKit(); return useMemo(() => s.releases.filter((r) => mod === "all" || r.mod === mod), [s.releases, mod]); };
+
+/** Light or dark. The choice stays on this device; index.html sets it before the first picture. */
+export const LOOK = "uav-panels-look";
+const isDark = () => document.documentElement.dataset.look === "dark";
+export function useLook(): [boolean, () => void] {
+  const dark = useSyncExternalStore((on) => { addEventListener("look", on); return () => removeEventListener("look", on); }, isDark);
+  return [dark, () => { const next = isDark() ? "light" : "dark"; document.documentElement.dataset.look = next; try { localStorage.setItem(LOOK, next); } catch { /* private window: it holds until the page is closed */ } dispatchEvent(new Event("look")); }];
+}

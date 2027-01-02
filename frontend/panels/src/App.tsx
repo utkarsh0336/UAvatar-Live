@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Brand } from "../../src/components/Brand";
 import { Icon } from "./kit/icons";
 import { A, Ask, Blank, Btn, Face, Man, Mini, NoAccess, Page, Pop, Sheet, St, type PageProps } from "./kit/kit";
-import { go, useKit, type Preview } from "./kit/state";
+import { go, useKit, useLook, type Preview } from "./kit/state";
 import { me, MOD_NAME, nextStep, PANEL_NAME, PEOPLE, type Mod, type PanelId } from "./model";
 import { PANELS, pagesOf } from "./nav";
 import { ADMIN } from "./pages/admin";
@@ -27,7 +27,7 @@ function Door() {
   useEffect(() => { document.title = "UAvatar — Management Panels"; }, []);
   const open = () => { act({ t: "guide", on: true }); if (s.me[step.panel] !== PEOPLE[step.panel][0]!.id) act({ t: "sign", panel: step.panel, person: PEOPLE[step.panel][0]!.id }); go(step.to); };
   return <main className="door"><div className="door__in">
-    <div className="row between wrap"><span className="row"><Brand tone="dark" /><b style={{ fontSize: 14 }}>UAvatar</b></span><span className="sub">Design prototype, 2 January 2027. All names, numbers and results are made up.</span></div>
+    <div className="row between wrap"><span className="row"><Brand tone="dark" /><b style={{ fontSize: 14 }}>UAvatar</b></span><span className="row"><span className="sub">Design prototype, 2 January 2027. All names, numbers and results are made up.</span><Look /></span></div>
     <header><h1>Management panels</h1><p className="mut" style={{ marginTop: 4, maxWidth: "70ch" }}>Four panels with their own people and rights. They meet in one thing: the exact version of an avatar that goes from development to live calls.</p></header>
     <nav className="door__p" aria-label="Panels">{PANELS.map((p) => <a key={p.id} href={`#${p.id}`}><Icon name={p.icon} size={22} /><h2>{p.name} Panel</h2><p>{p.does}</p><span><small style={{ display: "block" }}>{p.not} · {pagesOf(p.id).length} pages</small><span className="link row" style={{ gap: 4 }}>{s.me[p.id] ? `Continue as ${me(s, p.id).name}` : "Sign in"}<Icon name="arrowRight" size={14} /></span></span></a>)}</nav>
     <section className="box"><div className="box__h"><div><h2>Follow one release through all four panels</h2><p>Nancy gets a new voice. Eight steps, about five minutes; each opens the right panel with the right person.</p></div><div className="row wrap"><Btn v="main" icon="play" onClick={open}>{step.n === 1 && !r ? "Start the walkthrough" : `Go on with step ${step.n}`}</Btn></div></div>
@@ -35,11 +35,12 @@ function Door() {
   </div></main>;
 }
 
+function Look() { const [dark, turn] = useLook(); return <Btn v="quiet" icon={dark ? "sun" : "moon"} label={dark ? "Change to the light look" : "Change to the dark look"} onClick={turn} />; }
 function SignIn({ panel }: { panel: PanelId }) {
   const { act } = useKit(), def = PANELS.find((p) => p.id === panel)!, [who, setWho] = useState(PEOPLE[panel][0]!.id);
   useEffect(() => { document.title = `Sign in · ${def.name} · UAvatar`; }, [panel]);
   return <main className="door"><div className="gate"><div>
-    <A to="" className="row mut"><Icon name="arrowLeft" size={14} />All panels</A>
+    <div className="row between"><A to="" className="row mut"><Icon name="arrowLeft" size={14} />All panels</A><Look /></div>
     <header className="row top"><Brand tone="dark" /><div><h1 style={{ fontSize: 20 }}>{def.name} Panel</h1><p className="mut">{def.does}</p></div></header>
     <form className="col" onSubmit={(e) => { e.preventDefault(); act({ t: "sign", panel, person: who }); if (!location.hash.includes(`${panel}-`)) go(`${panel}-dashboard`); }}>
       <fieldset className="field"><legend style={{ marginBottom: 6 }}>Sign in as</legend><div className="pick">{PEOPLE[panel].map((p) => <label key={p.id}><input type="radio" name="who" checked={who === p.id} onChange={() => setWho(p.id)} /><Man name={p.name} /><span><b>{p.name}</b><small>{p.role}. {p.note}.</small></span></label>)}</div></fieldset>
@@ -53,7 +54,7 @@ function Menu({ panel, page, close }: { panel: PanelId; page: string; close?: ()
 }
 
 function Frame({ panel, page }: { panel: PanelId; page: string }) {
-  const { s, act, mod, setMod, preview, setPreview, who } = useKit(), def = PANELS.find((p) => p.id === panel)!, [slim, setSlim] = useState(false), [menu, setMenu] = useState(false), [find, setFind] = useState(false), [reset, setReset] = useState(false);
+  const { s, act, mod, setMod, preview, setPreview, who } = useKit(), def = PANELS.find((p) => p.id === panel)!, [slim, setSlim] = useState(false), [menu, setMenu] = useState(false), [find, setFind] = useState(false), [reset, setReset] = useState(false), [dark, turn] = useLook();
   const Body = PAGES[panel][page], ok = allowed(panel, page, who), news = s.rows.audit!.length - s.seen;
   useEffect(() => { const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setFind(true); } }; addEventListener("keydown", key); return () => removeEventListener("keydown", key); }, []);
   const top = <div className="side__top"><Brand tone="dark" /><b>UAvatar</b></div>;
@@ -67,8 +68,9 @@ function Frame({ panel, page }: { panel: PanelId; page: string }) {
         <Pop left label="Module" button={(p) => <button type="button" className="btn quiet sm" {...p}>{mod === "all" ? <span>All<span className="hide-s"> modules</span></span> : MOD_NAME[mod]}<Icon name="chevronDown" size={14} /></button>}>{(close) => <div className="menu" role="group">{(["all", "sales", "education", "training"] as const).map((m) => <button key={m} type="button" role="menuitemradio" aria-checked={mod === m} onClick={() => { setMod(m); close(); }}>{mod === m ? <Icon name="check" size={14} /> : <span style={{ width: 14 }} />}{m === "all" ? "All modules" : MOD_NAME[m as Mod]}</button>)}<hr />{["Healthcare", "Consultancy"].map((m) => <button key={m} type="button" disabled><Icon name="lock" size={14} />{m}<small style={{ marginInlineStart: "auto" }}>Planned</small></button>)}</div>}</Pop>
         <button type="button" className="bar__find" onClick={() => setFind(true)} aria-label="Search pages, avatars, versions Ctrl K"><Icon name="search" size={15} /><span>Search pages, avatars, versions</span>{" "}<kbd>Ctrl K</kbd></button>
         <Pop label="About this demo" button={(p) => <button type="button" className="demo" {...p}>Demo<span className="hide-s"> data</span></button>}>{(close) => <><div className="in1 col s"><b>Everything here is made up</b><p className="sub">Companies, people, numbers and test results are fictional. Actions change only this page in your browser. Nothing is a measurement of UAvatar.</p><label className="field"><span>Show every page as</span><select className="in" value={preview} onChange={(e) => { setPreview(e.target.value as Preview); close(); }}>{[["normal", "With demo data"], ["loading", "Loading"], ["empty", "Empty"], ["error", "Error"], ["denied", "No access"]].map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label></div><div className="menu" style={{ borderTop: "1px solid var(--seam)" }}><button type="button" onClick={() => { act({ t: "guide", on: !s.guide }); close(); }}><Icon name="play" />{s.guide ? "Hide the walkthrough" : "Show the walkthrough"}</button><button type="button" onClick={() => { setReset(true); close(); }}><Icon name="undo" />Set the demo back</button></div></>}</Pop>
+        <span className="hide-m"><Look /></span>
         <Pop label="Notifications" button={(p) => <button type="button" className={`btn quiet icon${news ? " dot" : ""}`} aria-label={`Notifications${news ? `, ${news} new` : ""}`} {...p}><Icon name="bell" /></button>}>{(close) => <><div className="in1 row between"><b>Notifications</b><Btn small v="quiet" onClick={() => act({ t: "seen" })}>Mark as read</Btn></div><ul className="list" style={{ borderTop: "1px solid var(--seam)" }}>{s.rows.audit!.slice(0, 7).map((x, i) => <li key={x.id}><Man name={x.who} /><span className="grow"><b>{x.what}</b><small>{x.text}. {x.at}</small></span>{i < news && <span className="sr">new</span>}{i < news && <span style={{ width: 7, height: 7, borderRadius: 4, background: "var(--stage)" }} />}</li>)}</ul><div className="in1"><A to={`${panel}-account`} className="link"><span onClick={close}>All activity</span></A></div></>}</Pop>
-        <Pop label="Account" button={(p) => <button type="button" className="btn quiet icon" aria-label={`Account of ${who.name}`} {...p}><Man name={who.name} /></button>}>{(close) => <><div className="in1 row"><Man name={who.name} /><span><b>{who.name}</b><small style={{ display: "block" }}>{who.role}</small></span></div><div className="menu" style={{ borderTop: "1px solid var(--seam)" }}><a href={`#${panel}-account`} onClick={close}><Icon name="people" />Account and activity</a><button type="button" onClick={() => act({ t: "sign", panel })}><Icon name="back" />Sign in as somebody else</button><a href="#"><Icon name="out" />All panels</a></div></>}</Pop>
+        <Pop label="Account" button={(p) => <button type="button" className="btn quiet icon" aria-label={`Account of ${who.name}`} {...p}><Man name={who.name} /></button>}>{(close) => <><div className="in1 row"><Man name={who.name} /><span><b>{who.name}</b><small style={{ display: "block" }}>{who.role}</small></span></div><div className="menu" style={{ borderTop: "1px solid var(--seam)" }}><a href={`#${panel}-account`} onClick={close}><Icon name="people" />Account and activity</a><button type="button" onClick={() => { turn(); close(); }}><Icon name={dark ? "sun" : "moon"} />{dark ? "Light look" : "Dark look"}</button><button type="button" onClick={() => act({ t: "sign", panel })}><Icon name="back" />Sign in as somebody else</button><a href="#"><Icon name="out" />All panels</a></div></>}</Pop>
       </header>
       <main className="main"><div className="main__in">
         <Guide />

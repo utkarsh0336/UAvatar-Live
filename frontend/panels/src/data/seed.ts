@@ -51,7 +51,7 @@ const rel = (avatar: string, name: string, part: Part, version: string, mod: Mod
   return { ...base, id: `${avatar}-${part}-${version}`.toLowerCase().replaceAll(".", "-"), mod, status, fp, author, created, evidence: ["Draft", "In Development"].includes(status) ? [] : ["Test notes", "Before and after clips", "Change list"], results: done ? passed(mod, [], Object.fromEntries(TESTS.map((t) => [t.id, { at: passedAt.replace("11:40", "10:30") }]))) : {}, certified: done ? { fp, who: "Leila Haddad", at: passedAt } : undefined, released: out ? { fp, who: "Mira Solberg", at: freeAt } : undefined, share: status === "Live" ? 100 : -1, steps, ...x };
 };
 const releases: Release[] = [
-  rel("jarvis", "Jarvis", "Knowledge", "1.8.0", "training", "Under Review", "Kofi Mensah", "31 Dec, 10:30", ["Warehouse safety course, 42 new cards", "Shorter answers for follow-ups"], { base: "1.7.2", results: passed("training", ["VB-04", "KA-02", "PF-04", "SP-01"], { "VB-01": { source: "Stand-in", value: "310 ms with a made-up caller" } }) }),
+  rel("jarvis", "Jarvis", "Knowledge", "1.8.0", "training", "Under Review", "Kofi Mensah", "31 Dec, 10:30", ["Warehouse safety course, 42 new cards", "Shorter answers for follow-ups"], { base: "1.7.2", results: passed("training", ["VB-04", "KA-02", "PF-04", "SP-01"], { "VB-01": { source: "Stand-in", value: "280 ms with a made-up caller" } }) }),
   rel("eitan", "Eitan", "Behaviour", "0.9.2", "education", "Changes Requested", "Ines Duarte", "29 Dec, 12:15", ["Calmer turn from the board to the class", "Waits longer after a question"], { base: "0.9.1", results: { ...passed("education", ["PF-03", "PF-04"]), "VQ-03": { state: "fail", value: "The hand bends wrongly while turning", source: "Reviewer", by: "Jonas Weber", at: "1 Jan, 11:20" } }, note: undefined } as Partial<Release>),
   rel("nancy", "Nancy", "Knowledge", "5.1.0", "sales", "Approved", "Kofi Mensah", "28 Dec, 09:40", ["Three new product lines of Arvena Devices", "Prices are never guessed"], { base: "5.0.2" }),
   rel("sofia", "Sofia", "Knowledge", "3.2.0", "sales", "Ready for Release", "Kofi Mensah", "27 Dec, 14:00", ["Answers about the three modules", "Says sooner that she does not know"], { base: "3.1.0" }),
@@ -202,7 +202,7 @@ const rows: Record<string, Row[]> = {
     J-203|Front photo to five sides|Pictures|education|noa|100|Done|Workstation GPU|0|Free|28 Dec, 19:12`),
   defects: table("id title rel test gate mod severity status owner at", `
     D-117|The hand bends wrongly while he turns to the board|eitan-behaviour-0-9-2|VQ-03|visual|education|High|Open|Ines Duarte|1 Jan, 11:20
-    D-116|Stop takes 310 ms with a made-up caller|jarvis-knowledge-1-8-0|VB-01|voice|training|Medium|Open|Ines Duarte|1 Jan, 16:22
+    D-116|Stop takes 280 ms with a made-up caller|jarvis-knowledge-1-8-0|VB-01|voice|training|Medium|Open|Ines Duarte|1 Jan, 16:22
     D-115|Two wordings of “return” find no card|nancy-knowledge-5-1-0|KA-02|knowledge|sales|Medium|Resolved|Kofi Mensah|29 Dec, 13:10
     D-114|Arabic numbers jump to the wrong side|eitan-voice-1-2-0|FT-04|functional|education|High|Ready for retest|Ines Duarte|30 Dec, 10:45
     D-113|Smile in “I am sorry to hear that”|nancy-behaviour-1-3-0|VQ-04|visual|sales|Low|Resolved|Ines Duarte|11 Dec, 09:30`).map((d) => ({ ...d, steps: [] })),
