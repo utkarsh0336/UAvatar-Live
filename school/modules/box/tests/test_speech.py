@@ -307,8 +307,16 @@ def test_what_may_not_be_passed_on_is_not_on_the_stick_and_every_licence_has_a_n
     assert (tmp / "with/speech/packages/ctranslate2/msvcp140.dll").read_text("utf-8") == "of Microsoft", "a fresh Windows has not got this library"
     names = (tmp / "with/speech/LICENCES.txt").read_text("utf-8")
     assert "whisper-base.en: mit" in names and "faster_whisper 1.2.1: MIT" in names and "numpy 2.5.4: BSD-3-Clause" in names and "No file of it is here" in names
-    assert "has to be laid beside" in next(x for x in names.splitlines() if x.startswith("whisper-base.en")) and "has to be laid beside" not in next(x for x in names.splitlines() if x.startswith("numpy"))
-    assert {"licences/faster_whisper/LICENSE", "licences/numpy/licenses-LICENSE.txt"} <= there
+    assert "has to be laid beside" not in names, "the text that the maker of the model left out is one of ours"
+    assert {"licences/faster_whisper/LICENSE", "licences/numpy/licenses-LICENSE.txt", "licences/model/LICENSE"} <= there and "OpenAI" in (tmp / "with/speech/licences/model/LICENSE").read_text("utf-8")
+    assert {f.stem for f in pack.TEXTS.glob("*.txt")} == {"model", "ctranslate2", "tokenizers"}
+
+
+def test_a_licence_without_its_text_is_said(small, monkeypatch):
+    tmp, pages, heard = small
+    monkeypatch.setattr(pack, "TEXTS", tmp / "nothing")
+    pack.pack(tmp / "with", pages, heard)
+    assert "has to be laid beside" in next(x for x in (tmp / "with/speech/LICENCES.txt").read_text("utf-8").splitlines() if x.startswith("whisper-base.en"))
 
 
 def test_an_ear_that_is_not_there_or_of_another_python_is_said_before_anything_is_copied(small, tmp_path):
