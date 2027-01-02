@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 from ..contract import Avatar, Lesson, LessonStep
 from ..live.room import look
 from ..files import gone, write
-from ..live import school
+from ..live import reactions, school
 from ..live.sentences import tone_of
 from ..live.speech import MOST_SOUND, Speech, Spoken, slower
 from ..live.spoken import in_words
@@ -85,6 +85,8 @@ class Say(BaseModel):
     own: bool = True
     """False: in the voice of the stand-in, because this lesson was spoken by it. A class never hears two voices for one teacher."""
     pace: float = Field(1.0, ge=0.6, le=1.6)
+    manner: Literal["", "warm", "clear"] = ""
+    """What the moment adds to the tone: warm after an answer that was checked and is right, clear after a wrong one or when somebody asked for it slower. Only with TRAINER_REACTIONS=1."""
     language: str = Field("", max_length=10)
     """Of the class: for a sentence with nothing but figures in it."""
 
@@ -167,7 +169,8 @@ class Lessons:
     def say(self, id: str, what: Say) -> Response:
         """204: no voice here can say it, and the class reads it."""
         text = in_words(what.text, what.language)
-        made = self._speech(id).speak(text, what.tone or tone_of(text), own=what.own, pace=what.pace)
+        manner = f"+{what.manner}" if what.manner and reactions.on() else ""
+        made = self._speech(id).speak(text, (what.tone or tone_of(text)) + manner, own=what.own, pace=what.pace)
         if not made.sound:
             return Response(status_code=204)
         return Response(made.sound, media_type="audio/wav", headers={"X-Seconds": str(made.seconds), "X-Practice": "1" if made.stand_in or self._speech(id).own is None else "0"})

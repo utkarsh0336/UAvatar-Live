@@ -26,9 +26,9 @@ from pydantic import BaseModel, ValidationError
 
 from ..contract.models import Cue, FacePicture
 from ..video import cv2
-from . import faces
+from . import faces, reactions, rules
 from .face import PER_SECOND, Face, PracticeFace, ServerFace
-from .faces import Faces, Sentence
+from .faces import Faces, Look, Sentence
 from .school_words import ClassAnswer, ClassClock, ClassHello, ClassHush, ClassPlan, FromClass
 
 BURST, QUICKER = 3.0, 1.5  # an answer: so many seconds of pictures at once, then so many times as quickly as he speaks. Else one sentence filled the line of every screen
@@ -68,7 +68,8 @@ class ClassFaces(Faces):
         elif isinstance(m, ClassClock):
             self._set(m)
         elif isinstance(m, ClassAnswer) and sound:
-            self.answers.append(Sentence(m.id, sound, None))
+            looks = [Look(0, rules.MOST, m.expression)] if m.expression and reactions.on() else []  # the school says it only after it has checked the answer
+            self.answers.append(Sentence(m.id, sound, None, looks=looks))
         elif isinstance(m, ClassHush):
             self.answers.clear()
             self.began.clear()

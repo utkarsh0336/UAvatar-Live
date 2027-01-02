@@ -18,8 +18,6 @@ from collections.abc import Collection
 from collections import deque
 from dataclasses import dataclass
 
-import numpy as np
-
 RATE, FRAME = 16000, 320  # 16 bit, one channel, 20 ms a piece: what the microphone of the page sends
 BEGIN = 5  # pieces of voice (0.1 s) until a student begins. With the 0.08 s of fading out in the page (FADE) he is silent within 0.25 s
 FADE = 0.08  # seconds in which he falls silent when he is interrupted: no word is cut hard (the page: asking.ts, the recordings: students.py)
@@ -115,6 +113,7 @@ class Listener:
         self.levels: deque[float] = deque(maxlen=STEADY)  # the loudness during a turn: a voice goes up and down, a fan or a street does not
 
     def level(self, piece: bytes) -> float:
+        import numpy as np  # only where a sound is heard: the school reads the rules of a lesson without it (tests/test_imports.py)
         s = np.frombuffer(piece[:len(piece) // 2 * 2], "<i2").astype(np.float32) / 32768
         return float(np.sqrt(np.mean(s * s))) if len(s) else 0.0
 
@@ -122,6 +121,7 @@ class Listener:
         return level > max(2.2 * self.floor, 0.008) * self.loud
 
     def piece(self, piece: bytes) -> str | None:
+        import numpy as np
         level = self.level(piece)
         if len(self.first) < WARM:  # the first half second: the quieter part of it is the room, also when somebody speaks already
             self.first.append(level)
@@ -470,6 +470,7 @@ class Line:
     pause: float  # seconds of silence before it
     tone: str = "calm"
     pace: float = 1.0  # so many times as long as usual: 1.2 after "slower"
+    manner: str = ""  # what the moment adds to the tone (reactions.voice): only with TRAINER_REACTIONS=1
 
 
 RESULT = re.compile(r"\b(so|that means|which means|then|the answer is|equals|is)\b[^,.]*\b(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten|"

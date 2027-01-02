@@ -2471,6 +2471,7 @@
       "plan": "#/components/schemas/Plan",
       "problem": "#/components/schemas/LiveProblem",
       "react": "#/components/schemas/React",
+      "reaction": "#/components/schemas/Reaction",
       "side_note": "#/components/schemas/SideNote",
       "sound": "#/components/schemas/Sound",
       "status": "#/components/schemas/Status",
@@ -2505,6 +2506,9 @@
      },
      {
       "$ref": "#/components/schemas/React"
+     },
+     {
+      "$ref": "#/components/schemas/Reaction"
      },
      {
       "$ref": "#/components/schemas/Status"
@@ -3895,6 +3899,164 @@
      "what",
      "id",
      "why"
+    ],
+    "type": "object"
+   },
+   "Reaction": {
+    "additionalProperties": false,
+    "description": "One small reaction while he listens, thinks or speaks, timed by the sound (docs/REACTIONS.md). Only with TRAINER_REACTIONS=1, and only to a page that said\nthat it can read it. The last three fields say what this avatar has for it; who does not know them draws the reaction in his own way.",
+    "properties": {
+     "type": {
+      "const": "reaction",
+      "type": "string"
+     },
+     "v": {
+      "const": 1,
+      "default": 1,
+      "type": "integer"
+     },
+     "session_id": {
+      "maxLength": 64,
+      "minLength": 1,
+      "type": "string"
+     },
+     "turn_id": {
+      "minimum": 0,
+      "type": "integer"
+     },
+     "clause_id": {
+      "minimum": 0,
+      "type": "integer"
+     },
+     "phase": {
+      "enum": [
+       "listening",
+       "thinking",
+       "speaking"
+      ],
+      "type": "string"
+     },
+     "reaction": {
+      "enum": [
+       "nod",
+       "double_nod",
+       "slow_lids",
+       "brow_raise",
+       "warm_smile",
+       "soft_concern",
+       "brief_surprise",
+       "head_tilt",
+       "still",
+       "firm"
+      ],
+      "type": "string"
+     },
+     "emotion": {
+      "description": "His own manner. Never a statement about a student.",
+      "enum": [
+       "neutral",
+       "glad",
+       "serious",
+       "surprised",
+       "curious"
+      ],
+      "type": "string"
+     },
+     "intensity": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+     },
+     "attack_ms": {
+      "maximum": 1500,
+      "minimum": 60,
+      "type": "integer"
+     },
+     "hold_ms": {
+      "maximum": 8000,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "release_ms": {
+      "maximum": 3000,
+      "minimum": 80,
+      "type": "integer"
+     },
+     "clock": {
+      "description": "input: the sound of the student since the talk was opened. output: what was heard of this answer.",
+      "enum": [
+       "input",
+       "output"
+      ],
+      "type": "string"
+     },
+     "offset_samples": {
+      "minimum": 0,
+      "type": "integer"
+     },
+     "sample_rate": {
+      "maximum": 48000,
+      "minimum": 8000,
+      "type": "integer"
+     },
+     "expires_ms": {
+      "maximum": 5000,
+      "minimum": 100,
+      "type": "integer"
+     },
+     "confidence": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+     },
+     "source": {
+      "enum": [
+       "words",
+       "pause",
+       "opt_in_sign",
+       "lesson",
+       "answer_text"
+      ],
+      "type": "string"
+     },
+     "answer": {
+      "default": "",
+      "description": "The answer whose sound is the clock (Sound.question); \"\" for the clock input.",
+      "type": "string"
+     },
+     "expression": {
+      "default": "",
+      "description": "The id of the expression that comes nearest to it.",
+      "type": "string"
+     },
+     "movement": {
+      "default": "",
+      "description": "The id of a movement from the present pose, or \"\": only the face.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "v",
+     "session_id",
+     "turn_id",
+     "clause_id",
+     "phase",
+     "reaction",
+     "emotion",
+     "intensity",
+     "attack_ms",
+     "hold_ms",
+     "release_ms",
+     "clock",
+     "offset_samples",
+     "sample_rate",
+     "expires_ms",
+     "confidence",
+     "source",
+     "answer",
+     "expression",
+     "movement"
     ],
     "type": "object"
    },

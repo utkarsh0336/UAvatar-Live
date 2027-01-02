@@ -45,7 +45,7 @@ class Contract(unittest.TestCase):
 
     def test_every_message_of_a_live_lesson(self):
         for kind, words in ((models.FromBrowser, "hello ready stroke question clear pause go_on back bye"),
-                            (models.FromServer, "plan line sound caption face view answer side_note react status problem")):
+                            (models.FromServer, "plan line sound caption face view answer side_note react reaction status problem")):
             mine = {e.type: e for e in EXAMPLES.values() if hasattr(e, "type")}
             for word in words.split():
                 self.assertEqual(TypeAdapter(kind).validate_json(mine[word].model_dump_json()), mine[word])

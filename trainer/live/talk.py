@@ -14,9 +14,9 @@ from dataclasses import dataclass
 
 from ..contract.models import Answer, At, Clear, FromServer, LiveProblem, Problem, Question, React, SideNote, Sound, Status, View
 from . import knowledge as contents
-from . import rules, turns
+from . import reactions, rules, turns
 from .call import Call, CallNews, Hands
-from .sentences import ALWAYS, ANOTHER_WAY, CLEAR, GO_ON, NOT_HEARD, READY, TO_THE_TEACHER, tone_of
+from .sentences import ALWAYS, ANOTHER_WAY, CLEAR, GO_ON, NOT_HEARD, READY, TO_THE_TEACHER, manner_of, tone_of
 from .session import Session
 from .speech import MOST_SOUND, Speech, Spoken
 
@@ -40,8 +40,9 @@ class Waiting:
 
 class Talk:
     def __init__(self, session: Session, source: contents.Knowledge, speech: Speech, send: Callable[[FromServer, bytes], Awaitable[None]],
-                 pass_on: Callable[[str, str, str], None]) -> None:
-        self.session, self.source, self.speech, self.send, self.pass_on = session, source, speech, send, pass_on
+                 pass_on: Callable[[str, str, str], None], has: reactions.Has | None = None) -> None:
+        """`has`: the expressions and movements of this avatar, for his small reactions (reactions.py)."""
+        self.session, self.source, self.speech, self.send, self.pass_on, self.has = session, source, speech, send, pass_on, has
         self.queue: deque[Waiting] = deque()
         self.speaks: tuple[Question, bytearray] | None = None  # a student is speaking now
         self.task: asyncio.Task | None = None
@@ -97,7 +98,7 @@ class Talk:
             hands.door = contents.door_of(self.source)
             self.call = Call(hands, self.send, teacher=self.session.lesson.teacher, mood=self.session.lesson.mood, in_lesson=bool(m.get("lesson", True)),
                              pose=lambda: self.session.pose_at(self.session.stroke) if self.session.stroke else "ready",
-                             pass_on=lambda question, why: self.pass_on(question, self.session.stroke.step if self.session.stroke else "", why))
+                             pass_on=lambda question, why: self.pass_on(question, self.session.stroke.step if self.session.stroke else "", why), manner=self._manner(m))
             await self.call.open(greet=bool(m.get("greet", False)))
             self.warming = asyncio.ensure_future(asyncio.to_thread(self._rest_ready, self.call))  # what he says around his answers is made beside the talk
         elif self.call is None:
@@ -111,6 +112,13 @@ class Talk:
             await self.call.stopped(bool(m.get("playing")))
         elif what == "typed" and str(m.get("text", "")).strip():
             await self.call.typed(str(m["text"])[:contents.MOST_QUESTION])
+
+    def _manner(self, m: dict) -> reactions.Manner | None:
+        """Only with the switch, and only for a page that says with "open" that it reads them: {"reactions": 1, "session": "<its name for this talk>"}."""
+        name = m.get("session")
+        if not reactions.on() or m.get("reactions") != 1 or not isinstance(name, str) or not 0 < len(name) <= 64:
+            return None
+        return reactions.Manner(name, self.session.lesson.mood, has=self.has)
 
     def _rest_ready(self, call: Call) -> None:
         """In a thread of its own; it ends with the talk, also when the page is only closed."""
@@ -150,7 +158,9 @@ class Talk:
             return self.speech.hear_sure(sound, f"A lesson: {lesson.title}.")
 
         def toned(text: str, tone: str) -> str:
-            return tone_of(text, mood=lesson.mood) if tone == "calm" else tone
+            base, manner = manner_of(tone)
+            base = tone_of(text, mood=lesson.mood) if base == "calm" else base
+            return f"{base}+{manner}" if manner else base
 
         def warm() -> dict | None:
             """Before his first "Hello": everything is loaded, and his short beginnings are there."""

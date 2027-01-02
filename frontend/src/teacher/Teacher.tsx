@@ -17,7 +17,7 @@ import { CloseUp, closeAt, moodAt, type Speaks } from "./player/closeup.ts";
 import { LiveFace, type Spoken } from "./player/face.ts";
 import { headOf, OnBody } from "./player/onbody.ts";
 import { Behind, Change, choose, chosen, OnHisBody, prepareFilms, restBetween, SAME, sentenceOf, through, type Choice, type Sentence, type Speaking, type SpeakingFilm } from "./player/speaking.ts";
-import { fit, prepare, saidAll, sceneAt, shows, standIn, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
+import { fit, mayMove, prepare, saidAll, sceneAt, shows, standIn, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
 import "./teacher.css";
 
 const BASE = "/trainer";
@@ -223,7 +223,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
    */
   const moodClip = (t: number, speaks: boolean) => {
     const now = performance.now() / 1000, asks = asking.mood && { id: asking.mood.id, seconds: now - asking.mood.since / 1000 };
-    const mood = (!speaks && (asking.active ? asks : clock.current.playing && moodAt(geometry.cues, t, calm))) || { id: calm, seconds: 0 };
+    const mood = ((!speaks || (asking.active && asking.mood?.small)) && (asking.active ? asks : clock.current.playing && moodAt(geometry.cues, t, calm))) || { id: calm, seconds: 0 };
     const of = (id: string) => avatar.expressions.find((e) => e.id === id && e.file && (clips || !e.practice));
     const one = (mood.seconds < ONE_CLIP && of(mood.id)) || of(calm);
     moodNow.current = one ? `mood ${one.id}` : "";
@@ -423,6 +423,8 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       const page = lookAt ?? pageAt(board, t), noteRead = noted.current.text === asking.note && performance.now() - noted.current.since > NOTE_READ;
       // With the setting "body" he is seen as half body before the board all the time; the large face comes only with its button, or with the setting "close".
       const inClose = asking.active ? asking.view !== "board" || noteRead : closeAt(geometry.cues, t, planned), own = speaks === "close" && inClose ? "close" : "board";
+      // His small reactions. With the body only where he stands: no movement begins over his hand at the board.
+      asking.reacts((movement) => mayMove(movement, scene, base.ways));
       const spoken = spokenAt(t), live = face.see(spoken), mood = moodClip(t, !!spoken && !live);
       const stage = geometry.stage.size;
       if (spokenFilms.length) loadFilms(t);

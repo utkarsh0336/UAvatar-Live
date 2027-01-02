@@ -6,10 +6,11 @@ import type { components } from "../../studio/contract";
 import type { View } from "./scene.ts";
 import type { At, Live } from "./live.ts";
 import { Microphone } from "./microphone.ts";
+import { Reactions, type Reaction } from "./reactions.ts";
 import { fadeOut } from "./room.ts";
 
 type FromServer = components["schemas"]["FromServer"];
-type Sentence = { what: "sound"; id: string; text: string; seconds: number; sound: ArrayBuffer | null; answer: boolean };
+type Sentence = { what: "sound"; id: string; text: string; seconds: number; sound: ArrayBuffer | null; answer: boolean; of: string };
 type Next = Sentence | { what: "view"; view: View } | { what: "note"; text: string } | { what: "clear" } | { what: "end" };
 
 const LONGEST = 30; // seconds: the service hears no more than that
@@ -28,8 +29,11 @@ export class Asking {
   note = "";
   clear = false;
   react: { id: string; since: number } | null = null;
-  /** The mood that the rules chose for this moment, and since when (performance.now()). */
-  mood: { id: string; since: number } | null = null;
+  /** The mood that the rules chose for this moment, and since when (performance.now()). `small`: one of his small reactions, which he shows also while he speaks. */
+  mood: { id: string; since: number; small?: Reaction["phase"] } | null = null;
+  readonly reactions = new Reactions();
+  /** The answer that sounds now and how many of its seconds were heard, with the pauses between its sentences: the clock of his small reactions. */
+  private sounds: { answer: string; before: number; now: () => number } | null = null;
   /** The sentence that he speaks now: its id, and the second in it, from the sound itself. After its end it counts on, until the next one begins. */
   voice: { id: string; seconds: () => number; text: string; lasts: number } | null = null;
   /** So many seconds he is quiet between these two sentences (their words), as in the film in which he says both. Teacher.tsx sets it. */
@@ -49,7 +53,15 @@ export class Asking {
   /** Where the lesson goes on after a turn of the call: where it stopped, at the beginning of its sentence, or with the next one. */
   how: "here" | "again" | "next" = "here";
 
-  constructor(private line: () => Live | null, private stop: () => At, private goOn: (how: "here" | "again" | "next") => void) {}
+  // Written out, so that the tests of this file need no compiler.
+  private readonly line: () => Live | null;
+  private readonly stop: () => At;
+  private readonly goOn: (how: "here" | "again" | "next") => void;
+  constructor(line: () => Live | null, stop: () => At, goOn: (how: "here" | "again" | "next") => void) {
+    this.line = line;
+    this.stop = stop;
+    this.goOn = goOn;
+  }
 
   /**
    * The talk as on a call (calling.ts): a student began to speak. Silent at once, here in the page: the lesson stands still and what he says fades out.
@@ -71,6 +83,19 @@ export class Asking {
     this.next = this.next.filter((n) => n.what === "end");
     this.caption = "";
     this.voice = null;
+    this.sounds = null;
+    this.reactions.hush();
+    if (this.mood?.small && this.mood.small !== "listening") this.mood = null;
+  }
+
+  /** At every picture of the page. `may`: can he make this movement of the body now, without leaving his place or his writing hand? */
+  reacts(may: (movement: string) => boolean) {
+    if (!this.active || this.mic) return;
+    const s = this.sounds, m = this.reactions.look(s && { answer: s.answer, seconds: s.before + s.now() });
+    if (!m) return;
+    const since = performance.now();
+    if (m.expression) this.mood = { id: m.expression, since, small: m.phase };
+    if (m.movement && may(m.movement)) this.react = { id: m.movement, since };
   }
 
   private ask(): { id: string; at: At } {
@@ -140,7 +165,8 @@ export class Asking {
 
   take(m: FromServer, sound: ArrayBuffer | null) {
     if (!this.active) return;
-    if (m.type === "status") {
+    if (m.type === "reaction") this.reactions.take(m);
+    else if (m.type === "status") {
       if (["thinking", "listening", "answering"].includes(m.now)) {
         this.begun = true;
         this.now = m.now;
@@ -159,7 +185,7 @@ export class Asking {
     else if (m.type === "side_note") this.add({ what: "note", text: m.text });
     else if (m.type === "react" && m.what === "movement") this.react = { id: m.id, since: performance.now() };
     else if (m.type === "react" && m.what === "expression") this.mood = { id: m.id, since: performance.now() };
-    else if (m.type === "sound" && m.question) this.add({ what: "sound", id: m.id, text: m.text, seconds: m.seconds, sound: m.silent ? null : sound, answer: this.answers });
+    else if (m.type === "sound" && m.question) this.add({ what: "sound", id: m.id, text: m.text, seconds: m.seconds, sound: m.silent ? null : sound, answer: this.answers, of: m.question });
   }
 
   private add(n: Next) {
@@ -186,6 +212,7 @@ export class Asking {
   }
 
   private play(s: Sentence) {
+    const before = this.sounds?.answer === s.of ? this.sounds.before + this.sounds.now() : 0, began = performance.now();
     this.caption = s.text;
     this.clear = false;
     const begins = () => {
@@ -195,6 +222,7 @@ export class Asking {
     this.voice = null;
     if (!s.sound) {
       begins();
+      this.sounds = { answer: s.of, before, now: () => Math.min(s.seconds, (performance.now() - began) / 1000) };
       const timer = setTimeout(() => this.go(), s.seconds * 1000);
       this.playing = { stop: () => clearTimeout(timer), hold: () => undefined };
       return;
@@ -202,7 +230,8 @@ export class Asking {
     const url = URL.createObjectURL(new Blob([s.sound], { type: "audio/wav" })), a = new Audio(url);
     let over = false, ended = 0;
     this.voice = { id: s.id, text: s.text, lasts: s.seconds, seconds: () => (ended ? s.seconds + (performance.now() - ended) / 1000 : a.currentTime) };
-    this.mood = null; // he speaks again: calm
+    this.sounds = { answer: s.of, before, now: () => (over ? s.seconds : Math.min(s.seconds, a.currentTime)) };
+    if (!this.mood?.small) this.mood = null; // he speaks again: calm
     const end = (next: boolean) => {
       if (over) return;
       over = true;
@@ -227,6 +256,8 @@ export class Asking {
   finish(goOn: boolean) {
     this.playing?.stop();
     this.playing = null;
+    this.sounds = null;
+    this.reactions.stop();
     this.next = [];
     this.open.clear();
     clearTimeout(this.limit);

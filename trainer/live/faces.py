@@ -12,21 +12,23 @@ import subprocess
 import wave
 from collections import deque
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 import imageio_ffmpeg
 from PIL import Image
 
 from ..contract import Avatar
-from ..contract.models import Back, Bye, Cue, FacePicture, FromBrowser, FromServer, GoOn, Hello, Pause, Question, Ready, Sound
+from ..contract.models import Back, Bye, Cue, FacePicture, FromBrowser, FromServer, GoOn, Hello, Pause, Question, Reaction, Ready, Sound
 from ..steps.face import starts
-from . import rules
+from . import reactions, rules
 from .face import NEUTRAL, PER_SECOND, RATE, TAIL, Face, of_this_device
 from .session import Session
 
 AHEAD = 3.0  # seconds of pictures that the browser has in its hand
 JUMPED = 0.8  # the clock of the browser is so far from where it should be: he went back, or on
+SHORTEST = 0.9  # seconds: a look that goes sooner is only a twitch in the live face
 AGAIN = 5.0  # seconds: so long after a lost line to the face server it is tried again
 
 
@@ -65,11 +67,26 @@ def expression_at(cues: list[Cue], t: float, mood: str) -> str:
     return calm(mood) if want in rules.off_in(mood) else want
 
 
+class Look(NamedTuple):
+    """An expression for some seconds of an answer's sound (reactions.py)."""
+
+    begins: float
+    ends: float
+    expression: str
+
+
 @dataclass
 class Sentence:
     id: str
     sound: bytes
     of_lesson: float | None  # the second of the lesson at which it begins; None: it belongs to an answer
+    at: float = 0.0  # where it begins in its answer
+    looks: list[Look] = field(default_factory=list)  # of its answer: also those that come while it is being spoken
+
+    def look(self, t: float, mood: str) -> str:
+        """How he looks at this second of it. In a serious lesson nothing cheerful."""
+        want = next((x.expression for x in reversed(self.looks) if x.begins <= self.at + t < x.ends), "") or calm(mood)
+        return calm(mood) if want in rules.off_in(mood) else want
 
 
 class Faces:
@@ -87,6 +104,7 @@ class Faces:
         self.wake = asyncio.Event()
         self.task: asyncio.Task | None = None
         self.problem = ""
+        self.sounded: tuple[str, float, list[Look]] = "", 0.0, []  # the answer that goes to the browser now: its seconds so far, and his looks in it
 
     # --- what the browser says and gets ---
     def hears(self, m: FromBrowser) -> None:
@@ -109,10 +127,25 @@ class Faces:
         self.wake.set()
 
     def sees(self, m: FromServer, sound: bytes) -> None:
-        """What the browser gets from the others: the sentences of an answer."""
-        if self.task and isinstance(m, Sound) and m.question and sound:
-            self.answers.append(Sentence(m.id, sound, None))
-            self.wake.set()
+        """What the browser gets from the others: the sentences of an answer, and with TRAINER_REACTIONS=1 his small reactions in it."""
+        if self.task and reactions.on():
+            if isinstance(m, Reaction) and m.clock == "output":
+                begins = m.offset_samples / m.sample_rate
+                self._answer(m.answer)[2].append(Look(begins, begins + max(SHORTEST, (m.attack_ms + m.hold_ms + m.release_ms) / 1000), m.expression))
+            elif getattr(m, "hush", False):  # the student speaks: nothing more of what he wanted to say
+                self.answers.clear()
+                self._drop()
+        if self.task and isinstance(m, Sound) and m.question:
+            _, at, looks = self._answer(m.question)
+            self.sounded = m.question, at + m.seconds, looks
+            if sound:
+                self.answers.append(Sentence(m.id, sound, None, at, looks))
+                self.wake.set()
+
+    def _answer(self, id: str) -> tuple[str, float, list[Look]]:
+        if self.sounded[0] != id:
+            self.sounded = id, 0.0, []
+        return self.sounded
 
     def _drop(self) -> None:
         self.turn += 1
@@ -192,7 +225,7 @@ class Faces:
         turn, mood, lesson = self.turn, self.session.lesson.mood, s.of_lesson is not None
         sound = s.sound if lesson else await asyncio.to_thread(of_wav, s.sound)
         begin = max(self.done.get(s.id, 0), self.now() - s.of_lesson) if lesson else 0.0
-        face, seen = self.face, lambda at: expression_at(self.session.cues, s.of_lesson + at, mood) if lesson else calm(mood)
+        face, seen = self.face, lambda at: expression_at(self.session.cues, s.of_lesson + at, mood) if lesson else s.look(at, mood)
         face.expression(seen(begin))
         pictures = face.speak(sound, begin)
         while (picture := await asyncio.to_thread(next, pictures, None)) is not None and turn == self.turn:

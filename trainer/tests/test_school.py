@@ -4,13 +4,14 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import os
 import time
 from unittest import mock
 
 import numpy as np
 from PIL import Image
 
-from ..live import school, windows
+from ..live import reactions, school, windows
 from ..live.face import PER_SECOND, Picture
 from ..live.sound import open_wav, wav
 from ..live.speech import Speech
@@ -60,6 +61,16 @@ class TestSay(Spoke):
         self.assertEqual(self.post("say", json={"text": "שאלה טובה."}).status_code, 204, "no voice here reads it: the class reads it")
         self.assertEqual(self.post("say", json={"text": ""}).status_code, 422)
         self.assertEqual(self.ask.http.post("/avatars/nobody/say", json={"text": "Hello."}).status_code, 404)
+
+    def test_the_manner_of_the_moment_only_with_the_switch(self) -> None:
+        tones: list[str] = []
+        with mock.patch.object(Speech, "_stand_in", lambda _, text, tone_, take=0: tones.append(tone_) or self.say(text)):
+            for switch in ("0", "1"):
+                with mock.patch.dict(os.environ, {reactions.ON: switch}):
+                    for manner in ("", "warm", "clear"):
+                        self.assertEqual(self.post("say", json={"text": "It is the same on both sides.", "manner": manner}).status_code, 200)
+            self.assertEqual(self.post("say", json={"text": "Hello.", "manner": "angry"}).status_code, 422)
+        self.assertEqual(tones, ["calm", "calm", "calm", "calm", "calm+warm", "calm+clear"])
 
     def test_what_he_hears_is_not_kept(self) -> None:
         before = sorted(f.name for f in self.data.rglob("*") if f.is_file())
@@ -134,6 +145,15 @@ class TestFace(Folder):
         self.assertLess(order.index("q1:0"), order.index("q1:1"))
         self.assertIn("s2", order, "what comes after the answer is made while he answers")
         self.assertNotIn("q1:2", order, "no sound from outside of his folder")
+
+    def test_the_look_of_a_checked_answer_only_with_the_switch_and_never_cheerful_in_a_serious_lesson(self) -> None:
+        """The school says it after it has checked the answer (school/modules/classroom/answers.py). Until TRAINER_REACTIONS=1 the live face stays calm, as before."""
+        for switch, mood, look in (("0", "cheerful", "neutral"), ("1", "cheerful", "big_smile"), ("1", "serious", "serious")):
+            with self.subTest(switch=switch, mood=mood), mock.patch.dict(os.environ, {reactions.ON: switch}):
+                got = self.play(self.HELLO, self.PLAN | {"mood": mood}, {"type": "clock", "t": 30, "playing": False}, {"type": "answer", "id": "right", "expression": "big_smile"}, spoken(1.7),
+                                {"type": "answer", "id": "plain"}, spoken(1.7), 1.0)
+                self.assertEqual({m["expression"] for _, m in got if m.get("sound") == "right"}, {look})
+                self.assertEqual({m["expression"] for _, m in got if m.get("sound") == "plain"}, {"serious" if mood == "serious" else "neutral"}, "the next sentence is calm again")
 
     def test_stopped_means_nothing_more_comes(self) -> None:
         got = self.play(self.HELLO, self.PLAN, {"type": "clock", "t": 30, "playing": False}, {"type": "answer", "id": "long"}, spoken(9.0),

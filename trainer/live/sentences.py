@@ -65,10 +65,21 @@ def tone_of(text: str, event: str = "", mood: str = "cheerful") -> str:
     return "lead" if event in ("lesson.start", "board.point", "board.underline", "board.circle") else "calm"
 
 
+# What the moment adds to a tone (reactions.voice), written behind it: "calm+clear". It is a part of the tone everywhere, so a sentence in one manner is never played for the other.
+MANNERS = {"clear": "a little slower, every word clear, patient", "warm": "warm, with a small smile"}
+
+
+def manner_of(tone: str) -> tuple[str, str]:
+    """"calm+clear": the tone, and what the moment adds to it. One that nobody knows adds nothing."""
+    base, _, manner = tone.partition("+")
+    return base, manner if manner in MANNERS else ""
+
+
 def style(tone: str) -> str:
     """How the voice speaks this sentence, in the words of voice.json."""
-    styles = load("voice")["style_for_tone"]
-    return styles.get(tone, styles["calm"])
+    styles, (base, manner) = load("voice")["style_for_tone"], manner_of(tone)
+    said = styles.get(base, styles["calm"])
+    return f"{said}, {MANNERS[manner]}" if manner else said
 
 
 def make(ask: Ask, text: str, *, about: str = "", like: str = "", addon: str = "", names: Iterable[str] = (), tries: int = TRIES, seed: int = 1) -> Made:

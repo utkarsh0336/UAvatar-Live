@@ -29,14 +29,18 @@ export class Live {
   /** The pictures of the live face go there. */
   face: { take: (m: Schemas["FacePicture"], jpeg: ArrayBuffer) => void } | null = null;
   /** What the service says about the talk as on a call (calling.ts). Not a message of the contract: trainer/live/call.py. */
-  calling: { take: (m: CallNews) => void; lost: () => void } | null = null;
+  calling: { take: (m: CallNews) => void; lost: () => void; alive: () => void } | null = null;
   private before: FromServer | null = null; // its sound or picture is the next binary message
   private socket: WebSocket | null = null;
   private tries = 0;
   private ended = false;
   private changed: () => void;
 
-  constructor(private url: string, private lesson: string, changed: () => void) {
+  private readonly url: string;
+  private readonly lesson: string;
+  constructor(url: string, lesson: string, changed: () => void) {
+    this.url = url;
+    this.lesson = lesson;
     this.changed = changed;
     this.connect();
   }
@@ -53,6 +57,7 @@ export class Live {
       this.changed();
     };
     s.onmessage = (e) => {
+      this.calling?.alive();
       if (typeof e.data !== "string") {
         if (this.before?.type === "face") this.face?.take(this.before, e.data as ArrayBuffer);
         else if (this.before) this.asking?.take(this.before, e.data as ArrayBuffer);

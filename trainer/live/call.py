@@ -33,10 +33,10 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel
 
-from ..contract.models import React, Sound, Status
-from . import rules, turns
+from ..contract.models import React, Reaction, Sound, Status
+from . import reactions, rules, turns
 from .knowledge import Reply
-from .sound import open_wav, soft_ends, spaced, trimmed, wav
+from .sound import open_wav, rate_of, soft_ends, spaced, trimmed, wav
 from .speech import Spoken, slower
 from .turns import FRAME, RATE, Line
 
@@ -142,7 +142,8 @@ class Record:
 class Call:
     def __init__(self, hands: Hands, send: Callable[[BaseModel, bytes], Awaitable[None]], *, teacher: str = "Eitan", mood: str = "cheerful",
                  in_lesson: bool = False, seed: int | None = None, pose: Callable[[], str] = lambda: "ready",
-                 pass_on: Callable[[str, str], None] = lambda question, why: None, clock: Callable[[], float] = time.monotonic) -> None:
+                 pass_on: Callable[[str, str], None] = lambda question, why: None, clock: Callable[[], float] = time.monotonic, manner: reactions.Manner | None = None) -> None:
+        """`manner`: his small reactions (reactions.py), for a page that can read them. None: everything on the line is as it was before they existed."""
         self.hands, self.send, self.teacher, self.mood, self.in_lesson = hands, send, teacher, mood, in_lesson
         self.pose, self.pass_on, self.clock = pose, pass_on, clock
         self.rng = random.Random(seed)
@@ -200,6 +201,10 @@ class Call:
         self.unanswered = ""  # the question that he works on: he has begun to speak, but its answer was not told yet
         self.owed: Owed | None = None  # "Let me come back to that."
         self.lesson_runs = False  # the lesson goes on: he says nothing into it
+        self.manner = manner
+        self.samples = 0  # of the microphone since the talk was opened: the clock of what he shows while he listens
+        self.sounded: dict[str, float] = {}  # seconds of sound of each answer that went to the page, its pauses too: the clock of what he shows while he speaks
+        self.unchecked = False  # this turn answers a question of his, and nobody has checked it
 
     # --- the clock ---
     def now(self) -> float:
@@ -231,17 +236,20 @@ class Call:
         if self.ended:
             return
         self.listener.loud = 1.6 if self._speaks() else 1.0
+        self.samples += FRAME
         what = self.listener.piece(piece)
+        if self.manner and self.listener.speaking and self.listener.quiet == reactions.DIP and self.listener.voiced > reactions.VOICED:
+            self._shows(self.manner.dip(self.now(), self.samples, self.pose(), self.unchecked))
         if self.nod_after and self.listener.speaking and self.listener.voiced > self.nod_after:
             self.nod_after = 0.0
             self._task(self._silent_sign(0.0, speaking=True))
         if what == "begins":
-            self.nod_after = self.rng.uniform(1.2, 2.4) if self.rng.random() < 0.6 else 0.0
+            self.nod_after = self.rng.uniform(1.2, 2.4) if self.rng.random() < 0.6 and not self.manner else 0.0
             self._task(self._begins())
         elif what == "pause" and not self._deciding():
             if not self.signed:  # at once, without a sound: he may only have heard a pause for thinking
                 self.signed = True
-                self._task(self._silent_sign(self.rng.choice((0.0, 0.0, 0.12, 0.25, 0.4))))
+                self._task(self._silent_sign(self.rng.choice((0.0, 0.0, 0.12, 0.25, 0.4))) if not self.manner else self._heard_him())
             self.deciding = self._task(self._decide())
         elif what == "goes_on":
             self._task(self.send(CallNews(now="listening"), b""))
@@ -257,6 +265,8 @@ class Call:
     async def typed(self, text: str) -> None:
         """A typed sentence ends its turn at once."""
         await self._begins(typed=True)
+        if self.manner:
+            self._shows(self.manner.hears(text, self.now(), self.samples, self.pose(), self.unchecked))
         self.voice_end = self.now()
         self.working = self._task(self._turn(text, 1.0, 1.0))
 
@@ -289,6 +299,9 @@ class Call:
             self.carry = self.current
             self.log("thinking dropped")
         self.state, self.lesson_runs, self.unanswered = "listening", False, ""
+        if self.manner:
+            self.unchecked = self.asked_student and not self.asked_name
+            self.manner.begins(self.now())
         await self.send(CallNews(now="listening"), b"")
         await self.send(Status(type="status", now="listening"), b"")
         for what, id, why in rules.react("student.speaks", self.pose(), self.mood):
@@ -316,7 +329,14 @@ class Call:
     async def _decide(self) -> None:
         """A pause: what was said so far tells how long he waits. A whole sentence: a short wait; "and", "the", "um": a long one."""
         sound = bytes(self.listener.turn)
-        heard, sure = await asyncio.to_thread(self.hands.hear, sound) if len(sound) > turns.SHORTEST * RATE * 2 else ("", 0.0)
+        slow = self._task(self._slow_ear()) if self.manner else None
+        try:
+            heard, sure = await asyncio.to_thread(self.hands.hear, sound) if len(sound) > turns.SHORTEST * RATE * 2 else ("", 0.0)
+        finally:
+            if slow:
+                slow.cancel()
+        if self.manner and heard and sure >= UNSURE and self.listener.speaking:
+            self._shows(self.manner.hears(heard, self.now(), self.samples, self.pose(), self.unchecked))
         wait = self._needed(heard or "", sure)
         self._ahead(heard or "", sure, wait)
         while self.listener.silent < wait and self.listener.speaking:
@@ -419,6 +439,8 @@ class Call:
             self.confirm = ""
             return await self._say(turn, ["Then say it once more, please."])
         self.confirm = ""
+        if w[0] in turns.WH or kind in ("word", "thanks", "hello", "bye", "again", "slower", "not_clear"):
+            self.unchecked = False  # after "What would you like to know?" this is no answer that somebody would have to check
         asks = w[0] in turns.QUESTION_WORDS or bool(turns.question_in(text)) or text.rstrip().endswith("?") or len(w) > 8
         if self.name_heard:
             maybe, self.name_heard = self.name_heard, ""
@@ -508,6 +530,7 @@ class Call:
         if self.lesson_waits:
             self.thought = []
             return await self._go_on(turn, "again", [lead])
+        manner = reactions.voice(kind) if self.manner else ""
         told = [line.text for line in self.thought] if kind != "not_clear" and self.thought else self.last or [line.text for line in self.thought]
         self.thought = []
         if not told:  # nothing was explained yet: his last sentence
@@ -517,7 +540,7 @@ class Call:
         if self.last_question and self.last and kind != "slower" and (kind != "again" or self.told_again > 1):  # "slower" is the sentence that was too fast, no other one
             other = self._think(self.last_question, tuple(self.last))
         else:
-            self._make(turns.lines(told[:1], self.rng, pace=pace)[0])  # made while he says "Sure, I will go slower."
+            self._make(replace(turns.lines(told[:1], self.rng, pace=pace)[0], manner=manner))  # made while he says "Sure, I will go slower."
         await self._say(turn, [lead], end=False)
         if other is not None:
             await asyncio.wait({other}, timeout=OTHER_BY)  # not longer: then the same words, slower
@@ -525,7 +548,7 @@ class Call:
             if reply and reply.sure and reply.sentences and [turns.words(x) for x in reply.sentences] != [turns.words(x) for x in told]:
                 told = reply.sentences
                 self.last = list(told)
-        await self._say(turn, told, answer=True, after=True, pace=pace)
+        await self._say(turn, told, answer=True, after=True, pace=pace, manner=manner)
 
     def _think(self, question: str, before: tuple[str, ...] = ()) -> asyncio.Future:
         """The answer of the knowledge, looked for once: also when it was begun in the student's pause already."""
@@ -734,6 +757,25 @@ class Call:
         await asyncio.sleep(THINKS)
         for what, id, why in rules.react("answer.preparing", self.pose(), self.mood, waited=THINKS):
             await self.send(React(type="react", what=what, id=id, why=why), b"")
+        if self.manner:
+            await asyncio.sleep(reactions.STILL_THINKS)
+            self._shows(self.manner.thinks(self.now(), self.samples, self.pose()))
+
+    # --- his small reactions (reactions.py), only for a page that reads them ---
+    def _shows(self, reaction: Reaction | None) -> None:
+        if reaction:
+            self.log("reaction", reaction=reaction.reaction, phase=reaction.phase, emotion=reaction.emotion, turn=reaction.turn_id, clause=reaction.clause_id)
+            self._task(self.send(reaction, b""))
+
+    async def _heard_him(self) -> None:
+        """A pause: "He heard you" on the page, as always. What he shows comes from the words, a moment later (`_decide`)."""
+        self.first["sign"].append(round(self.listener.silent, 3))
+        self.log("sign", sign="heard", silent=True, speaking=False)
+        await self.send(CallNews(now="heard"), b"")
+
+    async def _slow_ear(self) -> None:
+        await asyncio.sleep(reactions.SLOW_EAR)
+        self._shows(self.manner.pause(self.now(), self.samples, self.pose()))
 
     async def _silent_sign(self, after: float = 0.0, speaking: bool = False) -> None:
         """A nod, a look or a tilt of the head and "He heard you" on the page, 0.3 s after the voice stopped or `after` seconds later, never always the same. Never a sound: it
@@ -756,6 +798,8 @@ class Call:
 
     async def _sign(self, turn: str, sound: bool) -> None:
         """At once: a look, a nod or a short sound; never the same twice in a row."""
+        if self.manner:
+            return  # he has reacted to the words already, while the pause still went on
         what, said, expression, movement = self.signs.next(answer_of_student=self.asked_student, serious=self.mood == "serious")
         self.log("sign", sign=what)
         await self.send(React(type="react", what="expression", id=expression, why=f"heard: {what}"), b"")
@@ -811,8 +855,8 @@ class Call:
 
     # --- his voice ---
     async def _say(self, turn: str, sentences: list[str], tone: str = "", end: bool = True, answer: bool = False, after: bool = False, pace: float = 0.0,
-                   then: Line | None = None) -> None:
-        """`after`: he has begun to speak in this turn already, so a short pause comes first. `pace`: else the one of this talk. `then`: what he says after it."""
+                   then: Line | None = None, manner: str = "") -> None:
+        """`manner`: what the moment adds to the tone of these sentences. `after`: he has begun to speak in this turn already, so a short pause comes first. `pace`: else the one of this talk. `then`: what he says after it."""
         if not sentences:
             if end:
                 await self._quiet()
@@ -820,6 +864,8 @@ class Call:
         made = turns.lines(sentences, self.rng, first=not after, pace=pace or self.pace)
         if tone:
             made = [Line(m.text, m.pause, tone) for m in made]
+        if manner:
+            made = [replace(m, manner=manner) for m in made]
         if pace >= SLOWER:
             made[0] = replace(made[0], pause=round(self.rng.uniform(0.16, 0.26), 2))  # the slow sentence follows its announcement at once
         elif answer and not after:
@@ -914,6 +960,14 @@ class Call:
         begins = max(self.now(), heard_at) + line.pause
         if line.pause:
             await self.send(Sound(type="sound", id=f"{turn}-{len(self.history)}-p{i}", at=0, seconds=line.pause, question=turn, silent=True), b"")
+        if self.manner:
+            start = self.sounded.get(turn, 0.0) + line.pause
+            self.sounded[turn] = start + spoken.seconds
+            if line.tone != "sign":  # "Hm.", "Let me see.": small enough by themselves
+                made = self.manner.says(line.text, turn, start, begins, self.pose(), spoken.words, rate_of(spoken.sound) or RATE, unchecked=self.unchecked)
+                if made:
+                    await self.send(made, b"")  # before its sentence: the page and the live face know it when the sound begins
+                    self.log("reaction", reaction=made.reaction, phase=made.phase, emotion=made.emotion, turn=made.turn_id, clause=made.clause_id)
         await self.send(Sound(type="sound", id=f"{turn}-{len(self.history)}-{i}", at=0, seconds=spoken.seconds, question=turn, text=line.text,
                               words=[{"word": w, "at": a, "seconds": s} for w, a, s in spoken.words], silent=not spoken.sound), spoken.sound)
         if "sound" in self.waiting_for:
@@ -937,7 +991,8 @@ class Call:
         """After "slower" he reads as he reads numbers, with short pauses between the words."""
         if line.tone == "sign":
             return "question" if line.text.endswith("?") else "calm"
-        return "numbers" if line.pace >= SLOWER and line.tone == "calm" else line.tone
+        tone = "numbers" if line.pace >= SLOWER and line.tone == "calm" else line.tone
+        return f"{tone}+{line.manner}" if line.manner else tone
 
     async def _quiet(self) -> None:
         self.state = "quiet"

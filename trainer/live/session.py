@@ -18,7 +18,7 @@ from ..contract import Lesson
 from ..contract.models import (At, Back, Bye, Caption, Clear, Cue, FromBrowser, FromServer, GoOn, Hello, Line, LiveProblem, Pause, Plan, Question,
                                Ready, Sound, Status, Stroke)
 from ..contract.models import Problem
-from . import rules, timeline
+from . import reactions, rules, timeline
 from .chooser import chooser
 
 AHEAD = 2.0  # at least so far ahead the plan has to reach
@@ -33,6 +33,8 @@ class Session:
     def __init__(self, lesson: Lesson, folder: str, seed: int | None = None) -> None:
         self.lesson, self.folder = lesson, folder
         self.cues = rules.full(lesson, chooser(seed) if seed is not None else None)
+        if reactions.on():
+            self.cues = sorted([*self.cues, *reactions.in_lesson(lesson, self.cues)], key=lambda c: (c.at, c.what != "view"))
         self.length = timeline.length(self.cues)
         self.steps = {s.id: s for s in lesson.steps}
         self.sent_from = self.sent_to = 0.0

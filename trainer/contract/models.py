@@ -801,6 +801,38 @@ class React(Model):
     why: str
 
 
+class Reaction(Model):
+    """One small reaction while he listens, thinks or speaks, timed by the sound (docs/REACTIONS.md). Only with TRAINER_REACTIONS=1, and only to a page that said
+    that it can read it. The last three fields say what this avatar has for it; who does not know them draws the reaction in his own way."""
+
+    type: Literal["reaction"]
+    v: Literal[1] = 1
+    session_id: str = Field(min_length=1, max_length=64)
+    turn_id: int = Field(ge=0)
+    clause_id: int = Field(ge=0)
+    phase: Literal["listening", "thinking", "speaking"]
+    reaction: Literal["nod", "double_nod", "slow_lids", "brow_raise", "warm_smile", "soft_concern", "brief_surprise", "head_tilt", "still", "firm"]
+    emotion: Literal["neutral", "glad", "serious", "surprised", "curious"]
+    """His own manner. Never a statement about a student."""
+    intensity: float = Field(ge=0, le=1)
+    attack_ms: int = Field(ge=60, le=1500)
+    hold_ms: int = Field(ge=0, le=8000)
+    release_ms: int = Field(ge=80, le=3000)
+    clock: Literal["input", "output"]
+    """input: the sound of the student since the talk was opened. output: what was heard of this answer."""
+    offset_samples: int = Field(ge=0)
+    sample_rate: int = Field(ge=8000, le=48000)
+    expires_ms: int = Field(ge=100, le=5000)
+    confidence: float = Field(ge=0, le=1)
+    source: Literal["words", "pause", "opt_in_sign", "lesson", "answer_text"]
+    answer: str = ""
+    """The answer whose sound is the clock (Sound.question); "" for the clock input."""
+    expression: str = ""
+    """The id of the expression that comes nearest to it."""
+    movement: str = ""
+    """The id of a movement from the present pose, or "": only the face."""
+
+
 class ForTeacher(Model):
     """A question that he could not answer. It waits for the human teacher. No name and no sound is kept."""
 
@@ -824,4 +856,4 @@ class LiveProblem(Model):
     problem: Problem
 
 
-type FromServer = Annotated[Plan | Line | Sound | Caption | FacePicture | View | Answer | SideNote | React | Status | LiveProblem, Field(discriminator="type")]
+type FromServer = Annotated[Plan | Line | Sound | Caption | FacePicture | View | Answer | SideNote | React | Reaction | Status | LiveProblem, Field(discriminator="type")]

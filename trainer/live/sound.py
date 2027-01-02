@@ -64,6 +64,11 @@ def open_wav(data: bytes) -> tuple[np.ndarray, int]:
         return np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32) / 32768, w.getframerate()
 
 
+def rate_of(data: bytes) -> int:
+    """Samples a second of a WAV, from its first bytes. 0: there is no sound."""
+    return int.from_bytes(data[24:28], "little") if len(data) > 44 else 0
+
+
 def times(shown: str, heard: list[tuple[str, float, float]], seconds: float) -> list[list]:
     """[word, begins, lasts] for each word of `shown`. The ear writes “3x” where “three x” is spoken: both are compared as words. A word that it did not
     understand lies between its neighbours."""

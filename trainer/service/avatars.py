@@ -28,7 +28,7 @@ from ..files import gone, move, write
 from ..gpu import PLACES
 from ..jobs import ledger
 from ..jobs.plan import dressed, home, is_there, plan, wanted
-from ..live import faces, head, knowledge, session, talk, timeline
+from ..live import faces, head, knowledge, reactions, session, talk, timeline
 from ..live.sentences import folder_of, print_of
 from ..live.speech import Own, Speech, own_voice
 from ..names import LESSON, NOT_YET, PICTURES, SPEAKING, TIMELINE, TRACK
@@ -596,7 +596,7 @@ class Service(LeadingFilms):
             try:
                 self._warm(speech, lesson)
                 await session.run(functools.partial(_hears, socket), functools.partial(_says, socket), lesson_session, lambda send: talk.Talk(
-                    lesson_session, self.contents, speech, send, functools.partial(self._pass_on, id, lesson.id)),
+                    lesson_session, self.contents, speech, send, functools.partial(self._pass_on, id, lesson.id), reactions.Has.of(a)),
                     faces.of_avatar(a, self.store.avatars / id, lesson_session))
             finally:
                 self.lessons -= 1

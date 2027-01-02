@@ -129,6 +129,10 @@ export function standIn(movement: string, real: string[], ways: Geometry["ways"]
   return (calm && from && from === to && real.find((id) => calm.test(id) && ways[id]?.[0] === from && ways[id][1] === to)) || null;
 }
 
+/** May he make this movement in the middle of an answer? Only one that begins and ends where he stands, and never while his hand writes or he is on his way. */
+export const mayMove = (movement: string, scene: Pick<Scene, "pose" | "pen" | "movement">, ways: Geometry["ways"]): boolean =>
+  !scene.pen && !scene.pose.startsWith("write") && (scene.movement?.to ?? scene.pose) === scene.pose && ways[movement]?.[0] === scene.pose && ways[movement][1] === scene.pose;
+
 /** The pose at this second, and the movement that runs. */
 function bodyAt(g: Geometry, t: number) {
   let pose = "ready", hop: { from: string; k: number } | null = null; // hop: from one line to the next only his hand goes, and no movement leads there

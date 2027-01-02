@@ -14,7 +14,8 @@ import subprocess
 import threading
 import time
 import wave
-from collections.abc import Iterable
+from collections.abc import Callable, Hashable, Iterable
+from concurrent.futures import Future
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from .. import languages, store
 from ..settings import REPO, big, no_window
 from ..tools import TOOLS, card_is_taken, taken
 from . import reading, windows
-from .sentences import TRIES, Kept, Made, make, style, tone_of
+from .sentences import TRIES, Kept, Made, make, manner_of, style, tone_of
 from .sound import open_wav, stretch, wav
 from .spoken import spoken, tongue
 from .turns import names_of
@@ -34,6 +35,8 @@ SPEED = {"calm": 0.95, "numbers": 0.9, "question": 1.0, "praise": 1.03, "serious
 MOST_SOUND = 30 * 32000  # half a minute
 MOST_KEPT = 40  # sentences of the stand-in that one lesson keeps, about 10 MB
 WINDOWS_RATE = {"numbers": -1, "serious": -1, "calm": 0, "question": 0, "praise": 1, "lead": 0}  # the voice of Windows: -10 to 10
+QUICKER = {"clear": 0.94, "warm": 1.02}  # what the manner of the moment does to the speed of a stand-in (sentences.MANNERS): Kokoro
+WINDOWS_STEPS = {"clear": -1}  # and the voice of Windows
 READINGS = 3  # so many times at most a sentence is read, until one reading does not break out (reading.py)
 AGAIN_IN = 3.0  # seconds: only with so much of the patience left it is read once more
 PATIENCE = 8.0  # seconds for one sentence of an answer. Then Kokoro speaks it
@@ -59,6 +62,29 @@ class Own:
     names: tuple[str, ...] = ()
 
 
+class Once:
+    """The same order twice at the same time is one job: the second one waits for the first and gets the same. Under full load an order that is not answered in time is sent again,
+    and his voice made the same sentence twice (tests/test_once.py). What is made is kept elsewhere: here only what is being made now."""
+
+    def __init__(self) -> None:
+        self._lock, self._jobs = threading.Lock(), {}
+
+    def __call__[T](self, key: Hashable, work: Callable[[], T]) -> T:
+        with self._lock:
+            job = self._jobs.get(key)
+            if mine := job is None:
+                job = self._jobs[key] = Future()
+        if mine:
+            try:
+                job.set_result(work())
+            except BaseException as e:  # noqa: BLE001 - whatever it is, nobody waits for ever
+                job.set_exception(e)
+            finally:
+                with self._lock:
+                    del self._jobs[key]
+        return job.result()
+
+
 def _without_voice(text: str) -> Spoken:
     words, at = [], 0.0
     for w in text.split():
@@ -75,6 +101,7 @@ class Speech:
         self._made: dict[tuple[str, str], Spoken] = {}  # laid ready before the first question, in the voice that was there
         self._stood_in: dict[tuple[str, str], Spoken] = {}  # what the stand-in said in this lesson. What the own voice said lies in its store
         self.own: Own | None = None
+        self._once = Once()  # of all avatars together: the key says whose voice
 
     def of(self, own: Own | None) -> Speech:
         """The same programs, with the voice of this avatar."""
@@ -157,9 +184,12 @@ class Speech:
         """Sentences that come again and again are made once. Not `own`: the stand-in, also where the own voice could speak.
         `take`: the how-manieth reading of this sentence in a talk (0: the first): a new one each time, as a person never says a thing twice in the same way.
         `pace`: so many times as long (1.18: slower), at the same height."""
+        who = (self.own.kept.folder, self.own.addon) if self.own else ()
+        return slower(self._once((who, text, tone, own, take), lambda: self._spoken(text, tone, own, take)), pace)
+
+    def _spoken(self, text: str, tone: str, own: bool, take: int) -> Spoken:
         may = languages.voices(tongue(text))  # the setting for this language: trainer/languages.py
-        made = own and "own" in may and (not take and self._made.get((text, tone)) or self._own(text, tone, take)) or self._stand_in_may(may) and self._stand_in(text, tone, take) or _without_voice(text)
-        return slower(made, pace)
+        return own and "own" in may and (not take and self._made.get((text, tone)) or self._own(text, tone, take)) or self._stand_in_may(may) and self._stand_in(text, tone, take) or _without_voice(text)
 
     def _stand_in_may(self, voices: tuple[str, ...]) -> bool:
         return ("kokoro" if self.kokoro() else "windows") in voices
@@ -259,11 +289,12 @@ class Speech:
             return first and slower(first, (0.95, 1.06, 0.92, 1.03)[(take - 1) % 4])
         if done := self._stood_in.get((text, tone)):
             return done
+        base, manner = manner_of(tone)
         try:
             if windows.on() and not self.kokoro():
-                made = Spoken(*windows.shared().speak(text, rate=WINDOWS_RATE.get(tone, 0)), stand_in=True)
+                made = Spoken(*windows.shared().speak(text, rate=WINDOWS_RATE.get(base, 0) + WINDOWS_STEPS.get(manner, 0)), stand_in=True)
             elif self.there() and tongue(text) == "en":  # Kokoro reads only English
-                out = self._ask("speak", {"speak": spoken(text), "speed": SPEED.get(tone, 1.0), "shown": text})
+                out = self._ask("speak", {"speak": spoken(text), "speed": SPEED.get(base, 1.0) * QUICKER.get(manner, 1.0), "shown": text})
                 made = Spoken(base64.b64decode(out["wav"]), out["seconds"], tuple(tuple(w) for w in out["words"]), stand_in=True)
             else:
                 return None

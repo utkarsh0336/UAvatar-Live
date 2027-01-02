@@ -79,6 +79,8 @@ EXAMPLES: dict[str, m.Model] = {type(e).__name__: e for e in (
     m.Answer(type="answer", question="q1", heard="what does three x mean", sentences=["Three x means three times x.", "It is x, plus x, plus x."], sure=True, about_lesson=True,
              passed_on=False, sources=["equation-1"]),
     m.React(type="react", what="movement", id="listen_1", why="student.speaks, from the present pose"),
+    m.Reaction(type="reaction", session_id="talk-1", turn_id=3, clause_id=0, phase="speaking", reaction="brow_raise", emotion="curious", intensity=0.45, attack_ms=200, hold_ms=600,
+               release_ms=400, clock="output", offset_samples=26400, sample_rate=24000, expires_ms=800, confidence=0.9, source="answer_text", answer="call3", expression="waiting"),
     m.SideNote(type="side_note", question="q1", text="3x = x + x + x", at=33.5), m.Status(type="status", now="answering"), m.LiveProblem(type="problem", problem=m.Problem(
         say="The live face does not answer. The lesson goes on with recorded movements.")),
 )}
