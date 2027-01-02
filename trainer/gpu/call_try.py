@@ -341,6 +341,10 @@ class Wire:
         return body[:1], body[1:]
 
     def close(self) -> None:
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)  # Linux: while a thread still reads, closing alone tells the other side nothing, and the next line waits for ever
+        except OSError:
+            pass  # it has ended already
         self.sock.close()
 
 

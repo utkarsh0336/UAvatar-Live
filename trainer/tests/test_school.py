@@ -132,7 +132,8 @@ class TestFace(Folder):
     def test_the_pictures_of_the_lesson_come_ahead_of_the_clock_of_the_school(self) -> None:
         got = self.play(self.HELLO, self.PLAN, {"type": "clock", "t": 0, "playing": False}, {"type": "clock", "t": 0, "playing": True}, 1.0)
         of = {id: [m["at"] for _, m in got if m.get("sound") == id] for id in ("s1", "s2", "s3")}
-        self.assertEqual((of["s1"][0], of["s2"][0], of["s3"]), (0, 0, []), "the two sentences of the next three seconds, and nothing that is far away")
+        self.assertEqual((of["s2"][0], of["s3"]), (0, []), "the two sentences of the next three seconds, and nothing that is far away")
+        self.assertLess(of["s1"][0], 0.2, "a picture whose moment has passed before it was made is left out: on a slow PC that is the first one or two")
         self.assertEqual(of["s1"], sorted(of["s1"]))
         self.assertEqual(next(m for _, m in got if m.get("sound") == "s1")["expression"], "smile")
         self.assertLess(next(at for at, m in got if m.get("sound") == "s2"), 1.0)

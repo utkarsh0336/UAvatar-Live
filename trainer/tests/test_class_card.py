@@ -150,10 +150,10 @@ class AtModal(ModalHere, Folder):
         c.end()
 
     def test_nobody_looks_and_it_ends_by_itself(self) -> None:
-        c = self.card("haifa-6", 600, 4)
+        c = self.card("haifa-6", 600, 8)  # longer than the five seconds between two looks at a card that is not there yet
         self.wait(lambda: class_card.read("haifa-6").get("state") == "ready")
         began = time.monotonic()
-        while time.monotonic() - began < 7:  # longer than the silence: the school looks, so it stays
+        while time.monotonic() - began < 11:  # longer than the silence: the school looks, so it stays
             class_card._mark("haifa-6", "here")
             time.sleep(0.5)
         self.assertEqual(class_card.read("haifa-6")["state"], "ready", self.logs())
