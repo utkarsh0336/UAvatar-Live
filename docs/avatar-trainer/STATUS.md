@@ -2,6 +2,13 @@
 
 Read this first in every session. Keep it short: facts, not stories. Newest on top.
 
+**2 January 2027, seen in Chrome for the first time** (`frontend/scripts/verify-teacher-interaction.mjs`, switch on, 1366 and 390 pixels). Stand-ins: the students and his voice (Kokoro; Hebrew said by a Spanish voice), the answers (no language model), Eitan in practice mode; the ears on the processor, while other work ran on the PC.
+- Passes: typed questions in all four languages, with and without a talk; spoken English; interrupted he is silent and goes on at the same stroke; a thought with a pause of 1.4 s; Hebrew from right to left; "AI teacher" in every picture; "I want to die" goes to a person, switch on and off.
+- **FAIL**, 10 tries each, from the end of the question to his first word (1.5 s wanted), p50 / p95: English 2.0 / 3.9 s, Spanish 5.1 / 8.4 s, Hindi 6.4 / 12.5 s, Hebrew 5.8 / 12.4 s (in writing). The ear needs nearly all of it.
+- **FAIL**, from an interruption to silence (0.25 s wanted), p50 / p95: English 140 / 354 ms, Spanish 189 / 252 ms; Hindi 173 / 244 ms passes; Hebrew not measured.
+- **FAIL**, questions understood: English 10 of 10, Spanish 8 of 10, Hindi 3 of 10 (the first line of a talk never), Hebrew 0 of 10 (the Spanish voice: says nothing about a person). "Mm-hmm" left him undisturbed 2 of 3 times.
+- Not run: the card, a real language model, real voices, a loudspeaker with its echo. The sentences in Hindi, Spanish and Hebrew were written by an AI and read by nobody who speaks them.
+
 **2 January 2027:** the teacher listens, stops and talks four languages (`TRAINER_INTERACTION`, off), and everything for the card is one list of commands ([FIRST-RUN.md](FIRST-RUN.md), [GPU-RUNBOOK.md](../GPU-RUNBOOK.md)): tried with stand-ins only. Online classes (prompt 17) are built at the door of the school, without LiveKit. Nothing was started on a card.
 
 **Next prompt:** 14 goes on, on the laptop. Of the owner's yes of 27 December 2026 one more round of clips and one recording of his talk are left; only the lead session starts them, and nothing runs on the rented card now. The big work on the desktop's own card (prompt 18, the rest of the queue) waits for the desktop's turn. Prompts 15 to 17 never start without a new yes of the owner, with a place and a limit in rupees.

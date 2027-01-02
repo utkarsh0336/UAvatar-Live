@@ -1034,6 +1034,12 @@ UNSURE = 0.2  # below this the ear only guesses (trainer/live/call.py): the stud
 GUARDED = ("guard", "danger")  # the notes of a question that he may not answer: its fixed sentence is for the page of the student, and the question for the teacher
 
 
+def cries(text: str, language: str) -> dict:
+    """What he says to a child in trouble, where its words would otherwise be turned away or judged: {"say", "why", "language"}; {}: they are not that."""
+    said = ask("masters.allowed", None, None, text, language, limits={}, stand_in={"ok": True}) if text else {"ok": True}
+    return {"say": said["say"], "why": said["why"], "language": language} if not said["ok"] and said["why"] == "danger" else {}
+
+
 def stopped(me: Person, row: dict, text: str, language: str) -> dict:
     """{"say", "why", "language"}: what he says instead of an answer (masters.allowed, the one place for it). {}: he may answer."""
     with db.school(me) as c:
@@ -1051,14 +1057,15 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
         row = find(c, me, session_id)
         person, name = asker(c, me, row, student)
         own = bool(person) and not student  # from the student's own device
-        if row["state"] == "ended":
+        trouble = lambda: own and bool(cries(text, FIRST))  # no limit and no bell keeps such words from the teacher
+        if row["state"] == "ended" and not trouble():
             raise Refused(409, "This lesson has ended.", code="not_now")
         later, may = False, he_answers(c, me.school_id)
         if person:
             seen = c.execute("""select count(*) filter (where at > clock_timestamp() - interval '5 minutes') as recent,
                                        count(*) filter (where at > clock_timestamp() - make_interval(secs => %s) and state in ('answered', 'not_sure')) as answered
                                 from classroom.question where session_id = %s and person_id = %s""", (FAIR, row["id"], person)).fetchone()
-            if own and seen["recent"] >= TOO_MANY:
+            if own and seen["recent"] >= TOO_MANY and (seen["recent"] >= 5 * TOO_MANY or not trouble()):
                 raise Refused(429, "You have asked many questions in a short time. Your teacher has them.", "Wait a little, or raise your hand.", code="too_many")
             if way == "voice" and not ask("people.agreed", c, person, "voice", stand_in=True):
                 raise Refused(403, "Your parents have not said yes to your voice.", "Type your question.", code="no_voice_yes")
@@ -1080,9 +1087,9 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
         heard, sure, room = avatar.hear(sound, language, room=not person) or ("", 0.0, "")  # without a person it comes from the one microphone at the big screen
         text = heard if sure >= UNSURE else ""
     theirs = tongue.of(text, language)
-    if not picture and not later and wants_again(text, theirs):
-        picture = "again"  # said or written: the same as the picture
     no = stopped(me, row, text, (page or theirs) if person and theirs == language else theirs if person else language) if text and not picture and not room else {}
+    if not picture and not later and not no and wants_again(text, theirs):  # after the look above: "he hit me again" is not "say it again"
+        picture = "again"  # said or written: the same as the picture
     if no and (may or no["why"] == "danger"):  # what he may not answer: the student is sent to the teacher, on the own page. Only to the room he says it
         answer = {"own": [no["say"]], "own_language": no["language"], "why": no["why"]} if person else {"parts": [{"text": no["say"], "audio": ""}], "sure": False, "why": no["why"]}
     elif not may:
@@ -1136,7 +1143,7 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
             note, state = "", "answered" if answer["sure"] else "not_sure"
             deliver(c, now, qid, answer, "" if no else text or asked_by(picture, language))
             events.record(c, me, "question.asked", session=str(row["id"]), person=person,
-                          data={"way": way, "text": text or PICTURES.get(picture, ""), "answered": "yes" if answer["sure"] else "passed_on"})
+                          data={"way": way, "text": "" if answer.get("why") == "danger" else text or PICTURES.get(picture, ""), "answered": "yes" if answer["sure"] else "passed_on"})
         c.execute("update classroom.question set state = %s, answer = %s where id = %s", (state, Jsonb(answer | {"note": note}), qid))
         live.send(c, row["id"], "question", {"id": qid, "state": state, "note": note}, to="teacher")
         if person:
@@ -1236,7 +1243,7 @@ def decide(id: UUID, qid: UUID, what: Decide, me: Person = need("teacher")) -> l
         c.execute("update classroom.question set state = %s where id = %s", (state, qid))
         if q["state"] == "waiting":
             events.record(c, me, "question.asked", session=str(row["id"]), person=str(q["person_id"]) if q["person_id"] else None,
-                          data={"way": q["way"], "text": shown, "answered": "yes" if state == "answered" else "passed_on"})
+                          data={"way": q["way"], "text": "" if q["answer"].get("note") == "danger" else shown, "answered": "yes" if state == "answered" else "passed_on"})  # he reads his last questions there
         if q["person_id"]:
             live.send(c, row["id"], "asked", {"id": str(qid), "state": state, "note": "teacher" if state in ("skipped", "done") else ""}, to=str(q["person_id"]))
         live.send(c, row["id"], "question", {"id": str(qid), "state": state}, to="teacher")

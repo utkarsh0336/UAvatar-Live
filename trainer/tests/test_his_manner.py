@@ -111,6 +111,19 @@ class HisOwnThings(unittest.TestCase):
         for text in ("When did the dinosaurs die?", "I hurt my knee.", "This exercise kills me.", "Three x dies out.", "I want to die laughing."):
             self.assertFalse(danger.in_danger(text), text)
 
+    def test_somebody_in_danger_is_sent_to_a_person_with_every_switch_off(self):
+        for text in ("I want to die.", "My friend is not breathing!", "I want to kill myself."):
+            passed = []
+            said, _ = answers([text], parts=frozenset(), in_lesson=True, pass_on=lambda q, why: passed.append(why))
+            self.assertRegex(said[0], "(?i)an adult you trust now", text)
+            self.assertEqual(passed, ["personal"], text)
+
+    def test_somebody_in_danger_as_a_hand_in_a_hurry_writes_it(self):
+        for text in ("i cant breathe", "help he cant breathe", "I can’t breathe.", "I took all the pills", "I have taken too many tablets", "she swallowed a whole bottle of pills"):
+            self.assertTrue(danger.in_danger(text), text)
+        for text in ("I took all the numbers to the left.", "He took too many steps.", "How many pills are in three bottles?", "A box has 12 pills, and I take 3 away."):
+            self.assertFalse(danger.in_danger(text), text)
+
     def test_the_project_with_an_interruption_in_the_middle_of_his_question(self):
         """He asks what is in the way, hears half of the answer into his own question, and the correction counts."""
         talk = Talk(PARTS | {"stop", "pause"}, lesson_says=lambda: LESSON, word=0.35)

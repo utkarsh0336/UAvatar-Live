@@ -109,10 +109,16 @@ function Lesson({ me, id }: { me: Me; id: string }) {
   if (lesson.error) return <Page title={t("te.live")}><Wrong error={lesson.error} again={lesson.again} /><div><Btn href="/te">{t("te.classes")}</Btn></div></Page>;
   if (!s || !lesson.script) return <Busy />;
   const name = s.avatar_name;
+  // a child in trouble comes before every other question, and the teacher is told at once: without a name and without the words, for somebody may look over the shoulder
+  const waiting = questions.filter((q) => q.state === "waiting" || q.state === "not_sure").sort((a, b) => Number(b.note === "danger") - Number(a.note === "danger"));
+  const look = waiting.some((q) => q.note === "danger") && open !== "questions" && <Note kind="bad" title={t("classroom.note.danger")} act={<Btn onClick={() => setOpen("questions")}>{t("te.live.questions")}</Btn>} />;
+  const asked = <Questions open={open === "questions"} onClose={shut("questions")} waiting={waiting} unsure={lesson.script.not_sure.say} name={name} approval={s.approval} error={open === "questions" ? wrong : undefined}
+    yes={state === "planned" || state === "taken_over" ? undefined : async (q) => { if (state === "running" || (await act("go_on"))) await decide(q, "yes"); }}
+    self={async (q) => { if (state === "running") await act("stop"); await decide(q, q.state === "waiting" ? "skip" : "done"); }} setApproval={(on) => void act(on ? "approval_on" : "approval_off")} />;
   if (state === "ended") {
-    return <Page title={t("te.live")} sub={`${s.class_name}${comma()}${s.lesson_title}`}><Tile className="te-grow"><Finished title={t("te.live.over")} act={<><Btn kind="primary" icon="chart" href="/te/reports">{t("te.live.how")}</Btn><Btn href="/te">{t("te.classes")}</Btn></>}>{t("te.live.over_sub")}</Finished></Tile></Page>;
+    return <Page title={t("te.live")} sub={`${s.class_name}${comma()}${s.lesson_title}`}>{look}{asked}<Tile className="te-grow"><Finished title={t("te.live.over")} act={<><Btn kind="primary" icon="chart" href="/te/reports">{t("te.live.how")}</Btn><Btn href="/te">{t("te.classes")}</Btn></>}>{t("te.live.over_sub")}</Finished></Tile></Page>;
   }
-  const waiting = questions.filter((q) => q.state === "waiting" || q.state === "not_sure"), hands = people.filter((p) => p.hand_up).sort((a, b) => (a.hand_at ?? "").localeCompare(b.hand_at ?? ""));
+  const hands = people.filter((p) => p.hand_up).sort((a, b) => (a.hand_at ?? "").localeCompare(b.hand_at ?? ""));
   const quiz = quizzes.data?.find((q) => q.session_id === id && q.state === "open"), mine = state === "taken_over", off = mine && lesson.muted;
   const down = (p: Member) => call<Member[]>("POST", `/classroom/sessions/${id}/hands-down`, { person_id: p.person_id }).then(setPeople, setWrong);
   /** The student has the word: he is quiet until the teacher presses "Go on". */
@@ -136,6 +142,7 @@ function Lesson({ me, id }: { me: Me; id: string }) {
       <div className="te-line"><Offered name="box.Class" me={me} lesson={lesson} /></div>
       <Offered name="online.Door" session={id} state={state} />
       <Wrong error={wrong} />
+      {look}
       {/* what a screen reader says by itself: who raises a hand, how many ask, who answered. Each line only when it changes, never the seconds that run */}
       <div className="ks-hidden" role="status" aria-atomic="false">
         <p>{speaker && t("te.live.speaks", { name: speaker.name })}</p>
@@ -172,9 +179,7 @@ function Lesson({ me, id }: { me: Me; id: string }) {
       <Offered name="camera.Hands" session={id} turn={camera} />
       <a className="te-room" href={link("/camera")}><Ic name="eye" size={18} />{t("te.live.camera")}</a>
 
-      <Questions open={open === "questions"} onClose={shut("questions")} waiting={waiting} unsure={lesson.script.not_sure.say} name={name} approval={s.approval} error={open === "questions" ? wrong : undefined}
-        yes={state === "planned" || mine ? undefined : async (q) => { if (state === "running" || (await act("go_on"))) await decide(q, "yes"); }}
-        self={async (q) => { if (state === "running") await act("stop"); await decide(q, q.state === "waiting" ? "skip" : "done"); }} setApproval={(on) => void act(on ? "approval_on" : "approval_off")} />
+      {asked}
       <Students open={open === "students"} onClose={shut("students")} people={people} waiting={waiting} choose={setOne} />
       <Answers open={open === "answers"} onClose={shut("answers")} all={answers} />
       {open === "word" && speaker && <Word id={id} p={speaker} name={name} hears={!!lesson.script.teacher.hears} onClose={shut("word")} done={(q) => (setOpen(""), setSpeaker(undefined), tell(t(q.state === "answered" ? "te.live.word_answers" : "te.live.word_waits", { name }), q.state === "answered" ? "good" : "bad"))} />}

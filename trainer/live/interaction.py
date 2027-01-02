@@ -37,7 +37,7 @@ def agreed(opened: dict) -> frozenset[str]:
     """What holds in this talk. `opened`: the message with which the page opens it, {"interaction": {"v": 2, "parts": [...]}} from a page that knows the new messages."""
     can = opened.get("interaction")
     said = can.get("parts") if isinstance(can, dict) and can.get("v") == V else None
-    return parts() - (WITH_THE_PAGE - set(said if isinstance(said, list) else ()))
+    return parts() - (WITH_THE_PAGE - {x for x in (said if isinstance(said, list) else ()) if isinstance(x, str)})
 
 
 class Offer(BaseModel):

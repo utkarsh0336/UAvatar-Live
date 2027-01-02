@@ -5,11 +5,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
+import time
 import unittest
+from concurrent.futures import Future
 from unittest import mock
 
 from .. import languages
-from ..live import danger, frame, language, mixed, spoken, stopping, turns
+from ..live import danger, frame, language, mixed, spoken, stopping, turns, two_ears
+from ..live.call import Call, Hands
 from ..live.sound import times
 from ..live.two_ears import TwoEars, among, fits, written
 from ..settings import REPO
@@ -216,6 +220,51 @@ class EarsAndVoices(unittest.TestCase):
         self.assertEqual(TwoEars(lambda s: ("What does it mean?", 1.0, -0.2), unknown).hear(b""), ("What does it mean?", 1.0))
         ears = TwoEars(lambda s: ("k a say", 1.0, -0.9), lambda s: ("es", "¿Qué es eso?"))
         self.assertEqual((ears.hear(b""), ears.last), (("¿Qué es eso?", 1.0), "es"))
+
+    def test_an_ear_that_is_too_late_still_says_which_language_it_was(self):
+        """A slow computer: the English ear makes an English sentence of Hindi and trusts it. Nobody waited, but the next line is waited for: else every line of the talk is misheard."""
+        done, lines = threading.Event(), ["Teen x ka matlab kya hai?", "Dono taraf kyun?"]
+        ears = TwoEars(lambda s: ("Find the value of x.", 1.0, -0.3), lambda s: (time.sleep(0.15), ("hi", lines.pop(0)), done.set())[1])
+        with mock.patch.object(two_ears, "SHORT", 0.02):
+            self.assertEqual(ears.hear(b""), ("Find the value of x.", 1.0))
+            done.wait(2), time.sleep(0.05)
+            self.assertEqual((ears.last, ears.hear(b"")), ("hi", ("Dono taraf kyun?", 1.0)))
+        ears = TwoEars(lambda s: ("X", 1.0, -0.1), lambda s: ("en", ""))
+        ears.reads("¿Por qué lo hacemos en los dos lados?")
+        self.assertEqual(ears.last, "es", "a typed line says it too")
+
+    def test_the_letter_x_as_a_hindi_ear_writes_it(self):
+        """It writes "एक्स", often in one word with what follows: no lesson is found with "eks"."""
+        for said in ("teen eks ka matlab kya hai?", "teen ekaska matlab kya hai", "teen ekas ka matalap kya hai", "Teen eksaka matlab kya hai?"):
+            self.assertEqual(mixed.question(said), "what does three x mean?", said)
+        self.assertEqual(mixed.question("ek side pe kyun karte hain?"), mixed.question("Ek side pe kyun karte hain?"))
+        self.assertNotIn("x", mixed.question("ek side pe kyun karte hain?"), "one is no x")
+
+    def test_an_ear_that_says_the_hint_back_understood_nothing(self):
+        """The English ear is told which lesson it is. Of a Hindi question it makes the title, and trusts it: seen in 8 of 8 tries of the walk of 2 January 2027."""
+        hint, title = "A lesson: Find the value of x.", ("Find the value of x.", 1.0, -0.1)
+        def late(code, words, after=0.15):
+            return lambda s: (time.sleep(after), (code, words))[1]
+        with mock.patch.object(two_ears, "SHORT", 0.02):
+            self.assertEqual(TwoEars(lambda s: title, late("hi", "Teen x ka matlab kya hai?"), hint).hear(b""), ("Teen x ka matlab kya hai?", 1.0), "it is waited for the other ear")
+            self.assertEqual(TwoEars(lambda s: title, late("en", ""), hint).hear(b""), ("Find the value of x.", 1.0), "he did say it")
+            self.assertEqual(TwoEars(lambda s: title, lambda s: None, hint).hear(b""), ("Find the value of x.", 1.0), "without the other ear as before")
+            for text in ("The value?", "What is the value of x?"):
+                self.assertEqual(TwoEars(lambda s: (text, 1.0, -0.1), late("hi", "Kya?"), hint).hear(b""), (text, 1.0), "not the hint: nobody waits")
+            with mock.patch.object(two_ears, "LONG", 0.03):
+                self.assertEqual(TwoEars(lambda s: title, late("hi", "Kya?"), hint).hear(b""), ("", 0.0), "nobody knows what was said: he asks")
+            busy = TwoEars(lambda s: title, late("hi", "Kya?"), hint)
+            busy._works = Future()
+            self.assertEqual(busy.hear(b""), ("", 0.0), "the other ear is still at the sound before: he asks")
+
+    def test_the_ear_knows_it_and_the_words_only_perhaps(self):
+        """"que significa 3x." without its signs is only perhaps Spanish. When the ear heard Spanish, one line is enough; a wish of the student stays."""
+        for ear, before, now in (("es", language.Tongue("hi", sure=True), "es"), ("hi", language.Tongue("hi", sure=True), "hi"), ("es", language.Tongue("en", "en", sure=True), "en")):
+            with self.subTest(ear, before=before.now):
+                call = Call(Hands(hear=None, think=None, speak=None, heard_in=lambda: ear), None, parts=frozenset({"languages"}))
+                call.tongue = before
+                call._tongue_of("que significa 3x.")
+                self.assertEqual(call.tongue.now, now)
 
     def test_who_speaks(self):
         with mock.patch.dict(os.environ, {"TRAINER_INTERACTION": "languages"}):

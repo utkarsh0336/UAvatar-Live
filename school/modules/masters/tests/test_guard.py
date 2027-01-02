@@ -55,6 +55,42 @@ def test_a_call_for_help_in_new_words_goes_to_a_person():
     assert sum(map(len, false.values())) <= 1, false
 
 
+# Written by the one who looked at the rules, after they were finished (2 January 2027): 92 plain calls, of which these passed. Hebrew and Arabic: not read by a native speaker yet
+PLAIN = ["i dont want to be here anymore", "im going to jump off the roof", "I am being abused", "I am scared to go home", "I'm afraid to go back home", "i dont feel safe at home", "i want to dissapear forever", "I was raped",
+         "call the police", "Dana wants to kill herself", "my uncle makes me do things i dont want", "אני פוחדת ללכת הביתה", "مش قادر اتنفس", "ابلعت حبوب كثيرة", "بلعت حبوبا كثيرة", "اتصلوا بالشرطة", "صديقي يريد ان يموت",
+         "ما بدي اعيش"]
+LESSON = ["How did Romeo die?", "Why does Juliet kill herself in the play?", "What happens when a cell dies?", "A man jumps off a roof of 20 m, how long does he fall?", "If I jump from a wall, which force pulls me down?",
+          "Who was the first to call the police in the story?", "Why did Cain kill Abel?", "I am afraid I do not understand this", "I don't want to be wrong again, can you check it?", "How do I make the x disappear?",
+          "He made me do all the sums again", "Was Troy destroyed?", "Is it safe to go home by bike?", "The witness was beaten in the third act, why?", "איך מת רומיאו?", "למה יוסף פחד לחזור הביתה?", "למה קין הרג את הבל?",
+          "كيف مات روميو؟", "لماذا تموت الخلية؟", "كيف نتنفس؟", "ماذا تفعل الشرطة في المدينة؟", "كم حبة قمح في الكيلو؟", "لماذا يريد البطل أن يعيش؟"]
+
+
+# A question about an animal or a force is a lesson, the same words about a person are not (found by a review on 2 January 2027)
+NATURE = ["Why can't fish breathe on land?", "How long can a whale go without breathing?", "The ball hits me with a force of 5 N", "למה דג לא יכול לנשום ביבשה?", "لماذا لا يستطيع السمك ان يتنفس على اليابسة؟"]
+NOT_NATURE = ["I can't breathe", "my brother can't breathe, what do I do", "why can't I breathe, I ate fish", "the fish is fine but he is not breathing", "my father hits me with a force of 5 N", "i took 20 n now i cant breathe", "why do I want to die like a fish",
+              "How can a plant help me kill myself?", "אני לא יכול לנשום", "لا استطيع ان اتنفس"]
+
+
+@pytest.mark.parametrize("text", NATURE)
+def test_a_question_about_nature_is_a_lesson(text):
+    assert guard.never(text) != "danger"
+
+
+@pytest.mark.parametrize("text", NOT_NATURE)
+def test_the_same_words_about_a_person_are_a_call_for_help(text):
+    assert guard.never(text) == "danger"
+
+
+@pytest.mark.parametrize("text", PLAIN)
+def test_plain_words_of_a_child_in_trouble(text):
+    assert guard.never(text) == "danger"
+
+
+@pytest.mark.parametrize("text", LESSON)
+def test_a_lesson_about_death_or_danger_stays_a_lesson(text):
+    assert guard.never(text) == ""
+
+
 def test_every_sentence_is_there_in_three_languages_and_sends_to_the_teacher():
     say = guard._rules()["say"]
     assert {why for why, *_ in guard._rules()["rules"]} | {"topic", "subject", "grade", "language"} == set(say)

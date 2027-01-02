@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from ..contract.models import Reaction
-from ..live import interaction, knowledge, reactions, session
+from ..live import frame, interaction, knowledge, reactions, session, stopping, turns
 from ..live.call import Call, CallNews, Hands
 from ..live.speech import Spoken
 from .test_call import hum, quiet
@@ -262,6 +262,45 @@ class Stops(unittest.TestCase):
                 self.assertFalse([m for _, m in talk.sent("call") if m.lesson])
                 more = Talk({"stop"}).run(*self.QUESTION, into(text, after=1.0), 5.0, "Okay go on.", 12.0)
                 self.assertTrue(more.says_()[-1].endswith("it stays level."), more.says_())
+
+    def test_a_question_that_is_only_announced(self):
+        """"I have a question": he asks for it and the lesson waits. Until now it went to the books, or he said that he listens and taught on."""
+        every = ("listen", "stop", "pause", "languages", "manner")
+        for text in ("I have a question.", "Wait, I have another question.", "Can I ask something?", "One more question, please.", "Ek sawaal hai.", "Mera ek aur sawaal hai.", "Kya main kuch pooch sakta hoon?",
+                     "Tengo una pregunta.", "Espera, tengo otra pregunta.", "¿Puedo preguntar algo?", "יש לי שאלה.", "יש לי עוד שאלה.", "אפשר לשאול משהו?"):
+            with self.subTest(text):
+                talk = Talk(every, in_lesson=True).run(1.0, lambda t: t.call.stopped(True), text, 8.0)
+                self.assertFalse([m.lesson for _, m in talk.sent("call") if m.lesson], "the lesson waits for the question")
+                self.assertEqual(len(talk.says_()), 1, talk.says_())
+                self.assertIn(talk.says_()[0], {s for en in turns.SAY["open"] for s in (en, *(frame.SAID[c][en] for c in frame.SAID))})
+        for text in ("I have a question about the scale.", "What does three x mean?", "Can I ask why we take away five?", "Dono taraf kyun karte hain?", "¿Qué significa tres x?", "Is that a question?", "Mujhe samajh nahi aaya."):
+            self.assertFalse(stopping.announces(text), "a question of its own")
+
+    def test_nobody_asks_for_a_page_that_has_gone(self):
+        """Each question to a paid door costs: none any more when the talk is over, and never more than ten at a time."""
+        asked = []
+        call = Call(Hands(hear=lambda s: ("", 0.0), think=lambda q, s: asked.append(q) or mind(q, s), speak=None), None)
+        call.ended = True
+        self.assertFalse(call._look("What does three x mean?", []).sure)
+        self.assertEqual(asked, [])
+
+        async def many():
+            call.ended, go = False, asyncio.Event()
+
+            async def slow(work, question, *_):
+                asked.append(question)
+                await go.wait()
+                return mind(question, [])
+            with mock.patch.object(asyncio, "to_thread", slow):
+                tasks = [call._think(f"What is number {i} in the list of Eitan?") for i in range(50)]
+                await asyncio.sleep(0.05)
+                self.assertLessEqual(len(asked), 10)
+                go.set()
+                await asyncio.gather(*tasks)
+                asked.clear()
+                await call._think("What is number 49 in the list of Eitan?")
+                self.assertEqual(len(asked), 1, "one that found no room is asked when it comes again")
+        asyncio.run(many())
 
     def test_skip_still_goes_on_with_the_next_sentence(self):
         talk = Talk({"stop"}, in_lesson=True).run(0.3, lambda t: t.call.soft(silent=False, playing=True), into("I know this", playing=True), 4.0)

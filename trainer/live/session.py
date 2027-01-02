@@ -163,9 +163,9 @@ async def run(receive: Callable[[], Awaitable[str | bytes]], send: Callable[[str
             if any(f'"{x}"' in text[:40] for x in beside) and questions is not None and session.started:
                 try:
                     talk_message = json.loads(text)
-                except ValueError:
+                except (ValueError, RecursionError):  # brackets in brackets without end
                     talk_message = {}
-                if isinstance(talk_message, dict) and talk_message.get("type") in beside:
+                if isinstance(talk_message, dict) and isinstance(talk_message.get("type"), str) and talk_message["type"] in beside:
                     if faces and talk_message.get("what") == "stopped":
                         faces.hears(Pause(type="pause", at=session.stroke or At(step=session.lesson.steps[0].id, part=0, stroke=0)))
                     await questions.talks(talk_message)

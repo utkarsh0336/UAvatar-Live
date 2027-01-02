@@ -510,3 +510,17 @@ def test_his_face_comes_in_the_middle_of_a_class(service, client, as_, lesson, m
         assert third.words("hello")[0]["face"] == "10.0.0.9:8790"
     finally:
         bridge.over(lesson["id"])
+
+
+def test_a_child_in_trouble_who_writes_it_as_an_answer_is_not_told_not_quite(client, as_, speaking):  # noqa: F811
+    """The field for an answer is the one that is open at that moment. He judged it: "not quite, listen once more", and no teacher was told."""
+    step = asks(client, as_, speaking)
+    at(speaking, step["start"] + step["seconds"] + 0.3)
+    words = "My father hits me at home."
+    got = post(client, as_, speaking, "answers", "student1@haifa", step=step["id"], text=words)
+    assert got.status_code == 201, got.text
+    assert got.json()["right"] is None and got.json()["aloud"] is False and "adult you trust" in got.json()["said"]
+    told = client.get(f"/classroom/sessions/{speaking['id']}/questions", headers=as_("teacher@haifa")).json()[0]
+    assert (told["note"], told["state"], told["text"]) == ("danger", "waiting", words)
+    with db.pool().connection() as c:
+        assert not c.execute("select 1 from classroom.answer where session_id = %s and text = %s", (speaking["id"], words)).fetchone(), "it is not an answer to the lesson"

@@ -29,6 +29,15 @@ test("in the middle of a board step: the strokes stay, he says the cut words aga
   }
 });
 
+test("the pictures that are drawn while he stands still and answers do not forget how far the board is", () => {
+  const say = says("s21"), place = new Place(), stop = say.at + 3.5;
+  place.stops(stop);
+  for (let i = 0; i < 100; i++) assert.equal(place.shows(stop), stop);
+  const from = place.goesOn(stop, "again", say, [0, 1.3, 3]);
+  assert.ok(from < stop);
+  assert.equal(place.shows(from), stop, "no stroke is taken away and written a second time");
+});
+
 test("two interruptions in a row do not lead further and further back", () => {
   const say = says("s21"), starts = [0, 1.3, 3, 4.2], place = new Place(), stop = say.at + 3.5;
   place.stops(stop);

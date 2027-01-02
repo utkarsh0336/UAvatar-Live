@@ -97,7 +97,7 @@ def start(place: Place) -> int:
         place.begins("seal", closer.pid)
         if folder := speech.folder():  # an ear and a voice, only where the stick had them. They load while the database starts
             at = free()
-            ear = speech.begin(folder, at, place.folder / speech.NOTE, place.folder / "open")
+            ear = speech.Kept(lambda: speech.begin(folder, at, place.folder / speech.NOTE, place.folder / "open"))
         from psycopg.conninfo import make_conninfo
 
         from school.db import SERVICE
@@ -113,7 +113,7 @@ def start(place: Place) -> int:
         raise
     finally:
         if ear:
-            speech.end(ear)
+            ear.end()
         closer.stdin.close()
         closer.wait()
     return code

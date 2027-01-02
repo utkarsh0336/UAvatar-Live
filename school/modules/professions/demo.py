@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
 
+from school.offers import ask
 from school.settings import REPO
 
 from . import sums, words
@@ -128,7 +129,7 @@ def answer(text: str, page: str = "en", at: int = 0) -> dict:
     text = text[:MOST_LETTERS]
     language = words.language_of(text, page)
     own = lambda kind, key: _said(kind, language, [line.format(riddle=riddle()) for line in SAY[language][key]])
-    if words.needs_a_person(text):
+    if words.needs_a_person(text) or ask("masters.allowed", None, None, text, language, limits={}, stand_in={}).get("why") == "danger":  # the one list for all: also who is hit or cannot breathe
         return own("care", "care")
     if words.asks_who(text):
         return own("ai", "ai")

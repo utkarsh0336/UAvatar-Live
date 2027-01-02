@@ -50,6 +50,17 @@
   font-weight: 600;
   pointer-events: none;
 }
+/* Who scrolls down to type still sees half of him: then the sign goes along, at the top edge of the window. Only with TRAINER_INTERACTION; without it the page is as before. */
+.tc-sign-stays .tc-frame:not(:fullscreen) {
+  display: flow-root;
+  overflow: clip; /* "hidden" would be a box of its own for "sticky" */
+}
+.tc-sign-stays .tc-frame:not(:fullscreen) .tc-ai-tag {
+  position: sticky;
+  display: block;
+  width: max-content;
+  margin: 10px 10px calc(-1lh - 16px); /* as high as itself: the picture begins at the top edge as before */
+}
 .tc-frame canvas {
   display: block;
   width: 100%;

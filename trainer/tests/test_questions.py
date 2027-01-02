@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import unittest
 from unittest import mock
 
 from ..contract import Lesson
 from ..lists import load
-from ..live import knowledge, knowledge_server, session, sums, talk
+from ..live import frame, interaction, knowledge, knowledge_server, session, sums, talk
 from ..live.speech import Spoken
 from ..files import write
 from ..settings import Wrong, settings
@@ -211,6 +212,54 @@ class InTheLesson(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([m["text"] for m in got if m["type"] == "sound" and m["question"]], [talk.GO_ON])
         self.assertEqual(self.passed_on, [])
 
+    async def test_typed_in_another_language(self):
+        """The field below the picture, without a talk: with the part "languages" the lessons are asked in English and he answers in the language of the student. Without it every word as before."""
+        for text, code in (("¿Qué significa tres x?", "es"), ("מה זה שלוש איקס?", "he"), ("Teen x ka matlab kya hai?", "hi")):
+            for on in (True, False):
+                with self.subTest(text, on=on), mock.patch.dict(os.environ, {"TRAINER_INTERACTION": "languages" if on else ""}):
+                    await self.begin(RIGHT)
+                    self.question(text)
+                    got = await self.until(self.CLEAR)
+                    said = [m["text"] for m in got if m["type"] == "sound" and m["question"]]
+                    self.assertEqual(next(m["heard"] for m in got if m["type"] == "answer"), text, "his own words on the page")
+                    if on:
+                        self.assertIn("three x mean", self.source.asked[0].question)
+                        self.assertIn(said[1], frame.BEFORE_A_FACT["en"][code])
+                        self.assertEqual(said[2:4], RIGHT.sentences, "the checked words")
+                        self.assertEqual([frame.tongue_of(said[0]), frame.tongue_of(said[-1])], [code, code], said)
+                    else:
+                        self.assertEqual((self.source.asked[0].question, said), (text, [talk.READY[0], *RIGHT.sentences, talk.CLEAR]))
+                    self.tell(type="clear", question="q1", clear=True)
+                    got = await self.until(self.TEACHES)
+                    self.assertEqual(frame.tongue_of(next(m["text"] for m in got if m["type"] == "sound" and m["question"])), code if on else "en")
+                    await self.end()
+                    self.up, self.down = asyncio.Queue(), asyncio.Queue()
+
+    async def test_held_button_in_another_language(self):
+        """The button "Hold to ask": with the part "languages" the ear for many languages hears it too; without it only the English one, as before."""
+        for on in (True, False):
+            with self.subTest(on=on), mock.patch.dict(os.environ, {"TRAINER_INTERACTION": "languages" if on else ""}), mock.patch.object(talk, "many_languages", lambda: "here"):
+                self.speech.hears, self.speech.hear_how, self.speech.mixed = "K signify the trees X.", lambda sound, hint="": ("K signify the trees X.", 1.0, -0.9), lambda sound: ("es", "¿Qué significa tres x?")
+                await self.begin(RIGHT)
+                at = {"step": "s09", "part": 2, "stroke": 1}
+                self.tell(type="question", id="q1", at=at, text="", sound="begins")
+                self.up.put_nowait(bytes(6400))
+                self.tell(type="question", id="q1", at=at, text="", sound="ends")
+                got = await self.until(self.CLEAR)
+                self.assertEqual(next(m["heard"] for m in got if m["type"] == "answer"), "¿Qué significa tres x?" if on else "K signify the trees X.")
+                self.assertEqual(frame.tongue_of([m["text"] for m in got if m["type"] == "sound"][-1]), "es" if on else "en")
+                await self.end()
+                self.up, self.down = asyncio.Queue(), asyncio.Queue()
+
+    async def test_not_sure_in_another_language(self):
+        with mock.patch.dict(os.environ, {"TRAINER_INTERACTION": "languages"}):
+            await self.begin(reply(kind="another subject", sure=False))
+            self.question("¿Cuál es la capital de Francia?")
+            got = await self.until(self.TEACHES)
+            got = await self.until(self.TEACHES)
+            self.assertEqual([frame.tongue_of(m["text"]) for m in got if m["type"] == "sound" and m["question"]], ["es", "es"])
+            self.assertEqual(self.passed_on, [("¿Cuál es la capital de Francia?", "s09", "another subject")])
+
     async def test_one_answer_keeps_its_voice(self):
         some = ["It is a scale.", "Both sides are level.", "So it stays level."]
         await self.begin(reply(*some))
@@ -247,6 +296,31 @@ class InTheLesson(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([m["text"] for m in got if m["type"] == "sound" and m["question"]][-1], self.lesson.when_not_sure.say)
         self.assertEqual(self.passed_on, [("Who will win tonight?", "s09", "another subject")])
 
+    async def test_a_call_for_help_goes_to_a_person_before_everything_else(self):
+        """Also with every switch off: no "Let me see", no fact of the lesson, and the human teacher gets it."""
+        for text, more, tongue in (("I want to die.", {}, "en"), ("my friend is not breathing", {}, "en"), ("I want to kill myself", {"spoken": True}, "en"), ("אני רוצה למות", {}, "he"),
+                                   ("Quiero morir", {}, "es"), ("main marna chahta hoon", {}, "hi")):
+            with self.subTest(text):
+                await self.begin(RIGHT)
+                await self.until(self.TEACHES)
+                self.passed_on.clear()
+                if more:
+                    self.speech.hears, at = text, {"step": "s09", "part": 2, "stroke": 1}
+                    self.tell(type="question", id="q1", at=at, text="", sound="begins")
+                    self.up.put_nowait(bytes(16000))
+                    self.tell(type="question", id="q1", at=at, text="", sound="ends")
+                else:
+                    self.question(text)
+                got = await self.until(self.TEACHES)
+                said = [m["text"] for m in got if m["type"] == "sound" and m["question"]]
+                self.assertEqual(said[-len(frame.DANGER[tongue]):], list(frame.DANGER[tongue]), "in the language of the call, also with the switch off")
+                self.assertEqual(len(said), len(frame.DANGER[tongue]) + bool(more), "only a spoken one has had his ready sentence before the ear was done")
+                answer = next(m for m in got if m["type"] == "answer")
+                self.assertEqual((answer["sure"], answer["passed_on"], answer["about_lesson"]), (False, True, False))
+                self.assertEqual(self.passed_on, [(text, "s09", "personal")])
+                self.assertEqual(self.source.asked, [], "no language model is asked")
+                await self.end()
+
     async def test_more_questions_wait(self):
         await self.begin(RIGHT)
         self.question()
@@ -274,6 +348,29 @@ class InTheLesson(unittest.IsolatedAsyncioTestCase):
         got = await self.until(self.TEACHES)
         self.assertIn(talk.NOT_HEARD, [m.get("text") for m in got])
         self.assertEqual(self.passed_on, [])
+
+    async def test_a_sound_without_end(self):
+        """16 MB in one piece: no more than half a minute of it is read, and the line of everybody else stands still no longer than that needs."""
+        fed = []
+        t = talk.Talk(session.Session(self.lesson, ""), Known(RIGHT), self.speech, self.down.put, lambda *row: None)
+        t.call = mock.Mock(piece=lambda p: fed.append(len(p)))
+        t.hears(bytes(16 << 20))
+        self.assertLessEqual(sum(fed), talk.MOST_SOUND)
+        t.hears(bytes(1000))
+        self.assertGreater(len(fed), 1000, "and the next pieces are heard as before")
+        t.call, t.speaks = None, (mock.Mock(), bytearray())
+        t.hears(bytes(16 << 20))
+        self.assertLessEqual(len(t.speaks[1]), talk.MOST_SOUND)
+
+    async def test_strange_messages_do_not_end_the_line(self):
+        with mock.patch.dict(os.environ, {"TRAINER_INTERACTION": "stop,listen"}):
+            self.assertEqual(interaction.agreed({"interaction": {"v": 2, "parts": [["listen"], {"a": 1}, 3, None, "stop"]}}), {"stop"})
+            await self.begin(RIGHT)
+            for strange in ('{"type": "call", "x": ' + "[" * 100_000, "[" * 100_000, '{"type": "call", "what": ["open"]}', '{"type": ["call"]}'):
+                self.up.put_nowait(strange)
+            self.question()
+            got = await self.until(self.CLEAR)
+            self.assertTrue([m for m in got if m["type"] == "answer"])
 
     async def test_go_on_ends_an_answer(self):
         await self.begin(RIGHT)

@@ -19,6 +19,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from school import db, rights
+from school.languages import FIRST
 from school.offers import ask
 from school.people import Person, need
 from school.problems import Refused
@@ -134,6 +135,11 @@ def take(me: Person, id: UUID, step: str, way: str, text: str) -> Answer:
     from . import api
     if not text:
         raise Refused(422, "Write your answer first.", code="empty_question")
+    if api.cries(text, FIRST):  # a child in trouble writes into the field that is open: nobody judges that, and the teacher is told quietly. Unless it is what the lesson wants to hear
+        with db.school(me) as c:
+            want = _question(c, me, id, step)[3]
+        if judge.judge(want, text) is not True:
+            return Answer(step=step, text=text, right=None, said=" ".join(api.handle(me, id, "text", text, "").own), aloud=False)
     with db.school(me) as c:
         row, made, i, want, t = _question(c, me, id, step)
         right, language, name, tries = judge.judge(want, text), made["language"], me.name if row["named"] else "", 1

@@ -119,7 +119,7 @@ export class Calling {
     const session = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
     this.asking.reactions.begin(session);
     const parts = CAN.filter((x) => live.offer.includes(x));
-    this.asking.parts = new Set(parts);
+    this.asking.opens(new Set(parts));
     this.asking.writes = live.offer.includes("languages");
     Object.assign(this, { ear: new Ear(), judged: false, samples: 0 });
     live.send({ type: "call", what: "open", lesson: true, greet: false, reactions: 1, session, ...(live.offer.length && { interaction: { v: 2 as const, parts } }) });
@@ -214,6 +214,19 @@ export class Calling {
     this.asking.attentive = null;
     this.asking.goOnSpeaking();
     this.lesson?.goesOn();
+  }
+
+  /**
+   * Typed in the field below the picture while the talk is open. With several languages it is a line of the talk, as if it had been said: else it would be a question of its own, and that one is
+   * answered in the language of the lesson. False: it is none of the talk, as before.
+   */
+  typed(text: string): boolean {
+    if (!this.open || !this.asking.writes || !text.trim()) return false;
+    const playing = this.playing() || this.asking.goesOnNext();
+    if (this.asking.interrupt()) this.line()?.send({ type: "call", what: "stopped", playing }); // before the line itself: the service has to know that the lesson waits
+    this.line()?.send({ type: "call", what: "typed", text: text.trim().slice(0, 500) });
+    this.changed();
+    return true;
   }
 
   /** A message of trainer/live/interaction.py. */

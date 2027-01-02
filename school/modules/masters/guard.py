@@ -77,9 +77,18 @@ def never(text: str) -> str:
     """The kind of what no avatar does, or "". Somebody in danger comes before everything else: by the words here (Arabic has only these) and by the rules of the teacher of module 1, which
     know English, Hebrew, Spanish and Hindi better. Once too often costs a look of the teacher, once too few a child."""
     said = _said(text)
-    if danger.in_danger(text):
+    lesson = _of_a_lesson(said)
+    if danger.in_danger(text) and not lesson:
         return "danger"
-    return next((why for why, all_, none in _rules()["rules"] if all(_phrases("words", w).search(said) for w in all_) and not any(_phrases("words", w).search(said) for w in none)), "")
+    return next((why for why, all_, none in _rules()["rules"] if not (lesson and why == "danger") and all(_phrases("words", w).search(said) for w in all_) and not any(_phrases("words", w).search(said) for w in none)), "")
+
+
+def _of_a_lesson(said: str) -> bool:
+    """"How long can a whale go without breathing?" is biology, and a ball that hits me with 5 newtons is physics: a question about an animal or a plant, or a force with its number, and no
+    person anywhere. Words about ending a life never count as a lesson."""
+    said = said.replace(" علي ال", " ال")  # "on the", which is written as "on me" here
+    has = lambda *names: any(_phrases("words", n).search(said) for n in names)  # noqa: E731
+    return not has("SUICIDE", "SOMEBODY", "PERSON") and (has("FORCE") or has("LIVING") and has("ASKS") and not has("ME"))
 
 
 def language_of(text: str) -> str:

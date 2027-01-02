@@ -51,9 +51,14 @@ PLACE = {"pe": "on", "par": "on", "mein": "in", "se": "from", "ke": "of", "ki": 
 EMPTY = frozenset("hai hain ho hoon tha thi the hota hoti hote ko ne to toh na ji sir please hi bhi kya kyun kaise kab kahan kaun zara yaar jaata jaati jaate gaya gayi raha rahi rahe".split())
 
 
+def _letters(plain: str) -> str:
+    """An ear for Hindi writes the x of the board "एक्स", often in one word with what follows, and "matlab" as it heard it."""
+    return re.sub(r"\bmatala[bp]\b", "matlab", re.sub(r"\bek(?:s|as|sa)(?:\b|(?=k[aei]\b))", "x ", plain)).replace("x  ", "x ").strip()
+
+
 def question(text: str) -> str:
     """"Dono sides pe kyun karte hain?" → "why do we do on both sides?". Only to look for an answer. What is no mixed question about the lesson comes back as `meant` has it."""
-    t = re.sub(r"^(?:\w+ ){0,3}(?:samajh nahi (?:aaya|aa raha)|batao|bataiye|samjhao|samjhaiye) (?:ki )?(?=.*\b(?:kyun|kaise|kab|kahan|kya)\b)", "", language.plain(text))
+    t = re.sub(r"^(?:\w+ ){0,3}(?:samajh nahi (?:aaya|aa raha)|batao|bataiye|samjhao|samjhaiye) (?:ki )?(?=.*\b(?:kyun|kaise|kab|kahan|kya)\b)", "", _letters(language.plain(text)))
     if re.search(r"\b(?:ek )?(?:aur|doosra|dusra|naya) (?:example|udaharan|misaal|tareeka)\b", t):
         return "can you give me another example?"
     if m := re.search(r"^(?P<x>.+?) (?:ka|ki|ke) (?:matlab|meaning|arth)\b|^(?:matlab|meaning) kya (?:hai )?(?P<y>.+)", t):

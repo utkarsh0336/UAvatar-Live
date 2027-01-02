@@ -287,6 +287,41 @@
    "Tell me when we can go on.": "Dime cuándo seguimos."
   }
  },
+ "asked": {
+  "hi": {
+   "Let me see.": "Dekhta hoon.",
+   "One moment, please.": "Ek minute.",
+   "Let me think about that.": "Is par sochta hoon.",
+   "Let us look at that together.": "Isko saath mein dekhte hain.",
+   "Is it clear now?": "Ab samajh aaya?",
+   "Then let us go on.": "Toh aage chalte hain.",
+   "Then let me say it in another way.": "Toh ise doosre tareeke se kehta hoon.",
+   "Then I will pass your question on to your teacher.": "Toh aapka sawaal aapke teacher ko de deta hoon.",
+   "I am not sure about that. I will pass your question on to your teacher.": "Iske baare mein main sure nahi hoon. Aapka sawaal aapke teacher ko de deta hoon."
+  },
+  "es": {
+   "Let me see.": "A ver.",
+   "One moment, please.": "Un momento, por favor.",
+   "Let me think about that.": "Déjame pensarlo.",
+   "Let us look at that together.": "Lo miramos juntos.",
+   "Is it clear now?": "¿Ahora está claro?",
+   "Then let us go on.": "Entonces seguimos.",
+   "Then let me say it in another way.": "Entonces lo digo de otra manera.",
+   "Then I will pass your question on to your teacher.": "Entonces le paso tu pregunta a tu profe.",
+   "I am not sure about that. I will pass your question on to your teacher.": "De eso no estoy seguro. Le paso tu pregunta a tu profe."
+  },
+  "he": {
+   "Let me see.": "אני בודק.",
+   "One moment, please.": "רגע אחד, בבקשה.",
+   "Let me think about that.": "אני חושב על זה רגע.",
+   "Let us look at that together.": "נסתכל על זה ביחד.",
+   "Is it clear now?": "עכשיו זה ברור?",
+   "Then let us go on.": "אז נמשיך.",
+   "Then let me say it in another way.": "אז אומר את זה בדרך אחרת.",
+   "Then I will pass your question on to your teacher.": "אז אעביר את השאלה למורה בכיתה.",
+   "I am not sure about that. I will pass your question on to your teacher.": "אני לא בטוח בזה. אעביר את השאלה למורה בכיתה."
+  }
+ },
  "before_a_fact": {
   "en": {
    "hi": [

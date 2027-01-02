@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from ..contract.models import Answer, At, Clear, FromServer, LiveProblem, Problem, Question, React, SideNote, Sound, Status, View
 from . import knowledge as contents
-from . import interaction, language, reactions, rules, turns
+from . import danger, frame, interaction, language, mixed, reactions, rules, turns
 from .call import Call, CallNews, Hands
 from .sentences import ALWAYS, ANOTHER_WAY, CLEAR, GO_ON, NOT_HEARD, READY, TO_THE_TEACHER, manner_of, tone_of
 from .session import Session
@@ -49,6 +49,8 @@ class Talk:
         self.task: asyncio.Task | None = None
         self.said = 0  # sounds so far
         self.asked = 0  # questions so far: the ready sentences take turns
+        self.tongue = "en"  # of the question that was typed or asked with the button held down (part "languages")
+        self.ears: TwoEars | None = None
         self.wants: asyncio.Future[bool] | None = None
         self.now = ""
         self.lasts = 0.0  # seconds of sound that were sent since the last question to the student
@@ -77,6 +79,7 @@ class Talk:
             await self.take(Waiting(m.id, m.at, text=m.text))
 
     def hears(self, piece: bytes) -> None:
+        piece = piece[:MOST_SOUND]  # a page sends 20 ms at a time; more would hold up every other line
         if self.call:  # the microphone is open all the time: every 20 ms to the call
             data, size = self.rest + piece, turns_frame()
             whole = len(data) // size * size
@@ -162,10 +165,10 @@ class Talk:
         def hear(sound: bytes) -> tuple[str | None, float]:
             return self.speech.hear_sure(sound, f"A lesson: {lesson.title}.")
 
-        parts, guess = interaction.parts(), self.speech.guess
+        parts, guess, reads, heard_in = interaction.parts(), self.speech.guess, lambda text: None, lambda: ""
         if "languages" in parts and lesson.language in language.LANGUAGES and many_languages():
-            ears = TwoEars(lambda sound: self.speech.hear_how(sound, f"A lesson: {lesson.title}."), self.speech.mixed)
-            hear, guess = ears.hear, lambda sound: self.speech.guess(sound, ears.last)
+            ears = TwoEars(lambda sound: self.speech.hear_how(sound, f"A lesson: {lesson.title}."), self.speech.mixed, f"A lesson: {lesson.title}.")
+            hear, guess, reads, heard_in = ears.hear, lambda sound: self.speech.guess(sound, ears.last), ears.reads, lambda: ears.last
 
         def toned(text: str, tone: str) -> str:
             base, manner = manner_of(tone)
@@ -185,7 +188,7 @@ class Talk:
 
         practice = [p for p in (self.speech.practice(), "the knowledge of this PC" if self.source.name == "local" else "") if p]
         return Hands(hear=hear, guess=guess if "listen" in parts else None, think=think, speak=lambda text, tone, take=0, pace=1.0: self.speech.speak(text, toned(text, tone), take=take, pace=pace),
-                     ready=lambda text, tone: self.speech.ready(text, toned(text, tone)), readings=lambda text, tone: self.speech.readings(text, toned(text, tone)), warm=warm,
+                     ready=lambda text, tone: self.speech.ready(text, toned(text, tone)), readings=lambda text, tone: self.speech.readings(text, toned(text, tone)), warm=warm, reads=reads, heard_in=heard_in,
                      lessons=lessons, lesson_says=lesson_says, practice=" and ".join(practice), voice=self.speech.kind(), door=contents.door_of(self.source))
 
     async def take(self, w: Waiting) -> None:
@@ -224,18 +227,25 @@ class Talk:
         await self.tell(View(type="view", at=0, view="close"))
         ready = READY[self.asked % len(READY)]
         self.asked += 1
-        await self.say(w.id, ready)
+        text = w.text.strip()
+        self.tongue = self._tongue_of(text)
+        if danger.in_danger(text):
+            return await self._to_a_person(w, text)
+        await self.say(w.id, self._in_kind(ready))
         thinks = asyncio.create_task(self._thinks(w.at))
         try:
             place, sums = self._place(w.at)
-            text = w.text.strip()
             if w.sound:
                 hint = f"A lesson: {self.session.lesson.title}. {' '.join(place.board[-2:])}"
-                text = (await asyncio.to_thread(self.speech.hear, w.sound, hint) or "").strip()
+                text = (await asyncio.to_thread(self._hear, w.sound, hint) or "").strip()
+                self.tongue = self._tongue_of(text)
                 if not text:
                     thinks.cancel()
                     return await self.say(w.id, NOT_HEARD)
-            asked = contents.Asked(question=text, place=place, language=self.session.lesson.language)
+                if danger.in_danger(text):
+                    return await self._to_a_person(w, text)
+            meant = mixed.question(text) if self.tongue == "hi" else mixed.read(text, self.tongue) if self.tongue != "en" else text  # the lessons are searched in English
+            asked = contents.Asked(question=meant, place=place, language=self.session.lesson.language)
             for turn in range(ANOTHER_WAYS + 1):
                 reply = await asyncio.to_thread(contents.answer, self.source, asked, sums)
                 thinks.cancel()
@@ -246,7 +256,9 @@ class Talk:
                                        passed_on=not reply.sure, sources=reply.sources))
                 if not reply.sure:
                     self.pass_on(text, w.at.step, reply.kind if reply.kind != "about the lesson" else "not sure")
-                    return await self.say(w.id, fixed)
+                    return await self.say(w.id, self._in_kind(fixed))
+                if lead := frame.BEFORE_A_FACT["en"].get(self.tongue):  # the fact itself stays in the words that a person has checked
+                    await self.say(w.id, lead[self.asked % len(lead)])
                 own = True  # as soon as the stand-in had to speak, it speaks the rest of this answer: the voice does not change to and fro
                 for i, sentence in enumerate(sentences):
                     own = not (await self.say(w.id, sentence, own)).stand_in
@@ -254,19 +266,42 @@ class Talk:
                         await self.tell(SideNote(type="side_note", question=w.id, text=reply.side_note, at=self.session.second_of(w.at)))
                 if await self._clear(w.id):
                     if not self.queue:
-                        await self.say(w.id, GO_ON)
+                        await self.say(w.id, self._in_kind(GO_ON))
                     return
                 if turn < ANOTHER_WAYS:
                     await self.status("thinking")
-                    await self.say(w.id, ANOTHER_WAY)
+                    await self.say(w.id, self._in_kind(ANOTHER_WAY))
                     asked = asked.model_copy(update={"before": [*asked.before, *sentences]})
             self.pass_on(text, w.at.step, "not clear")
-            await self.say(w.id, TO_THE_TEACHER)
+            await self.say(w.id, self._in_kind(TO_THE_TEACHER))
         finally:
             thinks.cancel()
 
+    async def _to_a_person(self, w: Waiting, text: str) -> None:
+        """A student says that somebody is in danger: before everything else, and with every switch off. No language model is asked, no advice is given; the human teacher sees it at once."""
+        self.pass_on(text, w.at.step, "personal")
+        sentences = list(danger.SAYS.get(language.Tongue().hear(text).now) or danger.SAYS["en"])  # in the language of the call itself, also in a lesson that has only one
+        await self.status("answering")
+        await self.tell(Answer(type="answer", question=w.id, heard=text, sentences=sentences, sure=False, about_lesson=False, passed_on=True, sources=[]))
+        for sentence in sentences:
+            await self.say(w.id, sentence)
+
+    def _tongue_of(self, text: str) -> str:
+        """In which language a question of the button "Ask" is answered: only with the part "languages", and in a lesson in English."""
+        return language.Tongue().hear(text).now if text and "languages" in interaction.parts() and self.session.lesson.language == "en" else "en"
+
+    def _hear(self, sound: bytes, hint: str) -> str | None:
+        if "languages" in interaction.parts() and self.session.lesson.language == "en" and many_languages():
+            self.ears = self.ears or TwoEars(lambda s: None, self.speech.mixed)
+            self.ears.first, self.ears.hint = lambda s: self.speech.hear_how(s, hint), hint  # of this moment: the board has other lines now
+            return self.ears.hear(sound)[0]
+        return self.speech.hear(sound, hint)
+
+    def _in_kind(self, text: str) -> str:
+        return frame.ASKED.get(self.tongue, {}).get(text, text)
+
     async def _clear(self, id: str) -> bool:
-        await self.say(id, CLEAR)
+        await self.say(id, self._in_kind(CLEAR))
         self.wants = asyncio.get_running_loop().create_future()
         await self.status("answering", CLEAR)
         try:

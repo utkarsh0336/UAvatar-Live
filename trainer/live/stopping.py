@@ -27,6 +27,16 @@ haan han hun hon ha hah hai ji accha acha theek thik sahi bilkul""".split())
 WAITS = re.compile(r"\b(wait|stop|hold on|hang on|pause|not so fast|(?:one|a|just a) (?:moment|second|minute|sec))\b", re.I)
 GOES_ON = re.compile(r"\b(skip|next|move on|go on|i know|i got it|never mind|forget it|enough)\b", re.I)
 
+# "I have a question", "can I ask something": only announced, in the words of mixed.read (Hindi stays as it is, of a Spanish or Hebrew line some words may stay too)
+_ONE = r"(?:(?:a|an|one|another|other|more|otra|otro|quick|small|little)\s+)+"
+ANNOUNCES = re.compile(rf"""(?:\W*\b(?:wait|sorry|excuse\ me|but|and|so|hey|hi|um|uh|okay|ok|please|hold\ on|(?:one|a)\ (?:moment|second|minute)|ruko|rukiye|ek\ minute|suniye|suno|sir|teacher)\b)*\W*(?:
+    (?:(?:i\ (?:still\ )?have|i've(?:\ got)?|i\ have\ got|i\ got|there\ is|there's)\ )?(?:just\ )?{_ONE}question
+    |(?:can|could|may)\ i\ (?:just\ |please\ )?ask(?:\ you)?(?:\ (?:something|anything|{_ONE}(?:question|thing)))?
+    |i\ (?:want|would\ like|wanted)\ to\ ask(?:\ you)?(?:\ (?:something|anything|{_ONE}(?:question|thing)))?
+    |(?:(?:mera|mere\ paas|mujhe|ek|aur|bhi|chhota|chota)\ )*(?:sawaal|sawal|question)(?:\ (?:hai|tha|poochna\ hai|poochna\ tha))?
+    |(?:(?:kya|main|mujhe|aapse|ek|aur)\ )*(?:kuch|sawaal|sawal|question|cheez|baat)\ (?:aur\ )?(?:pooch|puch|poochh|poochna|puchna)(?:\ (?:sakta|sakti|sakte|loon|lun|hai|tha|hoon|hun|hain))*
+    )(?:\W+(?:please|sir|teacher))?\W*""", re.I | re.X)
+
 
 @dataclass
 class Maybe:
@@ -47,6 +57,11 @@ def his_own(text: str, line: str) -> bool:
     """One or two words, and he says both of them in this very sentence: his own voice out of the loudspeaker. Not "no" and not "wait", and "the scale?" asks."""
     w = mixed.language.plain(text).split()
     return 0 < len(w) <= 3 and not text.rstrip().endswith("?") and set(w) <= set(mixed.language.plain(line).split()) and not waits(text) and turns.kind(mixed.read(text)) != "no"
+
+
+def announces(text: str) -> bool:
+    """He wants to ask something and has not said what: then the teacher asks for it, and the lesson waits."""
+    return bool(ANNOUNCES.fullmatch(mixed.meant(mixed.read(text)).strip()))
 
 
 def waits(text: str) -> bool:

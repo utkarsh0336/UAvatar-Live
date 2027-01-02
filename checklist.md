@@ -487,9 +487,11 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 
 - [x] The logic of L01 to L09 and P01 to P10 for Nancy, Jarvis, Sofia and the teacher, behind switches that are off.
 - [x] The one run on a rented card as one command, tried with stand-ins.
-- [ ] L05: silent within 250 ms (p95). Here 0.74 s and more.
-- [ ] The ear for Hindi, Hebrew and Spanish quick enough for a talk: only possible on a card, not measured.
-- [ ] Calls for help in new words, with a real language model behind the rules.
+- [x] Both ears on the small card of the PC: a look takes 22 to 55 ms, the last hearing in Spanish 0.19 s and in Hindi 0.67 s (p95).
+- [ ] L05: silent within 250 ms (p95). Jarvis and Nancy 0.66 to 1.5 s, the teacher 0.24 to 0.35 s. By understanding words it cannot be reached; silence at the first sound is the owner's choice.
+- [ ] A single Hindi word is known as Hindi only 17 of 44 times; the teacher hears spoken Hindi 3 of 10 times.
+- [x] Calls for help in new words: signs in four languages, then the language model is asked. 36 of 40 that nobody had read.
+- [ ] The same lists once with the model of the live call (goes to an outside service: the owner's yes).
 - [ ] The run on the card: place, minutes and limit from the owner.
 - [ ] Real people: an interruption, an echo, each language by somebody who speaks it.
 - [ ] Nancy's signed consent, and the yes to move her picture while she listens.

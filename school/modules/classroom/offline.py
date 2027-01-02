@@ -16,6 +16,8 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from school import events, rights
+from school.languages import FIRST
+from school.offers import ask
 from school.people import Person
 
 from . import live
@@ -101,7 +103,7 @@ def _hand(c: psycopg.Connection, me: Person, s: dict, id: str, at: datetime, sai
 
 
 def _question(c: psycopg.Connection, me: Person, s: dict, id: str, at: datetime, said: dict) -> tuple[str, str]:
-    from .api import PICTURES
+    from .api import PICTURES, cries
 
     way, text, picture = said.get("way"), str(said.get("text") or "").strip()[:500], str(said.get("picture") or "")
     if not ((way == "text" and text) or (way == "picture" and picture in PICTURES)):
@@ -116,13 +118,15 @@ def _question(c: psycopg.Connection, me: Person, s: dict, id: str, at: datetime,
         return "had", ""
     over = s["state"] == "ended"
     # After the class it is passed on to the teacher, and written into the log at once. In a class that runs it waits for the teacher, who decides as for every question.
-    state, answer = ("not_sure", {}) if over else ("waiting", _ready(c, me, s, text, picture))
+    state, answer, note = *(("not_sure", {}) if over else ("waiting", _ready(c, me, s, text, picture))), "line"
+    if no := cries(text, ask("languages.of", c, me.id, stand_in=FIRST)):  # a child in trouble: as in the class (api.handle)
+        state, answer, note = "waiting", {"own": [no["say"]], "own_language": no["language"], "why": no["why"]}, "danger"
     c.execute("""insert into classroom.question (id, school_id, session_id, person_id, way, text, picture, state, answer, at) values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-              (id, me.school_id, s["id"], me.id, way, text, picture, state, Jsonb(answer | {"note": "line"}), at))
+              (id, me.school_id, s["id"], me.id, way, text, picture, state, Jsonb(answer | {"note": note}), at))
     if over:
-        events.record(c, me, "question.asked", session=str(s["id"]), person=me.id, data={"way": way, "text": text or PICTURES[picture], "answered": "passed_on"}, at=at.isoformat())
-    live.send(c, s["id"], "question", {"id": id, "state": state, "note": "line"}, to="teacher")
-    live.send(c, s["id"], "asked", {"id": id, "state": state, "note": "line", "text": text}, to=me.id)
+        events.record(c, me, "question.asked", session=str(s["id"]), person=me.id, data={"way": way, "text": "" if no else text or PICTURES[picture], "answered": "passed_on"}, at=at.isoformat())
+    live.send(c, s["id"], "question", {"id": id, "state": state, "note": note}, to="teacher")
+    live.send(c, s["id"], "asked", {"id": id, "state": state, "note": note, "text": text} | ({"say": no["say"]} if no else {}), to=me.id)
     return "saved", ""
 
 

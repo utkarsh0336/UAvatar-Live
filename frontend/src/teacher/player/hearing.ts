@@ -51,6 +51,7 @@ export class Ear {
   level = 0;
   /** This piece is the first loud one. */
   begins = false;
+  private he = false; // he was heard in the piece before
   private loud = 0; // pieces of sound
   private voice = 0; // of them with a pitch
   private said: Heard = "";
@@ -77,6 +78,8 @@ export class Ear {
     const loud = level > (he ? Math.max(least * WHILE_HE_SPEAKS, this.echo * ECHO, this.near * FAR) : least);
     if (!loud && !this.said) this.floor = 0.97 * this.floor + 0.03 * Math.min(level, 4 * this.floor);
     if (loud && !he && level > 2 * least) this.near = this.near ? 0.98 * this.near + 0.02 * level : level;
+    if (he && !this.he && !loud) this.loud = this.voice = 0; // he begins to speak and it is quiet: what is left of the question before is no voice in his sentence
+    this.he = he;
     this.begins = loud && !this.loud;
     this.loud = loud ? this.loud + 1 : Math.max(0, this.loud - 1);
     if (loud) {

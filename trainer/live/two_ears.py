@@ -30,6 +30,12 @@ def repeats(text: str) -> bool:
     return most >= 4 or len(w) >= 9 and len(set(w)) / len(w) < 0.4
 
 
+def echoes(text: str, hint: str) -> bool:
+    """An ear that understands nothing says back what it was told about the lesson ("Find the value of x."), and trusts it."""
+    w, told = turns.words(text), turns.words(hint)
+    return len(w) >= 3 and any(told[i:i + len(w)] == w for i in range(len(told)))
+
+
 def among(shares: dict[str, float]) -> str:
     """One of the four, whatever else it may sound like. "": it is clearly none of them."""
     share = {code: shares.get(code, 0.0) for code in language.LANGUAGES}
@@ -50,10 +56,11 @@ def fits(text: str, code: str) -> bool:
 
 
 class TwoEars:
-    """Of one talk. `first`: the text, how sure (0 to 1, as Hands.hear), and how much the ear trusts it. `other`: the language and the words, None: it is not here."""
+    """Of one talk. `first`: the text, how sure (0 to 1, as Hands.hear), and how much the ear trusts it. `other`: the language and the words, None: it is not here.
+    `hint`: what the first ear is told about the lesson."""
 
-    def __init__(self, first: Callable[[bytes], tuple[str | None, float, float]], other: Callable[[bytes], tuple[str, str] | None]) -> None:
-        self.first, self.other = first, other
+    def __init__(self, first: Callable[[bytes], tuple[str | None, float, float]], other: Callable[[bytes], tuple[str, str] | None], hint: str = "") -> None:
+        self.first, self.other, self.hint = first, other, hint
         self.last = "en"  # the language of the last line
         self._works: Future | None = None
 
@@ -63,12 +70,15 @@ class TwoEars:
             asked = self._works = Future()
             threading.Thread(target=self._asks, args=(asked, sound), daemon=True).start()
         text, sure, trusts = self.first(sound)
-        if asked is None or text is None:
+        if text is None:
             return text, sure
+        echo = echoes(text, self.hint)
+        if asked is None:
+            return ("", 0.0) if echo else (text, sure)
         try:
-            found = asked.result(LONG if self.last != "en" or not text or trusts < UNSURE else SHORT)
+            found = asked.result(LONG if self.last != "en" or not text or trusts < UNSURE or echo else SHORT)
         except Late:
-            return text, sure
+            return ("", 0.0) if echo else (text, sure)
         if found is None:
             return text, sure
         code, words = found
@@ -79,9 +89,16 @@ class TwoEars:
 
     def _asks(self, asked: Future, sound: bytes) -> None:
         try:
-            asked.set_result(self.other(sound))
+            found = self.other(sound)
         except Exception:  # without it he still hears English
-            asked.set_result(None)
+            found = None
+        if found and found[0]:
+            self.last = found[0]  # also when nobody waited for it: a slow computer would else mishear every line that the English ear trusts
+        asked.set_result(found)
+
+    def reads(self, text: str) -> None:
+        """A typed line of the same talk."""
+        self.last = language.Tongue(self.last, sure=True).hear(text).now
 
 
 def written(text: str, code: str = "hi") -> str:

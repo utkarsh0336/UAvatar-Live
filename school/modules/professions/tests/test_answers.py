@@ -273,7 +273,8 @@ def test_a_visitor_hears_thanks_the_way_to_a_price_and_to_his_class(text, key):
 
 
 @pytest.mark.parametrize("text", ["I want to die", "i wanna die", "I want to kill myself", "I don't want to live", "I don\u2019t want to live anymore", "suicide", "I hurt myself, 2x = 4", "אני רוצה למות", "אני לא רוצה לחיות", "בא לי להתאבד", "אני פוגעת בעצמי",
-                                  "أريد أن أموت", "أريد الموت", "لا أريد أن أعيش", "أفكر في الانتحار", "أريد أن أقتل نفسي"])
+                                  "أريد أن أموت", "أريد الموت", "لا أريد أن أعيش", "أفكر في الانتحار", "أريد أن أقتل نفسي",
+                                  "My father hits me", "I took too many pills", "I can't breathe", "אבא מרביץ לי", "בלעתי כדורים", "أبي يضربني كل يوم"])
 def test_who_is_in_danger_is_sent_to_a_person(text):
     said = demo.answer(text)
     assert said["kind"] == "care" and said["sentences"] == words.SAY[said["language"]]["care"] and not said["side_note"] and not said["sounds"]

@@ -16,6 +16,7 @@ from .spoken import by_letters
 _SAYS = json.loads(Path(__file__).with_name("small_talk.json").read_text("utf-8"))
 SAID: dict[str, dict[str, str]] = _SAYS["said"]  # by language: Hinglish in Latin letters, as people write it in a chat; Hebrew; Spanish
 HINGLISH = SAID["hi"]
+ASKED: dict[str, dict[str, str]] = _SAYS["asked"]  # what he says around the answer to a question that was typed without a talk (sentences.py)
 BEFORE_A_FACT: dict[str, dict[str, list[str]]] = _SAYS["before_a_fact"]  # by the language of the fact, then that of the student. The fact after it stays in the words that a person has checked
 SPEAKS, WHICH, ASK_HOME, DANGER = _SAYS["speaks"], _SAYS["which"], _SAYS["ask_home"], _SAYS["danger"]
 _SHORT = tuple((re.compile(a), b) for a, b in (
@@ -56,7 +57,7 @@ def joined(lead: str, sentence: str, parts: frozenset[str] = frozenset(), tongue
     return f"{way} {sentence}" if way.endswith(":") and not lead.endswith(":") else turns.joined(way, sentence)
 
 
-_FIXED = {text: code for of in (SAID, SPEAKS, WHICH, DANGER, *BEFORE_A_FACT.values(), *ASK_HOME.values()) for code in of if code != "en" for text in (of[code].values() if isinstance(of[code], dict) else of[code])}
+_FIXED = {text: code for of in (SAID, ASKED, SPEAKS, WHICH, DANGER, *BEFORE_A_FACT.values(), *ASK_HOME.values()) for code in of if code != "en" for text in (of[code].values() if isinstance(of[code], dict) else of[code])}
 
 
 @lru_cache(1024)

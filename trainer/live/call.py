@@ -60,6 +60,7 @@ SECOND_BY = 2.5  # still not: a second beginning, of another kind
 TRUE_BY = 4.5  # still not: something true that is there already, the lesson's own sentence; else "Let me come back to that.", and the turn is the student's again
 BREATH = 0.25  # between two of these
 OTHER_BY = 1.5  # after "Sure, I will go slower.": simpler words are not there, so he says the same words, slower
+MOST_ASKED = 10  # questions at the knowledge at the same time, of one talk
 SOUND_BY = 1.5  # between two of his sentences: his voice is not ready with the next one, so a short beginning fills the time
 LATEST = 40.0  # an answer that he owes and that is not there by then: he says honestly that he will ask the teacher
 SLOWER, AGAIN, PATIENT = 1.2, 1.05, 1.06  # so many times as long: after "slower" (17 % fewer syllables a second, without the pauses), said again, and everything else after somebody asked for it slower
@@ -113,6 +114,10 @@ class Hands:
     """What was said so far, while the student still speaks: only for his face (listening.py). None: there is no such ear."""
     warm: Callable[[], object] = lambda: None
     """Loads everything before the first "Hello"."""
+    reads: Callable[[str], None] = lambda text: None
+    """A typed line: the ears learn from it which language is spoken."""
+    heard_in: Callable[[], str] = lambda: ""
+    """In which language the ears took the last line. "": they do not know."""
 
 
 @dataclass
@@ -369,6 +374,7 @@ class Call:
 
     async def typed(self, text: str) -> None:
         """A typed sentence ends its turn at once."""
+        self.hands.reads(text)
         await self._begins(typed=True)
         if self.listening:
             self.listening.heard(text, self.samples)
@@ -582,10 +588,10 @@ class Call:
         self.waiting_for = {"sound", "answer"}
         self.taken = self.tongue, self.about
         wish, own = self._tongue_of(text)
-        if "manner" in self.parts and danger.in_danger(text):  # before everything else. The human teacher gets it on the list, as every question that he cannot answer
+        if danger.in_danger(text):  # before everything else. The human teacher gets it on the list, as every question that he cannot answer
             self.about, self.thought, self.last_kind = ways.left(self.about), [], "own"
             self.pass_on(text, "personal")
-            own = danger.SAYS[self.tongue.now]
+            own = danger.SAYS.get(self.tongue.now) or danger.SAYS["en"]
             self.own_way.update(own)
             return await self._say(turn, list(own))
         said, text = text, self._read(text)  # from here on the rules read English; what is shown, answered and passed on are his own words
@@ -639,7 +645,7 @@ class Call:
                 return await self._say(turn, ["Good, then let us go on."])
             return await self._go_on(turn, "here")
         if kind == "wait":
-            return await self._waits(turn)
+            return await self._waits(turn, "open" if stopping.announces(text) else "stop")
         if kind == "stop":
             self.thought, self.owed = [], None
             await self._sign(turn, sound=False)
@@ -681,7 +687,8 @@ class Call:
         """In which language he answers from now on. Two values: his answer when the student only asked for a language, and what else the student said."""
         if "languages" not in self.parts:
             return "", text
-        self.tongue = self.tongue.hear(text)
+        perhaps = language.kind(text)
+        self.tongue = language.Tongue(perhaps[:2], sure=True) if perhaps.endswith("?") and perhaps[:2] == self.hands.heard_in() and not self.tongue.asked else self.tongue.hear(text)
         if language.lost(text) or self.tongue.ask:  # "I do not speak English", or twice nobody could say which language it was
             self.own_way.update(frame.WHICH[self.tongue.now])
             return frame.WHICH[self.tongue.now][0], ""
@@ -741,14 +748,14 @@ class Call:
 
     def _kind(self, text: str) -> str:
         """What kind of turn this is (turns.kind). With the part "stop" there is one more: "wait". With "languages" also what is said in Hindi or mixed."""
-        if "stop" in self.parts and stopping.waits(text):
+        if "stop" in self.parts and (stopping.waits(text) or stopping.announces(text)):
             return "wait"
         return turns.kind(mixed.meant(text) if self.parts & {"stop", "languages"} else text)
 
-    async def _waits(self, turn: str) -> None:
-        """"Wait", "ruko": he is quiet until the student wants to go on. What he was saying and the lesson stay where they are."""
+    async def _waits(self, turn: str, says: str = "stop") -> None:
+        """"Wait", "ruko": he is quiet until the student wants to go on. What he was saying and the lesson stay where they are. "I have a question": the same, and he asks for it (`says`: "open")."""
         self.asked_student = False
-        await self._say(turn, [self.choose("stop")], tone="sign")
+        await self._say(turn, [self.choose(says)], tone="sign")
         self.nudging = self._task(self._still_waits(self.turns))
 
     async def _still_waits(self, turn: int) -> None:
@@ -816,6 +823,8 @@ class Call:
         """The answer of the knowledge, looked for once: also when it was begun in the student's pause already."""
         key = (turns.key(question), before)
         if key not in self.thinking:
+            if sum(not x.done() for x in self.thinking.values()) >= MOST_ASKED:  # asked again when it comes again
+                return self._task(asyncio.sleep(0, Reply(kind="about the lesson", sure=False)))
             said = [f"{'Student' if s.who == 'student' else self.teacher}: {s.text}" for s in self.history[-12:]]
             self.thinking[key] = self._task(asyncio.to_thread(self._look, question, said, *([list(before)] if before else [])))
         return self.thinking[key]
@@ -823,6 +832,8 @@ class Call:
     def _look(self, question: str, said: list[str], *before: list[str]) -> Reply:
         """Not known: a second look without the first words, which the ear may have written wrongly ("felt a th and why do we ...")."""
         def think(asked: str) -> Reply:
+            if self.ended:  # the page has gone: nobody waits for it, and with a paid door each question costs
+                return Reply(kind="about the lesson", sure=False)
             reply = self.hands.think(asked, said, *before)
             if self.in_lesson or not reply.sentences:
                 return reply

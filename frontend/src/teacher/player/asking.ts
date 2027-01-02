@@ -101,6 +101,12 @@ export class Asking {
     return this.newest;
   }
 
+  /** A new talk: the service counts its turns from one again. */
+  opens(parts: ReadonlySet<string>) {
+    this.parts = parts;
+    this.newest = this.over = 0;
+  }
+
   /** Somebody may be speaking: softer, at once. */
   soften() {
     this.softened = true;

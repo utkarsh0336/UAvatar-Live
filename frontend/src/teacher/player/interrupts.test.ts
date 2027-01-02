@@ -226,3 +226,58 @@ test("without the switch a voice of 0.1 s still stops him, as before", async (t)
   assert.equal(asking.voice, null);
   assert.deepEqual(sent("soft"), []);
 });
+
+test("typed while the talk is open: with several languages it is a line of the talk, so he answers in the language of the student; he is silent at once and the lesson waits", async (t) => {
+  const { asking, calling, lesson, answers, sent, speaker, says } = await talk(t, { offer: ["stop", "languages"], playing: true });
+  assert.equal(calling.typed("¿Qué significa tres x?"), true);
+  assert.deepEqual(sent("call").slice(-2).map(({ what, playing, text }) => ({ what, playing, text })), [{ what: "stopped", playing: true, text: undefined }, { what: "typed", playing: undefined, text: "¿Qué significa tres x?" }]);
+  assert.ok(asking.active && lesson.did.at(-1) === "stop" && !sent("question").length);
+  says({ type: "call", now: "listening" });
+  assert.equal(sent("call").filter((m) => m.what === "stopped").length, 1, "said once");
+  answers();
+  assert.ok(speaker().heard, "what he says to it is heard");
+  calling.typed("Espera.");
+  assert.ok(!asking.voice && sent("call").at(-1)!.text === "Espera.");
+  assert.equal(calling.typed("  "), false);
+});
+
+test("typed while the talk is open, without the part: a question of its own, as before", async (t) => {
+  const { calling, sent } = await talk(t, { offer: ["stop"] });
+  assert.equal(calling.typed("What does three x mean?"), false);
+  assert.equal(sent("call").filter((m) => m.what === "typed").length, 0);
+});
+
+test("after a question into the lesson his answer has its full volume from the first word on", async (t) => {
+  const { tick, says, answers, lesson, speaker } = await talk(t, { offer: ["listen", "stop"], playing: true });
+  tick(60, 0.3);
+  tick(400, 0.3);
+  says({ type: "call", now: "listening" });
+  tick(900, 0.3);
+  tick(700);
+  says({ type: "call", now: "heard" }, { type: "call", now: "thinking", heard: "Why?" }, { type: "status", now: "thinking", say: "" });
+  assert.ok(!lesson.plays);
+  answers();
+  tick(40);
+  for (let i = 0; i < 20; i++) {
+    assert.ok(speaker().heard && speaker().volume === 1, `${speaker().volume} after ${i * 100} ms`);
+    tick(100);
+  }
+});
+
+test("a second talk on the same page: his answers are heard from the first turn on", async (t) => {
+  const { calling, says, sound, tick, speaker } = await talk(t, { offer: ["listen", "stop"] });
+  for (const turn of ["call1", "call2", "call3"]) {
+    says({ type: "call", now: "listening" }, { type: "status", now: "listening", say: "" }, { type: "call", now: "speaking" }, { type: "status", now: "answering", say: "" });
+    sound(turn, "Of the first talk.");
+    tick(100);
+  }
+  calling.stop();
+  tick(200);
+  await calling.start();
+  says({ type: "call", now: "listening" }, { type: "status", now: "listening", say: "" }, { type: "call", now: "speaking" }, { type: "status", now: "answering", say: "" });
+  const before = Speaker.all.length;
+  sound("call1", "Of the second talk.");
+  tick(100);
+  assert.equal(Speaker.all.length, before + 1, "not taken for a turn of the talk before");
+  assert.ok(speaker().heard);
+});

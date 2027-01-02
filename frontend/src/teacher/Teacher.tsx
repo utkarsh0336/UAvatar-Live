@@ -619,7 +619,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   };
 
   return (
-    <main className={`tc-page${calling.open || calling.starting ? " tc-talking" : ""}`} dir={talk.dir} lang={talk.lang}>
+    <main className={`tc-page${calling.open || calling.starting ? " tc-talking" : ""}${line.current?.offer.length ? " tc-sign-stays" : ""}`} dir={talk.dir} lang={talk.lang}>
       <header className="tc-head">
         <h1>{lesson.title}</h1>
         <p className="tc-who">
@@ -715,7 +715,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         <form onSubmit={(e) => {
           e.preventDefault();
           if (!question.trim()) return;
-          asking.typed(question);
+          if (!calling.typed(question)) asking.typed(question);
           setQuestion("");
         }}>
           <button type="button" className="tc-hold" aria-pressed={!!shown.ask.mic}

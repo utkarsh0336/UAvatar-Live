@@ -19,7 +19,7 @@ export class Place {
 
   /** The second whose board, hand and place in the room are shown while his voice is at `t`. */
   shows(t: number): number {
-    if (t >= this.board) this.board = 0;
+    if (t > this.board) this.board = 0; // not at the same second: there he stands still and answers
     return Math.max(t, this.board);
   }
 
