@@ -386,6 +386,8 @@ def _card(s: Stage, say, ask) -> None:
         most = _number(ask, "Your limit for this stage in dollars, all its tries of this month together: ")
         if most < used + 0.01:
             raise cloud.Refused(f"{used:.2f} dollars are used already, so this limit leaves nothing. Nothing was started.")
+        if s.id == "call":
+            say("With your yes this goes to Modal first, where it stays: the picture of Eitan, made by AI, and our own copies of the small ears (about 1 GB), if they are not there yet. The software is put together there too. Then the card.")
         _yes(ask, f"At most {most:g} dollars. The card starts now and ends by itself. Type yes: ")
         ready.limits(["--step", f"t_{s.id}={most:g}"])
     done = {"call": lambda shown: call_try.step(shown, tuple(w for w in call_try.WHO if not call_try.consent(w)), again=bool(said.get("again"))), "clip": trials.clip, "tongues": lambda shown: trials.tongues(None, shown), "class": class_try.step, "load": lambda shown: class_try.step(shown, 2), "beside": beside.step}[s.id](say)

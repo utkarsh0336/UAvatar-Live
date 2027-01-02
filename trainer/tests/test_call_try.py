@@ -252,7 +252,12 @@ class TheNumbers(unittest.TestCase):
         self.assertTrue(any("lips against sound" in r and "in the pictures" in r and r.endswith("| FAIL |") for r in rows))
         self.assertTrue(any("end of a clause" in r and r.endswith("| PASS |") for r in rows))
         self.assertTrue(any("first attentive picture" in r and r.endswith("| NOT RUN |") for r in rows))
-        self.assertEqual(sum("everything" in r and "NOT RUN" in r for r in rows), 5)
+        self.assertEqual((sum("everything" in r and "NOT RUN" in r for r in rows), sum("everything" in r and call_try.NO_CONSENT in r for r in rows)), (3, 2), "Nancy has signed nothing")
+        says = {r.split(" | ")[0][2:]: r for r in rows if r.startswith("| L")}
+        self.assertIn("FAIL: Jarvis, 24.1 pictures a second while he speaks, lips 120 ms", says["L11"])
+        self.assertTrue(all("Nancy not measured, no consent; Eitan NOT RUN" in says[x] for x in ("L01", "L02", "L05", "L11")), says)
+        self.assertIn("in the page: NOT RUN", says["L05"])
+        self.assertIn("| NOT RUN: the talk of 2 to 5 minutes", says["L10"])
         self.assertEqual(sum(r.startswith(("| small", "| base", "| large")) and r.endswith("| NOT RUN |") for r in rows), 14)
         v = {"n": 20, "p50": 0.1, "p95": 0.14, "most": 0.2}
         heard = {"small/float16": {"times": dict.fromkeys(("listens/en", "listens/hi", "speaks/en", "speaks/hi"), v), "language_right": {"en": [20, 20], "hi": [19, 20]}, "before_gb": 20.0, "memory_gb": 21.1, "face_per_second": 27.5},
@@ -261,7 +266,7 @@ class TheNumbers(unittest.TestCase):
         self.assertIn("| small, float16 | hi | 20 | 0.1 | 0.14 | 0.1 | 0.14 | 19 of 20 | 20.0; 21.1 | 27.5 |  |", rows)
         self.assertTrue(any(r.startswith("| small, float16 | he |") and r.endswith("NOT RUN: no voice for it |") for r in rows))
         self.assertTrue(any(r.startswith("| L05 |") and "Jarvis 0.1 / 0.2" in r for r in rows), rows)
-        self.assertEqual(sum(r.startswith("| L") and "NOT RUN" in r for r in rows), 9)
+        self.assertEqual(sum(r.startswith("| L") and "NOT RUN" in r for r in rows), 11, "in some of them only for Eitan")
         self.assertTrue(any("every Hebrew sound (the person and the avatar) by VoxCPM2" in r for r in rows))
         self.assertTrue(any(r.startswith("| base.en") and r.endswith("NOT RUN: the card is full |") for r in rows))
         with self.assertRaises(cloud.Refused):
@@ -287,7 +292,7 @@ class TheNumbers(unittest.TestCase):
             self.assertEqual(hers["not_stopped"]["page"], [0, 3])
             lines = call_try.table(work.said).splitlines()
             silence = [x for x in lines if "| onset to silence, s" in x]
-            self.assertTrue("not stopped: 0 of 3" in silence[0] and "| PASS" in silence[0], silence)
+            self.assertTrue("not stopped: 0 of 3" in silence[0] and "| no PASS: only 3 of 20 |" in silence[0], silence)
             self.assertTrue("not stopped: 1 of 4" in silence[1] and "| FAIL" in silence[1], silence)
             for what in ("first attentive picture", "clause to picture"):
                 self.assertEqual([x.rsplit("| ", 1)[1] for x in lines if what in x and "in the page" in x][0], "not measured, no consent |", what)
@@ -300,12 +305,150 @@ class TheNumbers(unittest.TestCase):
             his["not_stopped"] = {"page": [0, 4]}
             self.assertNotIn("L05 | FAIL", call_try.table(work.said))
 
+    def test_the_page_gets_a_python_that_has_the_voice_and_the_look_comes_before_the_card(self) -> None:
+        """On a laptop "python" was only the way to a shop: the page would have given no number, and the card would have been paid."""
+        asked: list[tuple[str, str]] = []
+
+        def run(words, env, **_):
+            asked.append((words[0], env["PYTHONPATH"]))
+            if words[0] == "python":
+                raise FileNotFoundError(words[0])
+            return types.SimpleNamespace(returncode=0 if "site-packages" in env["PYTHONPATH"] else 1, stderr="")
+        with tempfile.TemporaryDirectory() as room:
+            (Path(room) / "backend/.venv/Lib/site-packages").mkdir(parents=True)
+            (Path(room) / "frontend/node_modules/playwright-core").mkdir(parents=True)
+            with mock.patch.object(call_try, "REPO", Path(room)), mock.patch.object(call_try.subprocess, "run", run), mock.patch.dict(os.environ, PYTHON="", PYTHONPATH="mine"), \
+                    mock.patch.object(call_try.tempfile, "gettempdir", lambda: room), mock.patch.object(call_try.shutil, "which", lambda _: "node"):
+                said: list[str] = []
+                page = call_try.page_there(said.append)
+                self.assertEqual([x[0] for x in asked], ["python", sys.executable, sys.executable, sys.executable], "the last one makes the sounds")
+                self.assertEqual((page["PYTHON"], page["PYTHONPATH"].split(os.pathsep)[1], page["GRAPHICS"], len(said)), (sys.executable, "mine", "chip", 1))
+                (Path(room) / "uavatar-caller").mkdir()
+                (Path(room) / "uavatar-caller/words.json").write_text("{}")
+                call_try.page_there(said.append)
+                self.assertEqual(len(said), 1, "the sounds are made once")
+                with mock.patch.object(call_try, "page_python", dict), self.assertRaisesRegex(cloud.Refused, "Nothing was started"):
+                    call_try.page_there(said.append)
+                with mock.patch.object(call_try.shutil, "which", lambda _: None), self.assertRaisesRegex(cloud.Refused, "node"):
+                    call_try.page_there(said.append)
+            seen = {}
+
+            def look(words, env, **_) -> None:
+                seen.update(env)
+                Path(env["OUT"]).write_text(json.dumps({"tries": [{"page_lips": 12.0}], "graphics": "a chip"}), "utf-8")
+            work = call_try.Measures(Path(room), {"face": 1, "speech": 2}, [("jarvis", "all")], {"blocks": {}}, lambda _: None, [], [], "jarvis", ["jarvis"], page)
+            work.said["blocks"]["jarvis/all"] = {"numbers": {}}
+            with mock.patch.object(call_try.subprocess, "run", look):
+                work._pages()
+            self.assertEqual((seen["PYTHON"], seen["SAID"], work.said["blocks"]["jarvis/all"]["page_graphics"]), (sys.executable, page["SAID"], "a chip"))
+
     def test_only_half_of_a_run_is_measured_again(self) -> None:
         self.assertEqual(call_try.numbers([0.1 * n for n in range(1, 21)]), {"n": 20, "p50": 1.0, "p95": 1.9, "most": 2.0})
-        said = {"blocks": {f"jarvis/{way}": {"not_stopped": {"page": [0, 20]}} for way in call_try.WAYS}, "ears": {f"{name}/{how}": {"times": {"listens/en": {"n": 20}}} for name, how, _ in call_try.EARS},
+        said = {"blocks": {f"jarvis/{way}": {"not_stopped": {"page": [0, 20]}, "page_tries": 20} for way in call_try.WAYS}, "ears": {f"{name}/{how}": {"times": {"listens/en": {"n": 20}}} for name, how, _ in call_try.EARS},
                 "talks": dict.fromkeys(call_try.TALKS, {"tries": 10}), "small sounds": {"rows": [1]}, "voice": {"times": {"listens/en": {}}}}
         with mock.patch.object(call_try, "measured", lambda: said):
             self.assertIn("already", call_try.step(lambda _: None, ("jarvis",))[0]["nothing"])
+            self.assertEqual(call_try.pages_to_do({"blocks": {"jarvis/all": {"not_stopped": {"page": [0, 2]}, "page_tries": 2}}}, ("jarvis", "eitan")), ["jarvis"], "a page that broke off after two tries is not done")
+
+    def test_what_misses_its_target_is_a_fail_in_its_row_and_a_few_tries_are_no_pass(self) -> None:
+        """Everything here was once printed without FAIL, or as PASS."""
+        def v(p95: float, n: int = 20) -> dict:
+            return {"n": n, "p50": p95 / 2, "p95": p95, "most": p95}
+        b = {"at": "2027-01-04 10:00", "tries": 20, "late": 0, "pictures": 1000, "listening_per_second": 24.1, "memory_gb": None, "load": {"n": 0}, "per_second": v(26.0), "clauses": 80, "page_tries": 20,
+             "not_stopped": {"words": [0, 20], "page": [0, 20]},
+             "numbers": {"clause_to_words": v(0.3, 41), "onset_to_stop": v(0.9), "page_onset_to_silence": v(0.95), "page_onset_to_picture": v(0.1, 12), "page_clause_to_picture": v(1.6), "page_lips": v(20, 2), "lips": v(40)}}
+        talk = {"tries": 10, "at": b["at"], "numbers": {}, "per_second": v(26.0), "language_right": [4, 20]}
+        text = call_try.table({"blocks": {"jarvis/all": b}, "talks": {"hi": talk}, "small sounds": {"rows": [1], "wrong_stops": [6, 10], "missed_stops": [0, 10]}})
+        rows = text.splitlines()
+        says = {r.split(" | ")[0][2:]: r.split(" | ", 1)[1] for r in rows if r.startswith("| L")}
+        for row, why in (("L01", "only 12 of 20 seen"), ("L02", "only 41 of 80 seen"), ("L05", "onset to silence"), ("L06", "6 of 10"), ("L09", "Hindi 4 of 20; Spanish NOT RUN; Hebrew NOT RUN"), ("L11", "24.1 while he listens")):
+            self.assertTrue(says[row].startswith("FAIL: ") and why in says[row], (row, says[row]))
+        ends = {what: next(r for r in rows if what in r).rsplit("| ", 1)[1] for what in ("while he listens | card", "first attentive picture", "to its word, s; seen only 41 of 80", "clause to picture", "onset to silence, s", "memory of the card")}
+        self.assertEqual(ends, dict.fromkeys(ends, "FAIL |") | {"first attentive picture": "FAIL (fewer than 20) |", "memory of the card": "NOT RUN |"})
+        self.assertIn("| no PASS: only 2 of 20 |", next(r for r in rows if "lips against sound, ms | in the page" in r))
+        self.assertTrue(next(r for r in rows if r.startswith("| Hindi |")).endswith("| FAIL |"))
+
+    def test_numbers_of_a_program_that_was_killed_are_not_paid_twice(self) -> None:
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(cloud, "folder", lambda: Path(room)):
+            run = Path(room) / "runs/call-20270104-1000"
+            run.mkdir(parents=True)
+            self.assertEqual(call_try.measured(), {"blocks": {}})
+            (run / "so-far.json").write_text(json.dumps({"blocks": {"jarvis/face": {"tries": 20}}, "stand_in": False}), "utf-8")
+            self.assertEqual(list(call_try.measured()["blocks"]), ["jarvis/face"])
+            (Path(room) / "call-measured.json").write_text(json.dumps({"blocks": {"jarvis/face": {"tries": 7}, "jarvis/all": {"tries": 20}}, "talks": {"es": {"tries": 10}}}), "utf-8")
+            os.utime(call_try._papers(), (1, 1))
+            self.assertEqual({k: b["tries"] for k, b in call_try.measured()["blocks"].items()}, {"jarvis/face": 20, "jarvis/all": 20}, "what the killed one did not reach stays as it was")
+            self.assertIn("es", call_try.measured()["talks"])
+            call_try._papers().unlink()
+            (run / "so-far.json").write_text(json.dumps({"blocks": {"jarvis/face": {"tries": 20}}, "stand_in": True}), "utf-8")
+            self.assertEqual(call_try.measured(), {"blocks": {}}, "a stand-in's numbers never count")
+            (run / "so-far.json").write_text(json.dumps({"blocks": {"jarvis/face": {"tries": 20}}, "stand_in": False}), "utf-8")
+            (run / "measured.json").write_text("{}", "utf-8")
+            self.assertEqual(call_try.measured(), {"blocks": {}}, "that run came to its end: what it kept stands in the other file")
+
+    def test_a_page_with_fewer_tries_does_not_wipe_the_better_one(self) -> None:
+        with tempfile.TemporaryDirectory() as room, mock.patch.object(call_try.subprocess, "run", lambda *_, env, **__: Path(env["OUT"]).write_text(json.dumps({"tries": [{"page_lips": 20, "stopped": True}] * 2}), "utf-8")):
+            work = call_try.Measures.__new__(call_try.Measures)
+            old = {"tries": 20, "numbers": {"page_lips": {"n": 17}}, "page_tries": 17}
+            work.pages, work.said, work.root, work.page = ["jarvis"], {"stand_in": False, "blocks": {"jarvis/all": old}}, Path(room), {}
+            work.ports, work.shown = {"face": 1, "speech": 2}, lambda _: None
+            work._pages()
+            self.assertEqual((old["page_tries"], old["numbers"]["page_lips"]["n"]), (17, 17))
+            self.assertIn("only 2 tries this time", old["page_problem"])
+            old["page_tries"] = 0
+            work._pages()
+            self.assertEqual((old["page_tries"], old["numbers"]["page_lips"]["n"], "page_problem" in old), (2, 2, False))
+
+    def test_no_card_when_only_an_ear_without_a_yes_is_left(self) -> None:
+        with mock.patch.multiple(call_try, measured=lambda: {"blocks": {f"jarvis/{w}": {} for w in call_try.WAYS}}, ears_to_hear=lambda _: list(call_try.EARS[1:2]), more_to_do=lambda _: [], pages_to_do=lambda *_: [],
+                                 portraits=lambda *_: None, ears_there=lambda *_: [], image_there=lambda _: self.fail("nothing is built for nothing")), \
+                mock.patch("trainer.gpu.speaking.left_of", lambda *_: 4.0), mock.patch.multiple(cloud, ledger=lambda: {"steps": []}, rates=dict, per_hour=lambda *_, **__: 3.0, gpu_step=lambda *_, **__: self.fail("a card for nothing")):
+            self.assertIn("without your yes", call_try.step(lambda _: None, ("jarvis",))[0]["nothing"])
+
+    def test_every_picture_that_misses_is_in_the_row_of_the_whole(self) -> None:
+        """L11 was silent about late pictures, the lips in the page and the face alone, and two tries were a PASS."""
+        def b(**more: object) -> dict:
+            v = {"n": 20, "p50": 30.0, "p95": 26.0, "most": 30.0}
+            return {"at": "", "tries": 20, "late": 0, "pictures": 1000, "listening_per_second": 25.0, "memory_gb": 30.0, "load": {"n": 1}, "per_second": v, "numbers": {}} | more
+        said = {"blocks": {"jarvis/all": b(late=200, numbers={"page_lips": {"n": 20, "p50": 300, "p95": 400, "most": 400}}), "jarvis/face": b(per_second={"n": 2, "p50": 12.0, "p95": 12.0, "most": 12.0}),
+                           "eitan/all": b(tries=2, per_second={"n": 2, "p50": 30.0, "p95": 26.0, "most": 30.0})}}
+        row = call_try.for_rows(said)["L11"]
+        self.assertTrue(row.startswith("FAIL: Jarvis, 20.0 % late pictures, lips in the page 400 ms; Jarvis, the face alone, 12.0 pictures a second while he speaks. "), row)
+        his = call_try.table(said).split("| Eitan, face, ear and voice |")[1].splitlines()
+        self.assertTrue(all(r.endswith("| no PASS: only 2 of 20 |") for r in his[:3]), his[:3])
+
+    def test_the_bytes_go_the_near_way_and_each_step_at_modal_has_its_own_yes(self) -> None:
+        with mock.patch.dict(os.environ, UAV_LIVE_ROUTE=""):
+            self.assertEqual(call_try.as_live({"deadline": 60, "start": "x", "portrait": "y"}, {})[1]["UAV_LIVE_ROUTE"], "ap-south")
+        asked: list[str] = []
+        ran: list[list[str]] = []
+
+        def run(words, **_):
+            ran.append(words)
+            return types.SimpleNamespace(returncode=0)
+        with tempfile.TemporaryDirectory() as room, mock.patch.dict(os.environ, UAVATAR_EARS=room), mock.patch.object(cloud, "cli", lambda *_, **__: "[]"), mock.patch.object(call_try.subprocess, "run", run), \
+                mock.patch.object(cloud, "python", lambda: "modal's"), mock.patch.object(cloud, "environment", dict), mock.patch.object(call_try, "measured", lambda: {"blocks": {}}):
+            (Path(room) / "small").mkdir()
+            with cloud.asking(lambda what: asked.append(what) or False):
+                left = call_try.ears_there(list(call_try.EARS[:3]), lambda _: None)
+                self.assertEqual(([e[0] for e in left], ran), (["large-v3-turbo"], []), "without a yes nothing is sent, and the others are measured")
+                with self.assertRaisesRegex(cloud.Refused, "no yes"):
+                    call_try.image_there(lambda _: None)
+            self.assertEqual(ran, [])
+            with cloud.asking(lambda what: asked.append(what) or True):
+                call_try.ears_there(list(call_try.EARS[:3]), lambda _: None)
+                call_try.image_there(lambda _: None)
+            self.assertEqual([w[4] for w in ran], ["ear", "build"])
+            photo = Path(room) / "avatars/eitan/photos/head_front.png"
+            photo.parent.mkdir(parents=True)
+            photo.write_bytes(b"a picture")
+            with mock.patch.object(call_try, "data", lambda: Path(room)), cloud.asking(lambda what: asked.append(what) or False), self.assertRaisesRegex(cloud.Refused, "no yes"):
+                call_try.portraits(("eitan",), lambda _: None)
+            self.assertIn("made by AI", asked.pop())
+            self.assertEqual(len(ran), 2, "his picture stayed here")
+            with mock.patch.object(call_try.subprocess, "run", lambda *_, **__: types.SimpleNamespace(returncode=1, stdout="one\ntwo\nno space left")), self.assertRaisesRegex(cloud.Refused, "no space left. No card was started"):
+                call_try.image_there(lambda _: None)
+        self.assertTrue("GB" in asked[0] and "without a card" in asked[-1], asked)
 
     def test_an_ear_without_numbers_is_due_and_one_without_a_copy_is_not(self) -> None:
         with tempfile.TemporaryDirectory() as room, mock.patch.dict(os.environ, UAVATAR_EARS=room):

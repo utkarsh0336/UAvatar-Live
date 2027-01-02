@@ -9,8 +9,9 @@
 //           PHONE=1: as on a telephone, 390 x 844 and on its side, in every state of the page: nothing cut, nothing over the face, buttons of 44 px. Exit 1 when a check fails; a picture of the page is written
 //   --live  (trainer/gpu/call_try.py): no folders and no stand-in for the face, the ear and the voice: FACE_PORT and SPEECH_PORT are those of a real card behind this computer, WHO is Nancy or Jarvis, TRIES how many, OUT the
 //           file for {"tries": [{"page_onset_to_picture": s, "page_clause_to_picture": s, "page_onset_to_silence": s, "page_lips": ms, "stopped": bool}]}. What was not seen is left out. It builds the page into a folder
-//           of its own without the private face file, makes the caller's sounds once (backend/tests/caller_sounds.py; SAID=<folder> to have them ready), and ends before TRIES * 20 + 45 s. The graphics of the page are still software
+//           of its own without the private face file, makes the caller's sounds once (backend/tests/caller_sounds.py; SAID=<folder> to have them ready), and ends before TRIES * 20 + 45 s. With GRAPHICS=chip, as call_try.py gives it, the page is drawn by the graphics of this computer
 //   EARS=card: the real ears on the graphics card of this computer in place of the made-up one (backend/tests/listen_server.py). PARTS=all,hush: what stands in UAV_INTERACTION. SPOKEN=es | hi: the tries in that language
+//   GRAPHICS=chip: the page is drawn by the graphics of this computer, as for a visitor, and not by its processor: a small laptop is too slow for that, the page then puts its own face away, and two rows stay empty
 //   env: TRIES=3  SEED=1  PORT=8961  ECHO=-34 (dB of his sound that comes back)  TONE=1 (his voice is a tone: how loud is he at each moment?)  LOCK=<module> (at most so many browsers on this computer)
 // It writes <out>/<path>-<seed>.json (every time, in ms) and with STRIPS=1 strips of pictures (they cost time: not for numbers). Times are those of the pictures in the canvas and of the sound that leaves the page, not of messages.
 import { say as told } from "../src/visit/words.ts";
@@ -283,7 +284,7 @@ server.stderr.on("data", (d) => (said += d));
 const result = { path, seed: SEED, echo: ECHO, tone: TONE, graphics: "", tries: [], checks: [], errors: [] };
 try {
   await until(async () => said.includes("ready"), `the server\n${said}`, 90000);
-  browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-compositing", "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--disable-background-timer-throttling"] });
+  browser = await chromium.launch({ channel: "chrome", headless: true, args: [...(process.env.GRAPHICS === "chip" ? ["--use-angle=d3d11", "--ignore-gpu-blocklist"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--disable-gpu-compositing"]), "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--disable-background-timer-throttling"] });
   const page = await (await browser.newContext({ viewport: PHONE ? { width: 390, height: 844 } : { width: 720, height: 450 }, ...(PHONE && { deviceScaleFactor: 2, hasTouch: true }), ...(TALK && { locale: { en: "en-GB", he: "he-IL", es: "es-ES", hi: "hi-IN" }[TALK] }) })).newPage();
   page.on("pageerror", (e) => result.errors.push(String(e)));
   await page.addInitScript(WATCH, { echo: ECHO });
@@ -432,7 +433,8 @@ try {
   else await speaks(0); // the welcome
   await quiet(900);
   if (TALK) await (ROOM ? inRoom : talkIn)(TALK);
-  for (let n = 0; n < (TALK ? 0 : TRIES); n++) {
+  let broken = 0;
+  for (let n = 0; result.tries.length < (TALK ? 0 : TRIES); n++) try {
     if (LIVE && Date.now() - BEGAN > (TRIES * 20 + 15) * 1000) break; // whoever started it waits only so long
     const r = { n }, voice = one(VOICES), story = SPOKEN !== "en" ? `${SPOKEN}-order-${voice}` : LIVE ? `${n % 2 ? "tale" : "story"}-${voice}` : (n + SEED) % 3 === 0 ? `long-${voice}` : (n + SEED) % 3 === 1 ? `story-${voice}` : `tale-${voice}`;
     // ---- he listens: the first sound, each part of the sentence
@@ -489,6 +491,10 @@ try {
     if (!before) break;
     await sleep(900);
     await page.evaluate(() => { const w = window.__w, t = performance.now() - 4000; for (const k of ["px", "sound"]) w[k] = w[k].filter(([at]) => at > t); });
+  } catch (e) { // on a card that is paid, one try that broke does not cost the others
+    if (!LIVE) throw e;
+    result.errors.push(`try ${n}: ${String(e).slice(0, 300)}`);
+    if (++broken > 3) break;
   }
   result.measured = await page.evaluate(() => window.__w.sent.filter(([, m]) => m.type === "measured").map(([, m]) => m));
   if (process.env.TRACE) result.trace = await page.evaluate(() => globalThis.__trace ?? null); // of a build made to look for a fault

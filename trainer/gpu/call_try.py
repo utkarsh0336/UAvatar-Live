@@ -24,9 +24,12 @@ import json
 import math
 import os
 import queue
+import shutil
 import socket
 import struct
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 import unicodedata
@@ -38,7 +41,7 @@ import numpy as np
 
 from ..files import write
 from ..settings import REPO, data, no_window
-from . import cloud
+from . import cloud, keys
 from .class_card import free_port
 
 APP, LIVE = f"{cloud.NAME}-call", REPO / "backend/modal_live/live_app.py"
@@ -50,6 +53,7 @@ RATE = 16000
 FPS = 25
 SPEAKS = 3.5  # seconds of a try in which the face speaks before it is stopped
 LISTENS = 1.2  # seconds of listening after that
+LEAST_LISTENING = round(FPS - 1 / LISTENS, 1)  # of 25 a second: in so short a time one picture more or less is no fault
 ASKS = 0.25  # seconds between two questions for partial words
 PERSON = "bf_emma"  # who speaks the lines of the person: a computer voice, and it is called so
 
@@ -161,7 +165,45 @@ def pages_to_do(so_far: dict, who: tuple[str, ...]) -> list[str]:
     """Whose call the page of this PC still has to measure. The teacher has a page of his own."""
     if not PAGE.is_file() or "FACE_PORT" not in PAGE.read_text("utf-8"):
         return []
-    return [w for w in who if w != "eitan" and "page" not in (so_far["blocks"].get(f"{w}/all") or {}).get("not_stopped", {})]
+    return [w for w in who if w != "eitan" and (so_far["blocks"].get(f"{w}/all") or {}).get("page_tries", 0) < TRIES]
+
+
+def page_python() -> dict[str, str]:
+    """With which Python the page's server and the caller's sounds are made, as settings for verify-interaction.mjs. On some PCs "python" is only the way to a shop, and the one of this program has
+    no voice: then it takes the packages of backend/.venv. {} when there is none."""
+    before, packages = os.environ.get("PYTHONPATH", ""), REPO / "backend/.venv/Lib/site-packages"
+    ways = [(program, before) for program in (os.environ.get("PYTHON"), "python", sys.executable) if program]
+    if packages.is_dir():
+        ways.append((sys.executable, os.pathsep.join([str(packages), *([before] if before else [])])))
+    for program, path in ways:
+        try:
+            if subprocess.run([program, "-c", "import kokoro_onnx, tests.caller_sounds, tests.late_face_server"], cwd=REPO / "backend", env=os.environ | {"PYTHONPATH": path}, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60, creationflags=no_window()).returncode == 0:
+                return {"PYTHON": program, "PYTHONPATH": path}
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+    return {}
+
+
+def page_there(shown: Callable[[str], None]) -> dict[str, str]:
+    """Everything that the page needs on this PC, before a card costs anything: its Python, node, and the sounds of the caller, which take a small PC half a minute. -> settings for the page."""
+    without = "Nothing was started. Without the page half of the rows of the docs would stay empty"
+    if not shutil.which("node") or not (REPO / "frontend/node_modules/playwright-core").is_dir():
+        raise cloud.Refused(f"The page cannot be measured: node or frontend/node_modules is not on this PC. {without}.")
+    if not (found := page_python()):
+        raise cloud.Refused(f"The page cannot be measured: no Python of this PC has the voice of the caller (kokoro_onnx). PYTHON=<program> names one. {without}.")
+    said = Path(tempfile.gettempdir()) / "uavatar-caller"
+    if not (said / "words.json").is_file():
+        shown("The sounds of the made-up caller are made on this PC, once. No card runs yet.")
+        try:
+            done = subprocess.run([found["PYTHON"], "-m", "tests.caller_sounds", str(said), "en"], cwd=REPO / "backend", env=os.environ | found, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=600, creationflags=no_window())
+            why = "" if done.returncode == 0 else (done.stderr.strip().splitlines() or ["no reason was given"])[-1][:200]
+        except subprocess.TimeoutExpired:
+            why = "it took longer than ten minutes"
+        if why:
+            raise cloud.Refused(f"The sounds of the caller were not made: {why}. {without}.")
+    return found | {"SAID": str(said), "GRAPHICS": "chip"}
 
 
 def expected(who: tuple[str, ...] = tuple(WHO), missing: int | None = None, ears: int = len(EARS), more: int = len(TALKS) + 2, pages: int | None = None) -> dict:
@@ -178,9 +220,18 @@ def _papers() -> Path:
 
 def measured() -> dict:
     try:
-        return json.loads(_papers().read_text("utf-8"))
+        kept, at = json.loads(_papers().read_text("utf-8")), _papers().stat().st_mtime
     except (OSError, ValueError):
-        return {"blocks": {}}
+        kept, at = {"blocks": {}}, 0.0
+    for left in sorted((cloud.folder() / "runs").glob("call-*/so-far.json"), key=lambda f: f.stat().st_mtime, reverse=True)[:1]:  # its window was closed: the numbers until then were paid
+        if left.stat().st_mtime > at and not (left.parent / "measured.json").exists():
+            try:
+                said = json.loads(left.read_text("utf-8"))
+                if not said["stand_in"]:  # what it did not reach again (--again) stays as it was
+                    kept = {"card": cloud.GPU} | kept | said | {k: {**kept[k], **v} for k, v in said.items() if isinstance(v, dict) and isinstance(kept.get(k), dict)}
+            except (OSError, ValueError, KeyError):
+                pass
+    return kept
 
 
 def step(shown: Callable[[str], None] = print, who: tuple[str, ...] = tuple(WHO), only_cost: bool = False, again: bool = False) -> list[dict]:
@@ -202,17 +253,27 @@ def step(shown: Callable[[str], None] = print, who: tuple[str, ...] = tuple(WHO)
     hour = cloud.per_hour(cloud.rates(), gpu=True)
     most = min(most, MOST_MINUTES / 60 * hour / cloud.SHARE)
     going = any(e.get("open") and e.get("word") == "call" for e in cloud.ledger()["steps"])
+    page: dict[str, str] = {}
+    if pages and not keys.made_up():
+        try:
+            page = page_there(shown)
+        except cloud.Refused:
+            if not going:
+                raise
     if not going:
         portraits(who, shown)
-        ears_there(ears, shown)
+        ears = ears_there(ears, shown)
+        if not missing and not ears and not more and not pages:  # only an ear was left to hear, and there was no yes for it: a card would have nothing to do
+            return [{"nothing": "only the ears without your yes are left. Nothing was started."}]
         if ears or {"talk he", "voice"} & set(more):
             voice_there()
+        image_there(shown)
     run = f"call-{time.strftime('%Y%m%d-%H%M')}"
     root = cloud.folder() / "runs" / run
     root.mkdir(parents=True, exist_ok=True)
     shown(json.dumps({"run": run, "expected": expected(who, len(missing), len(ears), len(more), len(pages)), "wall": round(most, 2), "most_minutes": MOST_MINUTES}))
     ports = {name: free_port() for name in ("face", "speech", "card", "ears")}
-    work = Measures(root, ports, missing, so_far, shown, ears, more, who[0], pages)
+    work = Measures(root, ports, missing, so_far, shown, ears, more, who[0], pages, page)
     entry = cloud.gpu_step("t", "call", {"run": run, "ports": ports, "portrait": WHO[missing[0][0] if missing else who[0]].folder, "start": run}, work.hears, dollars=most)
     if not entry.get("followed"):
         said = work.result(entry)
@@ -223,7 +284,7 @@ def step(shown: Callable[[str], None] = print, who: tuple[str, ...] = tuple(WHO)
             gone = [f"{w}/{way}" for w, way in missing if f"{w}/{way}" not in said["blocks"]]
             deaf = [f"{name}/{how}: {(said['ears'].get(f'{name}/{how}') or {}).get('problem', 'not reached')}" for name, how, _ in ears if not (said["ears"].get(f"{name}/{how}") or {}).get("times")]
             entry = cloud.measured(entry, {"good": not gone, "why": (f"not measured: {', '.join(gone)}. {said['problem']}" if gone else "measured; the table says what reached its target")
-                                           + (f". The page gave no numbers for {', '.join(silent)}" if (silent := pages_to_do(said, tuple(pages))) else "") + (f". Ears without numbers: {'; '.join(deaf)}" if deaf else "") + (f". Also without numbers: {', '.join(left)}" if (left := more_to_do(said)) else "")})
+                                           + (f". The page did not come to {TRIES} tries for {', '.join(silent)}" if (silent := pages_to_do(said, tuple(pages))) else "") + (f". Ears without numbers: {'; '.join(deaf)}" if deaf else "") + (f". Also without numbers: {', '.join(left)}" if (left := more_to_do(said)) else "")})
         write(root / "measured.json", said)
     return [entry]
 
@@ -235,7 +296,8 @@ def as_live(order: dict, env: dict) -> tuple[list[str], dict]:
     return ["live", json.dumps(order)], env | {
         "UAV_LIVE_APP": APP, "UAV_LIVE_START": order["start"] + str(order.get("call", "")), "UAV_LIVE_END_AT": str(order["end_at"]), "UAV_LIVE_SECONDS": str(seconds), "UAV_LIVE_CARD": cloud.GPU,
         "UAV_LIVE_CPU": "4", "UAV_LIVE_MEMORY_GIB": "48", "UAV_LIVE_FACE": "flashhead-pro", "UAV_LIVE_FAST": "all", "UAV_LIVE_WIRE": "h264", "UAV_LIVE_KEEP": "1", "UAV_LIVE_EAR": "large-v3-turbo", "UAV_LIVE_LANGUAGES": "large-v3-turbo",
-        "UAV_LIVE_PORTRAIT": order["portrait"], "UAV_LIVE_METER": "1", "UAV_MODAL_PROXY_KEY": env.get("UAVATAR_PROXY_KEY", ""), "UAV_MODAL_PROXY_SECRET": env.get("UAVATAR_PROXY_SECRET", "")}
+        "UAV_LIVE_PORTRAIT": order["portrait"], "UAV_LIVE_METER": "1", "UAV_LIVE_ROUTE": os.environ.get("UAV_LIVE_ROUTE") or "ap-south",  # as the live site: over Mumbai the door was 50 ms away, over Virginia 249 (31 December 2026)
+         "UAV_MODAL_PROXY_KEY": env.get("UAVATAR_PROXY_KEY", ""), "UAV_MODAL_PROXY_SECRET": env.get("UAVATAR_PROXY_SECRET", "")}
 
 
 def missing_models() -> list[str]:
@@ -265,9 +327,8 @@ def portraits(who: tuple[str, ...], shown: Callable[[str], None]) -> None:
         photo = data() / "avatars" / w.of_trainer / "photos/head_front.png"
         if not photo.is_file():
             raise cloud.Refused(f"The photo of {w.name} is not on this PC: {photo}. Without him: --who {','.join(x for x in who if x != one)}")
-        import shutil
-        import tempfile
-
+        if cloud.ASKS and not cloud.ASKS(f"The picture of {w.name}, made by AI, goes from this PC to the Volume of the calls at Modal, into a folder of its own ({w.folder}), where it stays."):
+            raise cloud.Refused(f"There was no yes. Nothing was started. Without him: --who {','.join(x for x in who if x != one)}")
         with tempfile.TemporaryDirectory() as room:
             shutil.copyfile(photo, Path(room) / "portrait.png")
             done = subprocess.run([cloud.python(), "-X", "utf8", LIVE, "portrait", room, w.folder, "--yes"], cwd=REPO, env=cloud.environment() | {"UAV_LIVE_APP": APP}, stdin=subprocess.DEVNULL,
@@ -290,11 +351,35 @@ def voice_there() -> None:
         raise cloud.Refused("VoxCPM2, the only voice for Hebrew, is not whole on the Volume uavatar-models. First: python -m trainer gpu fill voice (no card). Nothing was started.")
 
 
-def ears_there(ears: list[tuple[str, str, bool]], shown: Callable[[str], None]) -> None:
-    """Our own copies go to the Volume of the calls, before a card costs anything. live_app.py compares every checksum before it sends, and ears.py again before it hears with one."""
+def image_there(shown: Callable[[str], None]) -> None:
+    """The software of this run is put together at Modal before the card's time begins: that time has a fixed end, and building can take many minutes of it. When it lies there already, it is over in seconds."""
+    if cloud.ASKS and not cloud.ASKS("The software of this run is put together at Modal now, without a card. When it lies there already, that takes seconds, else perhaps 15 minutes."):
+        raise cloud.Refused("There was no yes. Nothing was started.")
+    shown("The software is put together. No card runs yet.")
+    env = as_live({"deadline": 600, "start": "build", "portrait": ""}, cloud.environment())[1]
+    seen = sys.stdout is not None and sys.stdout.isatty() and not keys.made_up()
+    began = time.monotonic()
+    try:
+        done = subprocess.run([cloud.python(), "-X", "utf8", LIVE, "build", "--yes"], cwd=REPO, env=env, stdin=subprocess.DEVNULL, stdout=None if seen else subprocess.PIPE, stderr=None if seen else subprocess.STDOUT, encoding="utf-8", errors="replace",
+                              timeout=3600, creationflags=0 if seen else no_window())
+        why = "" if done.returncode == 0 else "its program ended with a fault" + ("" if seen else f": {keys.hide(' | '.join((done.stdout or '').splitlines()[-3:]))[:400]}")
+    except subprocess.TimeoutExpired:
+        why = "it took longer than an hour"
+    if why:
+        raise cloud.Refused(f"The software was not put together: {why}. No card was started.")
+    for _ in range(0 if keys.made_up() else 6):  # Modal still lists that program for a moment, and then no card would start
+        if not cloud.ours_run(cloud.proof(tries=1, volumes=False)):
+            break
+        time.sleep(5)
+    shown(f"The software lies at Modal, after {time.monotonic() - began:.0f} s.")
+
+
+def ears_there(ears: list[tuple[str, str, bool]], shown: Callable[[str], None]) -> list[tuple[str, str, bool]]:
+    """Our own copies go to the Volume of the calls, before a card costs anything, and only with a yes of their own; without it the others are measured. -> the ears to measure.
+    live_app.py compares every checksum before it sends, and ears.py again before it hears with one."""
     mine = [name for name in OWN if any(e[0] == name for e in ears)]
     if not mine:
-        return
+        return ears
     try:
         there = {Path(e.get("filename", "")).name for e in json.loads(cloud.cli("volume", "ls", VOLUME, "/speech/whisper", "--json", seconds=120) or "[]")}
     except (ValueError, cloud.Refused):
@@ -302,7 +387,12 @@ def ears_there(ears: list[tuple[str, str, bool]], shown: Callable[[str], None]) 
     for name in mine:
         if name in there and not any("checksum" in str(b.get("problem", "")) for k, b in measured().get("ears", {}).items() if k.startswith(f"{name}/")):
             continue
-        shown(f"The ear {name} goes from this PC to the Volume of the calls. No card runs yet.")
+        size = sum(f.stat().st_size for f in (own_ears() / name).glob("*")) / 1e9
+        if cloud.ASKS and not cloud.ASKS(f"The ear {name} ({size:.2f} GB) goes from this PC to the Volume of the calls at Modal, where it stays. Without a yes it is left out, and the others are measured."):
+            shown(f"The ear {name} stays here and is not measured.")
+            ears = [e for e in ears if e[0] != name]
+            continue
+        shown(f"The ear {name} goes from this PC to the Volume of the calls. It can take some minutes, and nothing is seen meanwhile. No card runs yet.")
         try:
             done = subprocess.run([cloud.python(), "-X", "utf8", LIVE, "ear", str(own_ears()), name, "--yes"], cwd=REPO, env=cloud.environment() | {"UAV_LIVE_APP": APP}, stdin=subprocess.DEVNULL,
                                   capture_output=True, text=True, encoding="utf-8", timeout=3600, creationflags=no_window())
@@ -311,6 +401,7 @@ def ears_there(ears: list[tuple[str, str, bool]], shown: Callable[[str], None]) 
             why = "it took longer than an hour"
         if why:
             raise cloud.Refused(f"The ear {name} did not get to the Volume: {why}. Nothing was started.")
+    return ears
 
 
 # --- the two lines to the container, as the server of the calls speaks them ---
@@ -583,6 +674,7 @@ def block(face: Face, port: int, who: Who, way: str, tries: int, first_turn: int
                     for end, word in ends:
                         if at := next((t for t, text in person.texts if any(plain(w) in plain(text) for w in word.split("|"))), None):
                             row["clause_to_words"].append(at - person.began - end / RATE)
+                    row["clauses"] = row.get("clauses", 0) + (len(ends) if partial else 0)
                 stop()
             else:
                 time.sleep(max(0.0, first + SPEAKS - time.monotonic()))
@@ -624,6 +716,7 @@ def missed(stopped: list[bool]) -> list[int]:
 
 def summed(b: dict) -> None:
     b["not_stopped"] = {"words": missed([r["stopped"] for r in b["rows"] if "stopped" in r])}
+    b["clauses"] = sum(r.get("clauses", 0) for r in b["rows"])
     b["numbers"] = {name: numbers([x for r in b["rows"] for x in (r[name] if isinstance(r.get(name), list) else [r[name]] if name in r else [])]) for name, *_ in ROWS if name != "lips"}
     b["per_second"] = numbers([-r["per_second"] for r in b["rows"] if "per_second" in r])
     b["per_second"] = {k: abs(v) for k, v in b["per_second"].items()}  # the slow ones are the bad ones: p95 is the speed that 95 of 100 tries reached
@@ -853,8 +946,9 @@ def look_at_lips(said: dict, face: Face, sounds: dict[str, list[bytes]]) -> None
 class Measures:
     """Listens to what the program of the card says. When the card is ready it measures, and then closes the program's input: with it the card ends."""
 
-    def __init__(self, root: Path, ports: dict[str, int], missing: list[tuple[str, str]], so_far: dict, shown: Callable[[str], None], ears: list[tuple[str, str, bool]], more: list[str], first: str, pages: list[str]) -> None:
-        self.root, self.ports, self.missing, self.shown, self.ears, self.more, self.first, self.pages = root, ports, missing, shown, ears, more, first, pages
+    def __init__(self, root: Path, ports: dict[str, int], missing: list[tuple[str, str]], so_far: dict, shown: Callable[[str], None], ears: list[tuple[str, str, bool]], more: list[str], first: str, pages: list[str],
+                 page: dict[str, str] | None = None) -> None:
+        self.root, self.ports, self.missing, self.shown, self.ears, self.more, self.first, self.pages, self.page = root, ports, missing, shown, ears, more, first, pages, page or {}
         self.said = so_far | {"blocks": dict(so_far["blocks"]), "ears": dict(so_far.get("ears", {})), "problem": "", "stand_in": False}
         self.parts: dict = {}
         self.ready = 0.0
@@ -1019,14 +1113,19 @@ class Measures:
             if not b or self.said["stand_in"]:
                 continue
             out = self.root / f"page-{who}.json"
-            env = {k: v for k, v in os.environ.items() if not k.startswith("TRAINER_")} | {"FACE_PORT": str(self.ports["face"]), "SPEECH_PORT": str(self.ports["speech"]), "TRIES": str(TRIES), "OUT": str(out), "WHO": WHO[who].name}
+            env = {k: v for k, v in os.environ.items() if not k.startswith("TRAINER_")} | self.page | {"FACE_PORT": str(self.ports["face"]), "SPEECH_PORT": str(self.ports["speech"]), "TRIES": str(TRIES), "OUT": str(out), "WHO": WHO[who].name}
             try:
                 subprocess.run(["node", str(PAGE), "--live"], cwd=REPO / "frontend", env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=TRIES * 20 + 60, creationflags=no_window())
-                rows = json.loads(out.read_text("utf-8"))["tries"]
+                seen = json.loads(out.read_text("utf-8"))
+                rows = seen["tries"]
                 if not rows:
                     raise ValueError("no try came out of the page")
+                if len(rows) < b.get("page_tries", 0):
+                    raise ValueError(f"only {len(rows)} tries this time; the {b['page_tries']} of before stay")
                 b["numbers"] |= {name: numbers([float(r[name]) for r in rows if r.get(name) is not None]) for name, *_ in ROWS if name.startswith("page_")}
                 b.setdefault("not_stopped", {})["page"] = missed([r["stopped"] for r in rows if "stopped" in r])
+                b["page_tries"] = len(rows)
+                b["page_graphics"] = str(seen.get("graphics", ""))[:160]  # drawn by the processor or by the graphics of this PC: that decides how soon a picture is there
                 b.pop("page_problem", None)
             except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as e:
                 b["page_problem"] = f"{type(e).__name__}: {e}".splitlines()[0][:200]
@@ -1060,6 +1159,34 @@ def unmoved(who: str, what: str, v: dict) -> bool:
     return WHO[who].real and what in UNMOVED and (not v["n"] or bool(consent(who)))
 
 
+def unseen(b: dict, what: str) -> list[int]:
+    """[how often it was seen, how often it had to be]: a word that the ear never wrote, a picture that never came. Without this they would only be missing numbers."""
+    if what in b.get("unmoved", ()):  # a real person whom nobody may move
+        return [0, 0]
+    due = b.get("clauses", 0) if what == "clause_to_words" else b.get("page_tries", 0) if what in UNMOVED else 0
+    n = ((b.get("numbers") or {}).get(what) or {"n": 0})["n"]
+    return [n, due] if n < due else [0, 0]
+
+
+def misses(b: dict, what: str) -> bool:
+    """Whether this number of a call or a talk is not what docs/STRICT_INTERACTION.md asks for. What was not measured misses nothing."""
+    v, target = (b.get("numbers") or {}).get(what) or {"n": 0}, next(t for name, _, t, _ in ROWS if name == what)
+    return bool(not_stopped(b, what)[0] or unseen(b, what)[1]) or bool(v["n"] and target) and any(t is not None and v[p] > t for p, t in zip(("p50", "p95"), target))
+
+
+def slow(b: dict) -> list[str]:
+    """What of the pictures of a call misses its target, each with its number."""
+    speed, late = b["per_second"].get("p95", 0), b.get("late", 0) / max(1, b.get("pictures", 0))
+    lips = [(where, v["p95"]) for where, what in (("lips", "lips"), ("lips in the page", "page_lips")) if (v := (b.get("numbers") or {}).get(what) or {"n": 0})["n"] and v["p95"] > 100]
+    return [f"{speed} pictures a second while he speaks"] * (speed < FPS) + [f"{b['listening_per_second']} while he listens"] * (b["listening_per_second"] < LEAST_LISTENING) \
+        + [f"{100 * late:.1f} % late pictures"] * (late > 0.01) + [f"{where} {v} ms" for where, v in lips]
+
+
+def few(n: int) -> str:
+    """What reaches its target in too few tries is no proof."""
+    return "PASS" if n >= TRIES else f"no PASS: only {n} of {TRIES}"
+
+
 def not_stopped(b: dict, what: str) -> list[int]:
     return (b.get("not_stopped") or {}).get({"onset_to_stop": "words", "page_onset_to_silence": "page"}.get(what, ""), [0, 0])
 
@@ -1069,32 +1196,44 @@ def for_rows(said: dict) -> dict[str, str]:
     def both(blocks: list[tuple[str, dict]], what: str) -> str:
         found = [f"{name} {v['p50']} / {v['p95']}" for name, b in blocks if (v := (b.get("numbers") or {}).get(what) or {"n": 0})["n"]]
         return ", ".join(found)
-    calls = [(WHO[w].name, {"numbers": {what: v for what, v in b["numbers"].items() if not unmoved(w, what, v)}} | {k: v for k, v in b.items() if k != "numbers"} if b.get("numbers") else b)
+    calls = [(WHO[w].name, {"numbers": {what: v for what, v in b["numbers"].items() if not unmoved(w, what, v)}, "unmoved": [x for x in UNMOVED if unmoved(w, x, b["numbers"].get(x) or {"n": 0})]} | {k: v for k, v in b.items() if k != "numbers"} if b.get("numbers") else b)
              for w in WHO for b in (said["blocks"].get(f"{w}/all") or {},)]
     still = "".join(f"; {WHO[w].name} {NO_CONSENT}" for w in WHO if (b := said["blocks"].get(f"{w}/all")) and unmoved(w, UNMOVED[0], b["numbers"].get(UNMOVED[0]) or {"n": 0}))
+    nobody = "".join(f"; {WHO[w].name} {NO_CONSENT if WHO[w].real and consent(w) else 'NOT RUN'}" for w in WHO if not said["blocks"].get(f"{w}/all"))
+
+    def fails(blocks: list[tuple[str, dict]], *whats: str) -> str:
+        found = []
+        for what in whats:
+            for name, b in blocks:
+                if misses(b, what) and not not_stopped(b, what)[0]:
+                    seen = unseen(b, what)
+                    found.append(f"{name}, {next(words for n, words, *_ in ROWS if n == what)}" + (f", only {seen[0]} of {seen[1]} seen" if seen[1] else ""))
+        return f"FAIL: {'; '.join(found)}. " if found else ""
     talks = [(t.name, (said.get("talks") or {}).get(code) or {}) for code, t in TALKS.items()]
     small, out = said.get("small sounds") or {}, {}
     page = both(calls, "page_onset_to_picture")
-    out["L01"] = f"first loud sample to the attentive picture, s (p50 / p95): {page}" if page else "NOT RUN: only the page knows it"
-    out["L01"] += still
+    out["L01"] = (fails(calls, "page_onset_to_picture") + f"first loud sample to the attentive picture, s (p50 / p95): {page}") if page else fails(calls, "page_onset_to_picture") or "NOT RUN: only the page knows it"
+    out["L01"] += still + nobody
     words, page = both(calls + talks, "clause_to_words"), both(calls, "page_clause_to_picture")
-    out["L02"] = (f"end of a clause to its word, without the picture, s: {words}" if words else "NOT RUN") + (f"; to the picture: {page}" if page else "; to the picture: NOT RUN") + still
+    out["L02"] = fails(calls + talks, "clause_to_words", "page_clause_to_picture") + (f"end of a clause to its word, without the picture, s: {words}" if words else "NOT RUN") + (f"; to the picture: {page}" if page else "; to the picture: NOT RUN") + still + nobody
     out["L03"] = "NOT RUN: needs the page and a longer talk"
     out["L04"] = "NOT RUN: whether a sound leaves while the person speaks is decided by the server, and this run has none"
     stops = both(calls + talks, "onset_to_stop")
     quiet = both(calls, "page_onset_to_silence")
     lost = [f"{name}, {where}, {k} of {n}" for name, b in calls + talks for where, what in (("by the word", "onset_to_stop"), ("in the page", "page_onset_to_silence")) for k, n in (not_stopped(b, what),) if k]
     lost += [f"single words of computer voices, {small['missed_stops'][0]} of {small['missed_stops'][1]}"] if small.get("rows") and small["missed_stops"][0] else []
-    out["L05"] = (f"FAIL: did not stop him: {'; '.join(lost)}. " if lost else "") + (f"onset to silence in the page, s: {quiet}; " if quiet else "") + (f"first loud sample to the stop, by the first word of the ear, s: {stops}" if stops else "NOT RUN") + (f"; single words that did not stop him: {small['missed_stops'][0]} of {small['missed_stops'][1]}" if small.get("rows") else "")
-    out["L06"] = f"hums that would have stopped him: {small['wrong_stops'][0]} of {small['wrong_stops'][1]} (five computer voices); noise and echo: NOT RUN" if small.get("rows") else "NOT RUN"
+    out["L05"] = (f"FAIL: did not stop him: {'; '.join(lost)}. " if lost else "") + fails(calls + talks, "onset_to_stop", "page_onset_to_silence") + (f"onset to silence in the page, s: {quiet}; " if quiet else "in the page: NOT RUN; ") + (f"first loud sample to the stop, by the first word of the ear, s: {stops}" if stops else "NOT RUN") + (f"; single words that did not stop him: {small['missed_stops'][0]} of {small['missed_stops'][1]}" if small.get("rows") else "") + nobody
+    out["L06"] = ("FAIL: " if small.get("rows") and small["wrong_stops"][0] else "") + f"hums that would have stopped him: {small['wrong_stops'][0]} of {small['wrong_stops'][1]} (five computer voices); noise and echo: NOT RUN" if small.get("rows") else "NOT RUN"
     out["L07"] = "NOT RUN: needs the whole call"
     out["L08"] = "NOT RUN: a person judges"
     right = ", ".join(f"{name} {b['language_right'][0]} of {b['language_right'][1]}" for name, b in talks if b.get("tries"))
-    out["L09"] = f"language recognised in a talk: {right}. Made voices, no person" if right else "NOT RUN"
+    wrong = any(b["language_right"][0] < b["language_right"][1] for _, b in talks if b.get("tries"))
+    out["L09"] = f"{'FAIL: not always the right one. ' if wrong else ''}Language recognised in a talk: {right}{''.join(f'; {name} NOT RUN' for name, b in talks if not b.get('tries'))}. Made voices, no person" if right else "NOT RUN"
     alike = [(name, b) for name, b in calls if b.get("tries")]
-    out["L10"] = f"the same script for {', '.join(name for name, _ in alike)}; pictures a second, p95: {', '.join(str(b['per_second'].get('p95')) for _, b in alike)}" if len(alike) > 1 else "NOT RUN for more than one"
-    done = [name for name, b in calls if b.get("tries")]
-    out["L11"] = f"measured for {', '.join(done)}; the first table" if done else "NOT RUN"
+    out["L10"] = "NOT RUN: the talk of 2 to 5 minutes needs the whole call" + (f". The short tries were the same for {', '.join(name for name, _ in alike)}; pictures a second, p95: {', '.join(str(b['per_second'].get('p95')) for _, b in alike)}" if len(alike) > 1 else "")
+    done, late = [name for name, b in calls if b.get("tries")], [f"{name}, {', '.join(why)}" for name, b in calls if b.get("tries") and (why := slow(b))]
+    late += [f"{WHO[w].name}, the face alone, {', '.join(why)}" for w in WHO if (b := said["blocks"].get(f"{w}/face")) and b.get("tries") and (why := slow(b))]
+    out["L11"] = (f"{'FAIL: ' + '; '.join(late) + '. ' if late else ''}Measured for {', '.join(done)}; the first table" if done else "NOT RUN") + nobody
     return out
 
 
@@ -1104,23 +1243,23 @@ def table(said: dict | None = None) -> str:
     if not said["blocks"] or said.get("stand_in"):
         raise cloud.Refused("There is nothing from a real card yet: no table. NOT RUN.")
     days = sorted({b["at"][:10] for b in said["blocks"].values()})
-    out = [f"Measured on {', '.join(days)} on one {said.get('card', cloud.GPU)}, {TRIES} tries for each way, {said.get('renderer', '')}. Start and warming apart: {said.get('warm', {}).get('seconds', 0):.0f} s. "
+    out = [f"Measured on {', '.join(days)} on one {said.get('card', cloud.GPU)}, {TRIES} tries for each way, {said.get('renderer', '')}. Start and warming, apart, in seconds (some side by side): {', '.join(f'{k} {v:g}' for k, v in (said.get('warm') or {}).get('parts', {}).items()) or 'not known'}. "
            "The person is a computer voice.", "", "| Who, way | What | Where | n | p50 | p95 | Target | |", "|---|---|---|---|---|---|---|---|"]
     for who in WHO:
         for way in WAYS:
             b = said["blocks"].get(f"{who}/{way}")
             name = f"{WHO[who].name}, {'the face alone' if way == 'face' else 'face, ear and voice'}"
             if b is None:
-                out.append(f"| {name} | everything | | 0 | | | | NOT RUN |")
+                out.append(f"| {name} | everything | | 0 | | | | {NO_CONSENT if WHO[who].real and consent(who) else 'NOT RUN'} |")
                 continue
             speed, share = b["per_second"], b["late"] / max(1, b["pictures"])
-            out.append(f"| {name} | pictures a second while he speaks | card and line | {speed['n']} | {speed.get('p50', '')} | {speed.get('p95', '')} | 25 | {'PASS' if speed.get('p95', 0) >= FPS else 'FAIL'} |")
-            out.append(f"| | pictures a second while he listens | card and line | {b['tries']} | {b['listening_per_second']} | | 25 | {'PASS' if b['listening_per_second'] >= FPS - 1 else 'FAIL'} |")
-            out.append(f"| | late pictures | card and line | {b['pictures']} | {b['late']} | {100 * share:.1f} % | 1 % | {'PASS' if share <= 0.01 else 'FAIL'} |")
+            out.append(f"| {name} | pictures a second while he speaks | card and line | {speed['n']} | {speed.get('p50', '')} | {speed.get('p95', '')} | 25 | {few(speed['n']) if speed.get('p95', 0) >= FPS else 'FAIL'} |")
+            out.append(f"| | pictures a second while he listens | card and line | {b['tries']} | {b['listening_per_second']} | | 25, and {LEAST_LISTENING} counts: one picture more or less in {LISTENS:g} s | {few(b['tries']) if b['listening_per_second'] >= LEAST_LISTENING else 'FAIL'} |")
+            out.append(f"| | late pictures | card and line | {b['pictures']} | {b['late']} | {100 * share:.1f} % | 1 % | {few(b['tries']) if share <= 0.01 else 'FAIL'} |")
             for words, name_ in (("speaks", "interval_speaking"), ("listens", "interval_listening")):
                 v = b.get(name_) or {"n": 0}
                 out.append(f"| | from picture to picture while he {words}, s; the longest {v.get('most', '')} | card and line | {v['n']} | {v.get('p50', '')} | {v.get('p95', '')} | | {'' if v['n'] else 'NOT RUN'} |")
-            out.append(f"| | memory of the card, GB; load, % | card | {b['load'].get('n', 0)} | {b['memory_gb']}; {b['load'].get('p50', '')} | {b['load'].get('p95', '')} | 96 | |")
+            out.append(f"| | memory of the card, GB; load, % | card | {b['load'].get('n', 0)} | {'' if b['memory_gb'] is None else b['memory_gb']}; {b['load'].get('p50', '')} | {b['load'].get('p95', '')} | 96 | {'' if b['load'].get('n') else 'NOT RUN'} |")
             for what, words, target, where in ROWS:
                 if way == "face" and what not in ("sound_to_picture", "stop_to_last", "lips"):
                     continue
@@ -1128,9 +1267,11 @@ def table(said: dict | None = None) -> str:
                 lost = not_stopped(b, what)
                 if lost[1]:
                     words = f"{words}; not stopped: {lost[0]} of {lost[1]}"
-                mark = NO_CONSENT if unmoved(who, what, v) else "FAIL" if lost[0] else "NOT RUN" if not v["n"] else "" if target is None else "FAIL" if any(t is not None and v[p] > t for p, t in zip(("p50", "p95"), target)) else "PASS"
+                if (seen := unseen(b, what))[1] and not unmoved(who, what, v):
+                    words = f"{words}; seen only {seen[0]} of {seen[1]} times"
+                mark = NO_CONSENT if unmoved(who, what, v) else "FAIL" if misses(b, what) else "NOT RUN" if not v["n"] else "" if target is None else few(v["n"])
                 aim = "" if target is None else " / ".join("" if t is None else f"{t:g}" for t in target)
-                out.append(f"| | {words} | {where} | {v['n']} | {v.get('p50', '')} | {v.get('p95', '')} | {aim} | {mark}{' (fewer than 20)' if 0 < v['n'] < TRIES and mark != NO_CONSENT else ''} |")
+                out.append(f"| | {words} | {where} | {v['n']} | {v.get('p50', '')} | {v.get('p95', '')} | {aim} | {mark}{' (fewer than 20)' if 0 < v['n'] < TRIES and mark in ('', 'FAIL') else ''} |")
     dash = {"n": 0}
 
     def nothing(x: dict, what: str) -> str:
@@ -1141,7 +1282,9 @@ def table(said: dict | None = None) -> str:
         v = [b.get("numbers", {}).get(x) or dash for x in ("onset_to_stop", "clause_to_words", "end_to_text")]
         lost = not_stopped(b, "onset_to_stop")
         cells = [f"{v[0]['n']}{f', not stopped: {lost[0]} of {lost[1]}' if lost[1] else ''}", *(x.get(p, "") for x in v for p in ("p50", "p95"))]
-        out.append(f"| {t.name} | {b.get('voices', '')} | " + " | ".join(str(c) for c in cells) + f" | {' of '.join(map(str, b.get('language_right', [])))} | {(b.get('per_second') or {}).get('p95', '')} | {nothing(b, 'tries')} |")
+        right = b.get("language_right", [])
+        bad = b.get("tries") and (any(misses(b, x) for x in ("onset_to_stop", "clause_to_words")) or right[0] < right[1] or b["per_second"].get("p95", 0) < FPS)
+        out.append(f"| {t.name} | {b.get('voices', '')} | " + " | ".join(str(c) for c in cells) + f" | {' of '.join(map(str, right))} | {(b.get('per_second') or {}).get('p95', '')} | {nothing(b, 'tries') or ('FAIL' if bad else f'no PASS: only {b["tries"]} tries')} |")
     e = said.get("small sounds") or {}
     out += ["", "Hums and single words of five computer voices over his answer, judged by the rule of the calls: " + (f"{e['wrong_stops'][0]} of {e['wrong_stops'][1]} hums stopped him wrongly, {e['missed_stops'][0]} of "
             f"{e['missed_stops'][1]} words did not stop him." if e.get("rows") else nothing(e, "rows"))]

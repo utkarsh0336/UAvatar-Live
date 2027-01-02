@@ -10,6 +10,7 @@ The Python of envs/modal speaks with Modal; the key comes from the key store int
 """
 from __future__ import annotations
 
+import ctypes
 import json
 import math
 import os
@@ -524,7 +525,7 @@ def in_order(book: dict, step: str, word: str = "") -> str:
     A test (t) waits for no step, only for the owner: without its own wall it does not begin. Each avatar has an order of its own."""
     book = own(book)
     if step == "t":
-        return "" if walls()["STEPS"].get(f"t_{word}") else f"The owner has given no limit for this test yet (steps.t_{word} in the private walls file): nothing starts without it."
+        return "" if walls()["STEPS"].get(f"t_{word}") else f"The owner has given no limit for this test yet (steps.t_{word} in the private walls file): nothing starts without it. The owner gives it: python -m trainer gpu limits --step t_{word}=<dollars>"
     if step in CHAIN and (later := [s for s in CHAIN[CHAIN.index(step) + 1:] if any(e.get("step") == s for e in book["steps"])]):
         return f"Step {step} does not run again: step {later[0]} has begun, and what {step} left belongs to it."  # d's rounds and its film stay inside d
     if step == "b" and not ran(book, "a"):
@@ -760,7 +761,7 @@ def _run(kind: str, entry: dict, word: str, order: dict, shown: Callable[[str], 
     _add(kind, entry)
     began, end = time.monotonic(), {}
     try:
-        with afterwards_nothing_runs(title) as end:
+        with awake(), afterwards_nothing_runs(title) as end:
             answer = run_app(word, order, order["deadline"], _heard(kind, entry["id"], shown))
     except KeyboardInterrupt:
         answer = {"problem": "broken off by hand"}
@@ -770,6 +771,19 @@ def _run(kind: str, entry: dict, word: str, order: dict, shown: Callable[[str], 
     runs = ours_run(end.get("proof", {}))
     return _change(kind, entry["id"], open=runs, seconds=round(used), nothing_runs=not runs, proof=end.get("proof"), answer=answer,
                    dollars=round(entry["reserved"] if runs else min(entry["reserved"], used / 3600 * entry["hourly"]), 4))
+
+
+@contextmanager
+def awake() -> Iterator[None]:
+    """A laptop on its battery falls asleep after some minutes without a key, and the run is lost. Windows is asked to stay awake as long as this program runs it; no setting is changed. The lid still counts."""
+    system = getattr(getattr(ctypes, "windll", None), "kernel32", None)
+    if system:
+        system.SetThreadExecutionState(0x80000001)  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
+    try:
+        yield
+    finally:
+        if system:
+            system.SetThreadExecutionState(0x80000000)
 
 
 OLD = 120  # seconds: what was looked at before a question (nothing runs, what the month still allows) is old after that

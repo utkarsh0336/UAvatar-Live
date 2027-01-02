@@ -5,6 +5,8 @@ Written 2 January 2027. All of it was tried with a made-up Modal and stand-ins; 
 
 **First:** open PowerShell in the folder of the repository.
 
+**Does `python` only open a shop, or say nothing?** On the laptop it is not installed under that name. Then put the trainer's own one in its place, in every line below: `& "$HOME\Documents\UAvatar-private\avatar-trainer\envs\python\python.exe" -m trainer gpu all`.
+
 | | You type | What happens |
 |---|---|---|
 | 1 | `python -m trainer gpu all` | the list: what is done, what is next, how long, what it needs. Free, asks nobody |
@@ -18,7 +20,7 @@ For another teacher than Eitan: add `--avatar <id>`. Want to see it first withou
 | Stage | Card time | You do |
 |---|---|---|
 | setup, key, limits | none | say yes to Modal's program; type the key (hidden); type this month's limits. They count at once, also while the trainer is open |
-| call (can be left out) | about 46 min with Nancy, 34 without her, estimated; 9 more when the face compiles again. **Never more than 60** | type the limit: **4.30 dollars** is enough for the whole 60 minutes at December's price; with less it ends earlier, and the same command goes on later with what is missing. It measures the live call of Jarvis and Eitan, and of Nancy when her signed consent is there, also in a browser on this PC; then a talk in Spanish, in Hindi and in Hebrew with the better ear for all four languages, five computer voices that hum over his answer, and the ears side by side. VoxCPM2 has to lie on the Volume: `python -m trainer gpu fill voice`. Table: `python -m trainer gpu call --table` |
+| call (can be left out) | about 46 min with Nancy, 34 without her, estimated; 9 more when the face compiles again. **Never more than 60** | type the limit: **4.30 dollars** are about 55 minutes at January's price; with less it ends earlier, and the same command goes on later with what is missing. First Eitan's picture (made by AI) and our own copies of the small ears go to Modal, and the software is put together there, without a card. `all --next` names that before its one yes; `gpu call` alone asks for each of these steps, and then for the card. It measures the live call of Jarvis and Eitan, and of Nancy when her signed consent is there, also in a browser on this PC; then a talk in Spanish, in Hindi and in Hebrew with the better ear for all four languages, five computer voices that hum over his answer, and the ears side by side. VoxCPM2 has to lie on the Volume: `python -m trainer gpu fill voice`. Table: `python -m trainer gpu call --table` |
 | models | none; up to 3 h to load | say yes if something is missing |
 | clip | about 10 min, estimated | look at one movement: `all --good clip` or `all --bad clip "why"` |
 | class | about 23 min, estimated | nothing. Ten minutes of a live class are measured |
@@ -32,6 +34,10 @@ For another teacher than Eitan: add `--avatar <id>`. Want to see it first withou
 Every single word behind `python -m trainer gpu` that starts something (`call`, `clip`, `step a`, `fill`, `prove-stop` ...) asks for your yes too, each time, and names the most that it can cost.
 
 **On the first day of a month, begin after 5:30 in the morning (India).** Modal probably counts a month by the clock of London (UTC; not checked). A start before that takes the bill of the old month into the new one: then the new month allows less, never more.
+
+**One word alone, with its own limit:** `python -m trainer gpu limits --month <dollars> --step t_call=<dollars>`, then `python -m trainer gpu call --who jarvis,eitan`. The month has to have room for that limit, for what its bill says already, and for the limits of December that are kept aside (`gpu limits --step e=0` frees the largest); else the run becomes shorter, and it says so before the yes.
+
+**During a run:** mains plugged in, lid open, near the router, the window stays open. Windows is asked not to sleep meanwhile; a closed lid still ends the run. After a break: `stop-all`, then the same command soon; what was measured is kept.
 
 ## Stop
 
