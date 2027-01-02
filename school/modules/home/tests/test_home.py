@@ -374,6 +374,7 @@ def test_a_new_database_gets_cedar_hill_by_itself_and_its_numbers_add_up():
     assert (made["classes"], made["students"], made["teachers"], made["parents"]) == (8, 160, 12, 160)
     assert made["sessions"] == 120 and made["quizzes"] == 24, "three weeks of five school days, one lesson with the AI teacher a day in each class"
     assert found["schools"] == found["schools_after_second_start"] == 3, "Haifa, Bergen and Cedar Hill, once"
+    assert found["ready"] == 3, "a quiz in the lesson runs once: three are ready, so that the lesson can be shown again"
     principal, office, trustee = (numbers(found[w]) for w in ("principal", "admin", "trustee"))
     classes = found["principal"]["tables"][0]["rows"]
     assert principal["students"]["n"] == office["students"]["n"] == trustee["students"]["n"] == sum(r["students"] for r in classes) == 160

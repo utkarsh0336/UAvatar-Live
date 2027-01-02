@@ -50,6 +50,7 @@
   "classroom.ask": "اسأل",
   "classroom.ask_room": "سؤال من الصف",
   "classroom.hide_code": "إخفاء الرمز",
+  "classroom.qr_here": "لا تستطيع الهواتف فتح هذا الرمز: الصفحة مفتوحة بعنوان يعمل على هذا الحاسوب فقط. افتحها بعنوان هذا الحاسوب في الشبكة.",
   "classroom.show_code": "إظهار الرمز",
   "classroom.full_screen": "ملء الشاشة",
   "classroom.type": "اكتب سؤالك",

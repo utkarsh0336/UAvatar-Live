@@ -55,7 +55,19 @@ test("no page names left or right: it has to work in both directions", () => {
 });
 
 // The newer parts (module 7). What they decide is in parts.ts; ui-more.tsx only shows it.
-import { bytes, checkFiles, keepMath, ltr, messages, nextTab, pageCount, pageNumbers, pageOf, scale, share } from "./parts.ts";
+import { boardDir, bytes, checkFiles, keepMath, ltr, messages, nextTab, onlyHere, pageCount, pageNumbers, pageOf, scale, share } from "./parts.ts";
+
+test("a time on his board stands at the side of the Hebrew or Arabic words over it; arithmetic stays left to right", () => {
+  const he = ["\u05de\u05ea\u05de\u05d8\u05d9\u05e7\u05d4", "08:15"];
+  assert.deepEqual(he.map((l) => boardDir(l, he)), ["auto", "rtl"]);
+  for (const all of [["Maths", "08:15"], [he[0], "15 : 3 = 5"], [he[0], "3x = 15"], ["08:15"]]) assert.deepEqual(all.map((l) => boardDir(l, all)), all.map(() => "auto"), all.join());
+  assert.match(readFileSync(join(here, "simple.tsx"), "utf8"), /dir=\{boardDir\(l, said\)\}/);
+});
+
+test("the page knows when a phone cannot open its address", () => {
+  for (const host of ["127.0.0.1", "localhost", "uav.localhost", "[::1]"]) assert.ok(onlyHere(host), host);
+  for (const host of ["192.168.1.20", "10.0.0.4", "school.example", "127.example.org", "localhost.example"]) assert.ok(!onlyHere(host), host);
+});
 
 test("Formula and ltr(): mathematics stays left to right inside Hebrew and Arabic", () => {
   assert.equal(ltr("2x + 3 = 11"), "\u20662x + 3 = 11\u2069");

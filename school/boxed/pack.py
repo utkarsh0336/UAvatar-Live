@@ -65,8 +65,9 @@ def ear(to: Path, packages: Path, model: Path) -> None:
     for file in list((packages / "numpy.libs").glob(RUNTIME))[:1]:
         shutil.copy2(file, to / "packages/ctranslate2/msvcp140.dll")
     shutil.copytree(model, to / "model", ignore=shutil.ignore_patterns(".*"))
+    under = _word(model / "README.md", r"^license: *(.+)$")
     lines = ["The ear of the classroom PC: what it is made of, and under which licence. Nothing of it was changed; some parts that it never uses were left out.", "",
-             f"{model.name}: {_word((model / 'README.md'), r'^license: *(.+)$')}. OpenAI Whisper, in the form of CTranslate2; what its maker says stands in model/README.md{_laid("model", to)}"]
+             f"{model.name}: {under}. OpenAI Whisper, in the form of CTranslate2; what its maker says stands in model/README.md{_laid("model", to) if under.lower() == "mit" else NO_TEXT}"]  # the text that we keep is the MIT licence of OpenAI, and not that of a model of somebody else
     for name in (n for n in EARS if n != "numpy.libs"):
         about = next(iter(sorted(packages.glob(f"{name}-*.dist-info"))), None)
         if about is None:

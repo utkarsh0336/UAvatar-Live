@@ -48,6 +48,7 @@
   "classroom.ask": "לשאול",
   "classroom.ask_room": "שאלה מהכיתה",
   "classroom.hide_code": "הסתרת הקוד",
+  "classroom.qr_here": "טלפונים לא יכולים לפתוח את הקוד הזה: העמוד פתוח בכתובת שעובדת רק במחשב הזה. פתחו אותו בכתובת של המחשב הזה ברשת.",
   "classroom.show_code": "הצגת הקוד",
   "classroom.full_screen": "מסך מלא",
   "classroom.type": "הקלידו את השאלה שלכם",

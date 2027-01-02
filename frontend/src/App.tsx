@@ -14,6 +14,7 @@ import type { StudioPage } from "./studio/ui";
 import { askAccess, byVideo, type PublicCalls } from "./visit/visit";
 import { VisitSheet } from "./visit/VisitParts";
 import { VisitRoom } from "./visit/VisitRoom";
+import { onCard } from "./visit/words";
 
 /** With this switch "Create your own avatar" works with the service of trainer/ on this PC. Without it these pages are a preview. */
 const SERVICE = import.meta.env.VITE_TRAINER === "1";
@@ -82,7 +83,7 @@ export function App() {
   /** The avatar of a public call whose sheet is open. */
   const [sheet, setSheet] = useState<string | null>(null);
   const calls = access.public_calls;
-  const visitors = calls ? visitAvatars(calls.avatars) : [];
+  const visitors = calls ? visitAvatars(calls.avatars).map((a) => ({ ...a, languages: onCard(calls.languages, a.languages) })) : [];
   const video = (id: string) => byVideo(access.live_video, calls, id);
   /** The sentences about calls, for every page: they follow what the server says. They speak of video only when every avatar has it. */
   const texts = callTexts(calls && { avatars: visitors, video: visitors.every((a) => video(a.id)), callS: calls.call_s, rented: !!calls.rented_gpu });

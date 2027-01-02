@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { call, oneByOne, Refused, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { Offered } from "../../kit/offers";
+import { onlyHere } from "../../kit/parts";
 import { go, link, newTab } from "../../kit/router";
 import { subjectName, useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Check, Dialog, Empty, Extra, Icon, Notice, PageHead, Pill, Select, TextInput, Wrong } from "../../kit/ui";
@@ -219,6 +220,7 @@ function Screen({ params, me }: { params: Record<string, string>; me: Me }) {
                 <span>{t("classroom.join_here")}</span>
                 <b className="cl-code" aria-label={s.code.split("").join(" ")}>{s.code}</b>
               </div>
+              {onlyHere(location.hostname) && <p>{t("classroom.qr_here")}</p>}
             </div>
           )}
           {s.state === "ended" && (

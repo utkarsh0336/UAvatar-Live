@@ -415,6 +415,8 @@
   "te.reports.silent.other": "{n} حضروا ولم يجيبوا",
   "te.reports.none": "لا إجابات بعد",
   "te.reports.none_sub": "تأتي مع أول درس",
+  "te.reports.few": "الطلاب الذين أجابوا: {n}. يحتاج هذا التقرير إلى {of} على الأقل.",
+  "te.reports.before": "في الأسفل: آخر درس فيه إجابات كافية.",
   "te.reports.again": "اشرح من جديد",
   "te.reports.answers": "{n} من {of} إجابة كانت صحيحة",
   "te.reports.put": "أضفه إلى الدرس: {day}",

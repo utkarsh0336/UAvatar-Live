@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { giveBack, scrollStop } from "./focus";
 import { PATHS, type IcName } from "./icons";
+import { boardDir } from "./parts";
 import { link } from "./router";
 import { useTexts } from "./texts";
 import { Button } from "./ui";
@@ -304,11 +305,11 @@ export const scene = (pose: Pose | "face") => `/school-api/home/scene/${pose ===
  * It always carries the sign that he is an AI teacher. */
 export function Stage({ pose = "explains", lines = [], live, alt, size = 1, x, y, fill, tag }: { pose?: Pose; lines?: (string | { gold: string })[]; live?: string; alt?: string; size?: number; x?: number; y?: number; fill?: boolean; tag?: string }) {
   const { t } = useTexts();
-  const [gone, setGone] = useState(false);
+  const [gone, setGone] = useState(false), said = lines.map((l) => (typeof l === "string" ? l : l.gold));
   return (
     <span className={`sf-stage${fill ? " sf-stage--fill" : ""}`} data-empty={gone || undefined}>
       {!gone && <img src={scene(pose)} alt={alt ?? t("kit.stage")} onError={() => setGone(true)} loading="lazy" decoding="async" />}
-      {lines.length > 0 && <span className="sf-stage__board" style={style({ "--size": size, "--x": x && `${x}%`, "--y": y && `${y}%` })}>{lines.map((l, i) => <span key={i} className={typeof l === "string" ? "" : "is-gold"} dir="auto">{typeof l === "string" ? l : l.gold}</span>)}</span>}
+      {lines.length > 0 && <span className="sf-stage__board" style={style({ "--size": size, "--x": x && `${x}%`, "--y": y && `${y}%` })}>{said.map((l, i) => <span key={i} className={lines[i] === l ? "" : "is-gold"} dir={boardDir(l, said)}>{l}</span>)}</span>}
       <span className="sf-stage__tags"><Tag kind="dark" icon="sparkle">{tag ?? t("kit.ai_teacher")}</Tag>{live && <Tag kind="live">{live}</Tag>}</span>
     </span>
   );

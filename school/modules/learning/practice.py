@@ -68,8 +68,10 @@ def _build() -> bool:
                                      topics=[uuid.UUID(topics["equations.two_step"]), uuid.UUID(topics["equations.words"])], count=6), me=teacher)
             opened = api.new_quiz(api.NewQuiz(class_id=group, title="Equations: ten questions at home", place="home", language="en", due_at=week, topics=everything, count=10), me=teacher)
             api.do(opened.id, api.Do(what="open"), me=teacher)
-            title, language = ("משוואות בכיתה", "he") if key == "haifa" else ("Equations in class", "en")  # the lessons of Cedar Hill are English
-            api.new_quiz(api.NewQuiz(class_id=group, title=title, place="class", language=language, topics=everything, count=10), me=teacher)
+            # A quiz runs once: three are ready, so that a lesson can be shown more than once. The lessons of Cedar Hill are English.
+            titles, language = (("משוואות בכיתה", "משוואות בכיתה: עוד פעם", "משוואות בכיתה: חזרה"), "he") if key == "haifa" else (("Equations in class", "Equations in class: once more", "Equations in class: a look back"), "en")
+            for title in reversed(titles):  # the newest stands first in the list
+                api.new_quiz(api.NewQuiz(class_id=group, title=title, place="class", language=language, topics=everything, count=10), me=teacher)
             api.new_paper(api.NewPaper(title="Equations: practice paper", language="en", topics=everything, marks=20), me=teacher)
             _to_mark(teacher, key)
         else:

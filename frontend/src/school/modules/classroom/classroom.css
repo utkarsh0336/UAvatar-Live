@@ -65,6 +65,7 @@
 .cl-join { display: flex; align-items: center; gap: var(--uav-s-4); padding: var(--uav-s-3); padding-inline-end: var(--uav-s-5); border-radius: var(--uav-r-lg); background: var(--uav-glass-strong); border: 1px solid var(--uav-glass-border); }
 .cl-join img { border-radius: var(--uav-r-sm); background: #fff; }
 .cl-join div { display: grid; gap: 2px; }
+.cl-join > p { max-inline-size: 21rem; margin: 0; font-size: 0.9375rem; line-height: 1.35; }
 .cl-code { font-family: var(--uav-mono); font-size: clamp(1.6rem, 3vw, 2.6rem); letter-spacing: 0.18em; }
 .cl-code-chip { display: inline-flex; gap: 6px; align-items: center; padding: 6px 14px; border-radius: var(--uav-r-pill); background: var(--uav-violet-50); color: var(--uav-violet-900); }
 .cl-code-chip b { font-family: var(--uav-mono); letter-spacing: 0.12em; }
@@ -126,6 +127,8 @@
   .cl-screen__stage--quiz { grid-template-columns: minmax(0, 1fr); }
   .cl-screen__quiz { max-height: none; }
   .cl-screen .cl-stage { width: 100%; }
+  .cl-join { flex-wrap: wrap; }
+  .cl-join > p { flex: 1 1 100%; max-inline-size: none; }
   .cl-join img { width: 88px; height: 88px; }
 }
 /* A small label on the stage: what is only practice in the answer that plays now. */
@@ -157,6 +160,11 @@ p.st-answer { padding: 8px 22px; }
 [data-compact] .st-view:has(> .st-answer) .st-hear { display: none; } /* one place for both; his voice is also in the bar */
 .st-call[data-panel] .st-answer { inset-block-end: 64px; }
 [data-compact] .st-call[data-panel] .st-answer { display: none; }
+@supports (bottom: anchor(--said top)) { /* never over what he says, however many lines it has; a browser without anchors keeps the two places above */
+  .st-view .cl-caption:not(:has(> [data-place="top"])) { anchor-name: --said; }
+  html:not([data-compact]) .st-answer { inset-block-end: max(96px, anchor(--said top, 0px) + 10px); }
+  html:not([data-compact]) .st-call[data-panel] .st-answer { inset-block-end: max(64px, anchor(--said top, 0px) + 10px); }
+}
 /* A hint of the own teacher: it stays until the student has read it. */
 .st-call__line[data-line="weak"] svg { color: var(--sf-yellow); }
 .st-said[data-speaks] { background: var(--sf-yellow); } /* he hears that the student speaks */

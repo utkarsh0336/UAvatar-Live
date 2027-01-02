@@ -20,6 +20,10 @@ def main() -> int:
             answer = client.get("/home/start", headers={"X-Stand-In": f"{who}@cedar"})
             found[who] = answer.json() if answer.status_code == 200 else {"status": answer.status_code, "text": answer.text}
         found["platform"] = client.get("/home/start", headers={"X-Stand-In": "platform@uavatar"}).json()
+        from school.modules.learning import practice as quiz_data  # demo.py puts it in when the app starts, and no test does
+        quiz_data.build()
+        quizzes = client.get("/learning/quizzes", headers={"X-Stand-In": "teacher@cedar"}).json()
+        found["ready"] = sum((q["class_name"], q["place"], q["state"]) == ("8A", "class", "ready") for q in quizzes)
         found["haifa_principal"] = client.get("/home/start", headers={"X-Stand-In": "principal@haifa"}).json()
     with db.pool().connection() as c:
         found["made"] = c.execute("select made from home.practice").fetchone()["made"]

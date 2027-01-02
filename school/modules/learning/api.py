@@ -917,9 +917,14 @@ def teaches_class(c: psycopg.Connection, me: Person, class_id: object) -> bool:
 
 
 def without_time(m: dict) -> dict:
-    """A mark for the office: "late" and why, without the time the student had, and when he wrote."""
-    late = (m["why"] or {}).get("late")
-    return m | {"why": m["why"] | {"late": {k: v for k, v in late.items() if k in ("reason", "suggested")}}} if late else m
+    """A mark for the office: "late" and why, without the time the student had, and when he wrote. That an answer may be a call for help only the teachers of the class learn: for the office the
+    machine could not decide."""
+    why = dict(m["why"] or {})
+    if late := why.get("late"):
+        why["late"] = {k: v for k, v in late.items() if k in ("reason", "suggested")}
+    if why.get("reason") == "person":
+        why["reason"] = "unsure"
+    return m | {"why": why}
 
 
 @router.get("/quizzes/{id}/marks")

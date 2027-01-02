@@ -48,6 +48,7 @@
   "classroom.ask": "Ask",
   "classroom.ask_room": "A question from the class",
   "classroom.hide_code": "Hide the code",
+  "classroom.qr_here": "Phones cannot open this code: this page is open at an address that works only on this PC. Open it at the address of this PC in the network.",
   "classroom.show_code": "Show the code",
   "classroom.full_screen": "Full screen",
   "classroom.type": "Type your question",

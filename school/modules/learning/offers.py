@@ -60,9 +60,11 @@ def marks(c: psycopg.Connection, people: list[str]) -> list[dict]:
 
 
 def lesson_over(c: psycopg.Connection, session_id: str) -> int:
-    """The lesson has ended: a quiz that still runs in it is closed, as with "Close the quiz". Else it stands as "running now" for good. How many there were. A quiz at home goes on."""
+    """The lesson has ended: a quiz that still runs in it is closed, as with "Close the quiz". Else it stands as "running now" for good. How many there were. A quiz at home goes on, and one
+    that was not opened is free for the next lesson."""
     shut = [r["id"] for r in c.execute("update learning.quiz set state = 'closed', closed_at = now() where session_id = %s and place = 'class' and state = 'open' returning id", (session_id,)).fetchall()]
     c.execute("update learning.attempt set sent_at = now() where quiz_id = any(%s) and sent_at is null", (shut,))
+    c.execute("update learning.quiz set session_id = null where session_id = %s and state = 'ready'", (session_id,))
     for to in ("students", "board") if shut else ():
         ask("classroom.send", c, session_id, "quiz", {"question": None}, to=to, stand_in=None)  # the question leaves the screens
     return len(shut)

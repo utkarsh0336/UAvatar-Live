@@ -319,6 +319,14 @@ def test_a_licence_without_its_text_is_said(small, monkeypatch):
     assert "has to be laid beside" in next(x for x in (tmp / "with/speech/LICENCES.txt").read_text("utf-8").splitlines() if x.startswith("whisper-base.en"))
 
 
+def test_the_licence_of_whisper_is_not_laid_beside_a_model_under_another_one(small):
+    tmp, pages, (packages, model) = small
+    (model / "README.md").write_text("---\nlicense: apache-2.0\n---\nA model that somebody else trained", "utf-8")
+    pack.pack(tmp / "with", pages, (packages, model))
+    line = next(x for x in (tmp / "with/speech/LICENCES.txt").read_text("utf-8").splitlines() if x.startswith("whisper-base.en"))
+    assert "apache-2.0" in line and "has to be laid beside" in line and not (tmp / "with/speech/licences/model").exists()
+
+
 def test_an_ear_that_is_not_there_or_of_another_python_is_said_before_anything_is_copied(small, tmp_path):
     tmp, pages, (packages, model) = small
     with pytest.raises(SystemExit, match="tokenizers"):

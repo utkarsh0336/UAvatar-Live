@@ -10,6 +10,9 @@ export const TONGUES: readonly Tongue[] = ["en", "hi", "he", "es"];
 /** In the choice each language has its own name. */
 export const OWN_NAME: Record<Tongue, string> = { en: "English", hi: "Hindi", he: "עברית", es: "Español" };
 
+/** The languages on the card of an avatar: those that the server offers for a call (UAV_INTERACTION with "languages"), otherwise those of its profile. */
+export const onCard = (offered: Tongue[] | undefined, profile: string[]): string[] => (offered?.length ? offered.map((l) => OWN_NAME[l]) : profile);
+
 /** English: [Hindi, Hebrew, Spanish]. */
 export const ROWS: Record<string, readonly [hi: string, he: string, es: string]> = {
   // ---- before the call

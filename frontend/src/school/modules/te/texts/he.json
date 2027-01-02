@@ -337,6 +337,8 @@
   "te.reports.silent.other": "{n} היו כאן ולא ענו",
   "te.reports.none": "עוד אין תשובות",
   "te.reports.none_sub": "הן מגיעות עם השיעור הראשון",
+  "te.reports.few": "תלמידים שענו: {n}. לדוח הזה צריך לפחות {of}.",
+  "te.reports.before": "למטה: השיעור האחרון עם מספיק תשובות.",
   "te.reports.again": "להסביר שוב",
   "te.reports.answers": "{n} מתוך {of} תשובות היו נכונות",
   "te.reports.put": "להכניס לשיעור: {day}",

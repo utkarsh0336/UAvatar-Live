@@ -272,6 +272,8 @@ def test_a_call_for_help_in_an_answer_is_read_by_the_teacher_and_marked_by_nobod
     assert do(client, as_, quiz, "close").json()["state"] == "closed"
     marks = [a["mark"] for a in client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).json()["answers"]]
     assert [(m["how"], m["final"], m["points"], m["why"]["reason"]) for m in marks] == [("nobody", False, 0, "person")] * 2
+    office = client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_("admin@haifa"))
+    assert office.status_code == 200 and '"person"' not in office.text and [a["mark"]["how"] for a in office.json()["answers"]] == ["nobody"] * 2, "the office reads the answers, and not that the school takes one for a call for help"
     assert client.post(f"/learning/quizzes/{quiz['id']}/release", headers=as_(T)).json()["code"] == "marks_waiting", "nothing goes out before the teacher has read it"
 
 
@@ -735,12 +737,14 @@ def test_a_lesson_that_ends_closes_its_quiz(client, as_, made, monkeypatch, tmp_
     lesson = client.post("/classroom/sessions", headers=as_(T), json={"class_id": group["id"], "lesson_id": today["lessons"][0]["id"]}).json()
     try:
         client.post(f"/classroom/sessions/{lesson['id']}/do", headers=as_(T), json={"what": "start"})
-        quiz, home = made(place="class", session_id=lesson["id"]), made()
+        quiz, home, never = made(place="class", session_id=lesson["id"]), made(), made(place="class", session_id=lesson["id"])
         do(client, as_, quiz, "open"), do(client, as_, home, "open")
         assert give(client, as_, quiz, quiz["items"][0]).status_code == 201
         assert client.post(f"/classroom/sessions/{lesson['id']}/do", headers=as_(T), json={"what": "end"}).json()["state"] == "ended"
         states = {q["id"]: q["state"] for q in client.get("/learning/quizzes", headers=as_(T)).json()}
         assert (states[quiz["id"]], states[home["id"]]) == ("closed", "open"), "a quiz at home goes on"
+        assert never["session_id"] == lesson["id"] and (q := client.get(f"/learning/quizzes/{never['id']}", headers=as_(T)).json())["state"] == "ready" and q["session_id"] is None, \
+            "one that was never opened is free for the next lesson: opened later it would say that it is on the screens of a lesson that is over, and nothing would close it"
         with db.pool().connection() as c:
             last = c.execute("select data from classroom.message where session_id = %s and kind = 'quiz' order by n desc limit 2", (lesson["id"],)).fetchall()
             assert [m["data"]["question"] for m in last] == [None, None]

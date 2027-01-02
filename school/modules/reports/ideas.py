@@ -102,7 +102,8 @@ def revision(c: psycopg.Connection, class_id: str, people: list[str], subject: s
 
 def last_lesson(c: psycopg.Connection, me: Person, class_id: str) -> dict:
     """The last lesson of this teacher's subjects in a class that is over and in which enough students answered: every student with his answers of this one lesson,
-    "got_it" from count.SURE on, "not_yet" below count.HELP, "nearly" between them, and "" for who has no marked answer in it."""
+    "got_it" from count.SURE on, "not_yet" below count.HELP, "nearly" between them, and "" for who has no marked answer in it.
+    "few": a later lesson in which too few answered for a report: only how many, no name and no mark."""
     rights.sees_class(c, me, class_id)
     subjects = {r["subject"] for r in c.execute("select subject_id::text as subject from core.teaches where person_id = %s and class_id = %s", (me.id, class_id)).fetchall()}
     members = count.members(c, [class_id])
@@ -111,9 +112,11 @@ def last_lesson(c: psycopg.Connection, me: Person, class_id: str) -> dict:
     by_session = defaultdict(list)
     for r in count.answers(c, list(names)):
         by_session[r["session"]].append(r)
+    few = None
     for s in reversed(found):
         rows = by_session.get(s["id"], [])
-        if len({r["person"] for r in rows}) < count.TOO_FEW:
+        if (answered := len({r["person"] for r in rows})) < count.TOO_FEW:
+            few = few or {"id": s["id"], "day": s["day"].isoformat(), "title": s["lesson"], "subject": s["subject_name"], "answered": answered, "needed": count.TOO_FEW}
             continue
         _, there = count.places([s], members, count.present(c, [s["id"]]))[s["id"]]
         students = []
@@ -123,8 +126,8 @@ def last_lesson(c: psycopg.Connection, me: Person, class_id: str) -> dict:
             students.append({"id": person, "name": name, "present": person in there, "right": t["right"], "wrong": t["wrong"], "share": share,
                              "group": "" if share is None else "got_it" if share >= count.SURE else "not_yet" if share < count.HELP else "nearly"})
         topics = [t["name"] for t in count.topics_of_class(rows, count.topic_names(c, {s["subject"]}), count.subjects(c))]
-        return {"lesson": {"id": s["id"], "day": s["day"].isoformat(), "title": s["lesson"], "subject": s["subject_name"], "topics": topics, **count.tally(rows)}, "students": students}
-    return {"lesson": None, "students": []}
+        return {"lesson": {"id": s["id"], "day": s["day"].isoformat(), "title": s["lesson"], "subject": s["subject_name"], "topics": topics, **count.tally(rows)}, "students": students, "few": few}
+    return {"lesson": None, "students": [], "few": few}
 
 
 def ideas(c: psycopg.Connection, me: Person) -> dict:

@@ -5,12 +5,18 @@ import { LANGUAGES } from "../session/clauses.js";
 import { liveMediaLabel } from "../session/callMediaLabel.ts";
 import { describeMediaError } from "../media/media.ts";
 import { joinsLine, MIC_GONE, noVideoLine, queueLine, readyLine, refusedText, sheetLines, VOICE_NOW } from "./visit.ts";
-import { around, firstTongue, follows, fromBrowser, keyOf, looks, OWN_NAME, pageIn, pieces, ROWS, say, TONGUES } from "./words.ts";
+import { around, firstTongue, follows, fromBrowser, keyOf, looks, onCard, OWN_NAME, pageIn, pieces, ROWS, say, TONGUES } from "./words.ts";
 
 const N = "Nancy", callName = `Call with ${N}`;
 
 const HERE = new URL("../", import.meta.url), source = (file: string) => readFileSync(new URL(file, HERE), "utf8");
 const HOLES = /\{(?:name|n|time)\}/g;
+
+test("the card of an avatar names the languages that the server offers, and without them those of the profile", () => {
+  assert.deepEqual(onCard(["en", "hi", "he", "es"], ["English"]), ["English", "Hindi", "עברית", "Español"]);
+  assert.deepEqual(onCard(undefined, ["English"]), ["English"]);
+  assert.match(source("App.tsx"), /languages: onCard\(calls\.languages, a\.languages\)/);
+});
 
 test("four languages, the same as those of the rules, and no sentence misses one", () => {
   assert.deepEqual([...TONGUES].sort(), [...LANGUAGES].sort());

@@ -4,6 +4,10 @@
 export const ltr = (text: string) => `\u2066${text}\u2069`;
 
 const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+/** The direction of one line on a board: a time under Hebrew or Arabic words stands at their side. All other lines, also arithmetic without a letter, go by their own first letter. */
+export const boardDir = (line: string, all: string[]): "rtl" | "auto" => (/^\d{1,2}:\d{2}$/.test(line) && all.some((l) => RIGHT_TO_LEFT.test(l)) ? "rtl" : "auto");
+/** An address that only the PC itself can open: no phone in the room reaches it. */
+export const onlyHere = (host: string) => /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/.test(host);
 const MATH_RUN = /(?:(?<=^|[\s(])[-−])?[0-9A-Za-z(√π∑∫][0-9A-Za-z\s+\-−±×÷·*/=<>≤≥≠≈^()[\].,:'²³√π∑∫%°]*/g;
 const MOST_READ = 100_000; // a caption is never longer; a longer text comes back as it is
 const END_OF_SENTENCE = /^[\s.,:]$/;

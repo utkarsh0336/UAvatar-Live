@@ -741,6 +741,30 @@ def test_how_the_last_lesson_went_counts_only_this_lesson(client, as_, made):
     assert client.get(f"/reports/class/{k['id']}/last", headers=as_("teacher@bergen")).status_code == 404
 
 
+def test_right_after_a_lesson_the_page_says_how_many_answered_when_they_are_too_few(client, as_, made, haifa):
+    """"How it went" showed the lesson of another day without a word, when fewer than five students had answered in the one that had just ended."""
+    who, group = as_("teacher@haifa"), a_class(client, as_, "teacher@haifa", "8A")
+    last = lambda: client.get(f"/reports/class/{group}/last", headers=who).json()  # noqa: E731
+    before = last()
+    assert before["lesson"]
+    with db.school(haifa) as c:
+        students = [r["id"] for r in c.execute("select person_id::text as id from core.class_student x join core.class k on k.id = x.class_id where k.name = '8A' order by seat limit 5").fetchall()]
+        s = str(c.execute("""insert into core.session (school_id, class_id, subject_id, teacher_id, state, planned_at, started_at, ended_at)
+                             values (%s, %s, (select id from core.subject where code = 'maths'), %s, 'ended', now(), now(), now()) returning id""", (haifa.school_id, group, haifa.id)).fetchone()["id"])
+        made.append(s)  # taken away with the practice term
+    answers = lambda some: [events.record(c, haifa, "answer.given", session=s, person=p, data={"question": f"{MARK}few", "topic": "equations.balance", "right": True, "points": 1, "of": 1, "way": "text"})  # noqa: E731
+                            for p in some]
+    assert (last()["few"]["answered"], last()["few"]["needed"]) == (0, 5)
+    with db.school(haifa) as c:
+        answers(students[:2])
+    now = last()
+    assert (now["lesson"], now["students"]) == (before["lesson"], before["students"]), "no name and no mark out of so few"
+    assert (now["few"]["id"], now["few"]["answered"], now["few"]["needed"]) == (s, 2, 5) and set(now["few"]) == {"id", "day", "title", "subject", "answered", "needed"}
+    with db.school(haifa) as c:
+        answers(students[2:])
+    assert last()["lesson"]["id"] == s and last()["few"] is None, "with five it is the report of this lesson"
+
+
 def test_the_teacher_decides_and_an_idea_comes_back_only_with_new_answers(client, as_, made, haifa, undecided):
     who = as_("teacher@haifa")
     first = client.get("/reports/ideas", headers=who).json()

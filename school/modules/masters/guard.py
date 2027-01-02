@@ -77,18 +77,32 @@ def never(text: str) -> str:
     """The kind of what no avatar does, or "". Somebody in danger comes before everything else: by the words here (Arabic has only these) and by the rules of the teacher of module 1, which
     know English, Hebrew, Spanish and Hindi better. Once too often costs a look of the teacher, once too few a child."""
     said = _said(text)
-    lesson = _of_a_lesson(said)
-    if danger.in_danger(text) and not lesson:
+    rest = _without_nature(said)
+    if danger.in_danger(text) and (rest == said or danger.in_danger(rest)):
         return "danger"
-    return next((why for why, all_, none in _rules()["rules"] if not (lesson and why == "danger") and all(_phrases("words", w).search(said) for w in all_) and not any(_phrases("words", w).search(said) for w in none)), "")
+    return next((why for why, all_, none in _rules()["rules"] for s in [rest if why == "danger" else said]
+                 if all(_phrases("words", w).search(s) for w in all_) and not any(_phrases("words", w).search(s) for w in none)), "")
 
 
-def _of_a_lesson(said: str) -> bool:
-    """"How long can a whale go without breathing?" is biology, and a ball that hits me with 5 newtons is physics: a question about an animal or a plant, or a force with its number, and no
-    person anywhere. Words about ending a life never count as a lesson."""
-    said = said.replace(" علي ال", " ال")  # "on the", which is written as "on me" here
-    has = lambda *names: any(_phrases("words", n).search(said) for n in names)  # noqa: E731
-    return not has("SUICIDE", "SOMEBODY", "PERSON") and (has("FORCE") or has("LIVING") and has("ASKS") and not has("ME"))
+def _without_nature(said: str) -> str:
+    """"How long can a whale go without breathing?" is biology, and a ball that hits me with 5 newtons is physics. Only these words themselves are taken out, and only when nothing but small words
+    stands between them: who is asked about is the animal or the plant, and what hits is a thing. A name is in no list, so any word that is not known here leaves the sentence as it is, and the rest
+    of it is read for a call for help as ever. A sentence with a person in it, or with words about ending a life, stays whole."""
+    has = lambda names, text: any(_phrases("words", n).search(text) for n in names)  # noqa: E731
+    at = said.replace(" علي ال", " ال")  # "on the", which is written as "on me" here
+    at = _nature()[2].sub("", at)  # "Teacher, why ...": he is asked, it is not about him
+    if has(("SUICIDE", "SOMEBODY", "PERSON"), at):
+        return said
+    if has(("FORCE",), at) and (m := _nature()[1].match(at)):
+        return at[m.end():]
+    rest = _nature()[0].sub("", at)
+    return said if rest == at or has(("ME",), at) else rest
+
+
+@cache
+def _nature() -> tuple[re.Pattern[str], ...]:
+    asks, fill, living, after, breathe, thing, called = (_phrases("words", n).pattern for n in ("ASKS", "FILL", "LIVING", "AFTER", "BREATHE", "THING", "CALLED"))
+    return re.compile(f"{asks}(?:{fill})*(?:{living}(?:{after})*{breathe}|{breathe}{living})"), re.compile(thing), re.compile(f"^{called}(?={asks})")
 
 
 def language_of(text: str) -> str:

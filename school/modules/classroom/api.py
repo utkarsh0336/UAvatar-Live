@@ -925,7 +925,8 @@ def hands_down(id: UUID, whose: HandOf | None = None, me: Person = need("teacher
 def questions_of(c, session_id: object, person: str | None = None) -> list[QuestionOut]:
     """An answer that waits for the teacher's yes is a proposal; when he may not answer any more, there is none."""
     rows = c.execute("""select q.id, q.school_id, coalesce(p.shown_name, '') as who, q.way, q.text, q.picture, q.state, q.answer, q.at from classroom.question q
-                        left join core.person p on p.id = q.person_id where q.session_id = %s and (%s::uuid is null or q.person_id = %s::uuid) order by q.at desc limit 100""",
+                        left join core.person p on p.id = q.person_id where q.session_id = %s and (%s::uuid is null or q.person_id = %s::uuid)
+                          and q.answer->>'note' is distinct from 'too_many' order by q.at desc limit 100""",
                      (session_id, person, person)).fetchall()
     if any(r["state"] == "waiting" and r["answer"].get("parts") for r in rows) and not he_answers(c, rows[0]["school_id"]):
         rows = [r | {"answer": {"note": r["answer"].get("note", "")}} if r["state"] == "waiting" else r for r in rows]
@@ -1027,7 +1028,9 @@ def measured(school: str, session: str, qid: str, parts: list[dict], seconds: fl
 
 # Turn-taking (PDF 5.3): one student cannot hold the lesson up. The avatar answers one question of a student in FAIR seconds; more go to the teacher.
 # More than TOO_MANY in five minutes are refused. While one answer plays, the next one waits for the teacher's yes.
+# A spoken one is heard up to twice as often, because nobody knows before whether it is a call for help; what is none goes no further (handle).
 FAIR, TOO_MANY = 30, 6
+MANY = lambda: Refused(429, "You have asked many questions in a short time. Your teacher has them.", "Wait a little, or raise your hand.", code="too_many")
 
 
 UNSURE = 0.2  # below this the ear only guesses (trainer/live/call.py): the student says it again or types it
@@ -1062,13 +1065,15 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
         trouble = lambda: own and bool(cries(text, FIRST))  # no limit and no bell keeps such words from the teacher
         if row["state"] == "ended" and not trouble():
             raise Refused(409, "This lesson has ended.", code="not_now")
-        later, may = False, he_answers(c, me.school_id)
+        later, over, may = False, False, he_answers(c, me.school_id)
         if person:
             seen = c.execute("""select count(*) filter (where at > clock_timestamp() - interval '5 minutes') as recent,
                                        count(*) filter (where at > clock_timestamp() - make_interval(secs => %s) and state in ('answered', 'not_sure')) as answered
                                 from classroom.question where session_id = %s and person_id = %s""", (FAIR, row["id"], person)).fetchone()
-            if own and seen["recent"] >= TOO_MANY and (seen["recent"] >= 5 * TOO_MANY or not trouble()):
-                raise Refused(429, "You have asked many questions in a short time. Your teacher has them.", "Wait a little, or raise your hand.", code="too_many")
+            over = own and seen["recent"] >= TOO_MANY
+            unheard = way == "voice" and row["state"] == "running" and seen["recent"] < 2 * TOO_MANY
+            if over and not unheard and (seen["recent"] >= 5 * TOO_MANY or not trouble()):
+                raise MANY()
             if way == "voice" and not ask("people.agreed", c, person, "voice", stand_in=True):
                 raise Refused(403, "Your parents have not said yes to your voice.", "Type your question.", code="no_voice_yes")
             # the school, or the parents of this student, want no answers of the AI: the question goes to the teacher
@@ -1088,6 +1093,10 @@ def handle(me: Person, session_id: UUID, way: str, text: str, picture: str, soun
     if way == "voice" and row["state"] == "running":
         heard, sure, room = avatar.hear(sound, language, room=not person) or ("", 0.0, "")  # without a person it comes from the one microphone at the big screen
         text = heard if sure >= UNSURE else ""
+    if over and not trouble():  # `text` is now what he heard. The empty row counts for the limit, no list shows it (questions_of), and nothing of what was said is kept
+        with db.school(me) as c:
+            c.execute("update classroom.question set state = 'skipped', answer = %s where id = %s", (Jsonb({"note": "too_many"}), qid))
+        raise MANY()
     theirs = tongue.of(text, language)
     no = stopped(me, row, text, (page or theirs) if person and theirs == language else theirs if person else language) if text and not picture and not room else {}
     if not picture and not later and not no and wants_again(text, theirs):  # after the look above: "he hit me again" is not "say it again"
@@ -1200,7 +1209,7 @@ def listening(id: UUID, on: Listening, me: Person = need("teacher", "student")) 
                 now, times = time.monotonic(), _speaking.setdefault((str(row["id"]), person), [])
                 times[:] = [x for x in times if now - x < 300]
                 if len(times) >= TOO_MANY:
-                    raise Refused(429, "You have asked many questions in a short time. Your teacher has them.", "Wait a little, or raise your hand.", code="too_many")
+                    raise MANY()
                 times.append(now)
             live.send(c, row["id"], "speaking", {"person": person, "name": name or me.name, "on": on.on}, to="teacher")
         out = view(c, me, row)

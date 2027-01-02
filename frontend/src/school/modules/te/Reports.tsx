@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { call, useCall, type Refused } from "../../kit/api";
-import { Badge, Bars, Btn, Chips, Face, Fold, Go, Lines, Link, None, Page, Quiet, Sheet, Tile } from "../../kit/simple";
+import { Badge, Bars, Btn, Chips, Face, Fold, Go, Lines, Link, None, Note, Page, Quiet, Sheet, Tile } from "../../kit/simple";
 import { comma, useTexts } from "../../kit/texts";
 import { Busy, tell, Wrong } from "../../kit/ui";
 import { fetchFile } from "../safety/offers";
@@ -9,6 +9,8 @@ import { ClassTabs, percent, shortNames, useClass, useDay, type ClassReport, typ
 interface Last {
   lesson: (Counted & { id: string; day: string; title: string; subject: string }) | null;
   students: { id: string; name: string; present: boolean; group: "" | "got_it" | "nearly" | "not_yet" }[];
+  /** A later lesson in which too few answered for a report. */
+  few: { day: string; title: string; subject: string; answered: number; needed: number } | null;
 }
 interface Compared {
   topics: { code: string; name: string; subject: string; a: number | null; b: number | null; enough: boolean }[];
@@ -25,7 +27,7 @@ const GROUPS = ["got_it", "nearly", "not_yet"] as const;
 export function Reports() {
   const { t, language, date } = useTexts(), day = useDay(), k = useClass(), [open, setOpen] = useState<"" | "month" | "send" | "compare">("");
   const id = k.open?.id, last = useCall<Last>(id ? `/reports/class/${id}/last` : "");
-  const lesson = last.data?.lesson, from = `${(lesson?.day ?? new Date().toLocaleDateString("sv")).slice(0, 8)}01`;
+  const lesson = last.data?.lesson, few = last.data?.few, from = `${(lesson?.day ?? new Date().toLocaleDateString("sv")).slice(0, 8)}01`;
   const month = useCall<ClassReport>(id && last.data ? `/reports/class/${id}?since=${from}` : "");
   const goals = useCall<Goals[]>(id && open === "month" ? `/reports/class/${id}/goals?language=${language}` : "").data ?? [];
   const topics = (month.data?.class.id === id ? month.data?.topics ?? [] : []).filter((x) => k.mine(x.subject) && x.share !== null), again = topics.filter((x) => x.explain_again).sort((a, b) => a.share! - b.share!)[0];
@@ -39,6 +41,7 @@ export function Reports() {
       {last.data && month.data && (
         <div className="te-report">
           <Tile className="te-lesson">
+            {few && <Note kind="info" title={t("te.reports.on", { title: few.title || few.subject, day: day(few.day) })}>{t("te.reports.few", { n: few.answered, of: few.needed })}{lesson && ` ${t("te.reports.before")}`}</Note>}
             {lesson ? (
               <>
                 <div className="te-lesson__head"><h2 dir="auto">{t("te.reports.on", { title: lesson.title || lesson.subject, day: day(lesson.day) })}</h2><span><b>{percent(lesson.share, language)}</b> {t("te.right")}</span></div>
@@ -52,7 +55,7 @@ export function Reports() {
                 </div>
                 {silent > 0 && <Quiet>{t("te.reports.silent", { n: silent })}</Quiet>}
               </>
-            ) : <None icon="chart" title={t("te.reports.none")}>{t("te.reports.none_sub")}</None>}
+            ) : !few && <None icon="chart" title={t("te.reports.none")}>{t("te.reports.none_sub")}</None>}
           </Tile>
           <div className="te-report__side">
             <Tile className="te-again">

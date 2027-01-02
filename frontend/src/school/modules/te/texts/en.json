@@ -311,6 +311,8 @@
   "te.reports.silent.other": "{n} were here and have not answered",
   "te.reports.none": "No answers yet",
   "te.reports.none_sub": "They come with the first lesson",
+  "te.reports.few": "Students who answered: {n}. This report needs at least {of}.",
+  "te.reports.before": "Below is the last lesson with enough answers.",
   "te.reports.again": "Explain again",
   "te.reports.answers": "{n} of {of} answers were right",
   "te.reports.put": "Put it into the lesson: {day}",

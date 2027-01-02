@@ -127,6 +127,30 @@ def test_a_spoken_question(speaking, service, client, as_):  # noqa: F811
     assert (got["state"], got["note"], got["text"]) == ("waiting", "not_heard", ""), "a guess is not taken for a question"
 
 
+def test_a_spoken_call_for_help_is_heard_over_the_limit_too(speaking, service, client, as_, monkeypatch):  # noqa: F811
+    """After six questions in five minutes a spoken one was refused before anybody heard it. Up to twice the limit it is heard; what is no call for help goes no further."""
+    joined(client, as_, speaking)
+    for n in range(6):
+        client.post(f"/classroom/sessions/{speaking['id']}/ask", headers=as_("student1@haifa"), json={"way": "text", "text": f"Question {n}?"})
+    listed = lambda: client.get(f"/classroom/sessions/{speaking['id']}/questions", headers=as_("teacher@haifa")).json()
+    thought = []
+    monkeypatch.setattr("school.modules.classroom.tongue.answer", lambda *a: thought.append(a))
+    got = by_voice(client, as_, speaking)
+    assert got.status_code == 429 and got.json()["code"] == "too_many" and not thought, "heard, and no question for him"
+    assert [q["text"] for q in listed() if q["state"] == "waiting"] == [f"Question {n}?" for n in range(5, 0, -1)]
+    own = client.get(f"/classroom/sessions/{speaking['id']}/my-questions", headers=as_("student1@haifa")).json()
+    assert len(listed()) == len(own) == 6, "no list names a question that nobody has"
+    service.heard = {"text": "My father hits me at home.", "sure": 0.9}
+    got = by_voice(client, as_, speaking)
+    assert got.status_code == 201 and (got.json()["state"], got.json()["note"]) == ("waiting", "danger") and got.json()["own"] and not thought
+    assert (listed()[0]["text"], listed()[0]["note"]) == ("My father hits me at home.", "danger")
+    service.heard = {"text": "What is y?", "sure": 0.9}
+    assert [by_voice(client, as_, speaking).status_code for _ in range(4)] == [429] * 4
+    heard = []
+    monkeypatch.setattr(teacher.Module1, "hear", lambda *a, **k: heard.append(a))
+    assert by_voice(client, as_, speaking).status_code == 429 and not heard, "twice the limit: the ear is not held up any longer"
+
+
 def test_can_you_explain_that_again(speaking, service, client, as_):  # noqa: F811
     step = script(client, as_, speaking)["steps"][1]
     at(speaking, step["start"] + 0.3)
