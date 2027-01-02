@@ -22,7 +22,7 @@ from ..gpu import all_runs, beside, call_try, class_try, cloud, keys, ready
 from .helper import Asked, drawn, private_folder
 from .modal_here import ModalHere
 
-OPEN = ("ready", "up_2", "smile", "voice_addon", "voice_test", "lips", "lesson")  # of the training one of each kind is made; the others count as made, or the practice would take an hour
+OPEN = ("aside", "up_2", "smile", "voice_addon", "voice_test", "lips", "lesson")  # of the training one of each kind is made; the others count as made, or the practice would take an hour
 
 
 class Here(ModalHere):

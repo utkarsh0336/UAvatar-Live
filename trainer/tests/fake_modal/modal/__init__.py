@@ -3,7 +3,7 @@
 Everything is files in the folder FAKE_MODAL: volumes/<name>/, apps/<id>.json, calls/<id>.json. A container is a process of its own that sees its own copy of a Volume:
 what it does not commit is lost when it dies, and what others wrote it sees only after a reload. Nothing here ever speaks with a network.
 faults.json makes it fail on purpose: {"full": true} no card is free; {"offline": true} no answer; {"late": 2} seconds before every answer; {"half": 3} the next three files
-arrive only half; {"start": 1} seconds until a container works.
+arrive only half; {"start": 1} seconds until a container works; {"build": 12} seconds until the software of a program is put together, the first time that it runs.
 """
 from __future__ import annotations
 
@@ -320,6 +320,9 @@ class App:
     @contextmanager
     def run(self, detach=False):
         _answer()
+        if (long := faults().get("build")) and not (built := HOME / f"built-{MAIN.stem if MAIN else 'here'}").exists():
+            time.sleep(long)
+            built.write_text("it lies at Modal now", "utf-8")
         self.id = f"ap-{secrets.token_hex(8)}"
         file = HOME / f"apps/{self.id}.json"
         _write(file, {"app_id": self.id, "description": self.name, "state": "ephemeral (detached)" if detach else "ephemeral", "driver": os.getpid()})

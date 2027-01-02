@@ -213,6 +213,7 @@ class ServerFace:
         self.line, self.lock = socket.create_connection((host or "127.0.0.1", int(port)), 10), threading.Lock()
         self.line.settimeout(30)
         self.near = None  # where the face was in the last picture
+        self.did: dict = {}  # what the card did for the last sentence, by its own clock: "drawn" pictures in "drawing_s" seconds, and the "bytes" of those that were sent
         self.first: tuple[np.ndarray, Head] | None = None  # the points and the head of the calm starting picture: the head of each other picture is measured against it
 
     def _send(self, letter: bytes, content: bytes) -> None:
@@ -274,6 +275,7 @@ class ServerFace:
             elif letter == b"M":
                 said = json.loads(content)
                 if said["type"] == "turn_done" and said["turn"] == turn:
+                    self.did = said
                     return
 
     def _head(self, picture: bytes) -> Head | None:

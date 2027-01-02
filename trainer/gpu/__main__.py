@@ -7,10 +7,10 @@
 
 Every word below that starts something at Modal asks for your yes first, each time, and says what it can cost at most. What is left of a limit is no yes.
 
-Single trials, each only inside a limit of its own (limits --step t_<word>=<dollars>); `all --next` starts the same ones. --cost: only the estimate:
+Single trials, each only inside a limit of its own (limits --step t_<word>=<dollars>); `all --next` starts the same ones. --cost: only the estimate, and beside it the most that it can take:
     call [--who nancy,jarvis,eitan] [--cost] [--again]    the live call as it really is, measured: the face alone, then face, ear and voice at once, 20 tries each (trainer/gpu/call_try.py)
     call --table         its table for docs/STRICT_INTERACTION.md. Only numbers of a real card
-    clip [--cost]        one short movement with the real models
+    clip [--cost]        one short movement with the real models: the turn to the board
     class [--cost|--practise]    one live class of ten minutes, measured from this PC. Only when it was good can the school give a class a card
     load [2|3|4] [--cost]        so many live classes at the same time, one card each
     beside [--cost|--practise]   the expressive voice on one card beside the face: pictures a second, first sound, memory. Until it fits, the voice stays off

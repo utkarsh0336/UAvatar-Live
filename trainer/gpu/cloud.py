@@ -58,7 +58,7 @@ LIVE_MINUTES = 20  # "Talk with Eitan" ends by itself after so many minutes
 D_ROUNDS = 2
 ESTIMATE = {"a": 760, "b": 4000, "c": 1450, "d": 2400, "e": 1440, "f": 900}  # seconds on the card of each step (the plan); not money
 # Step "t": seconds on the card of each test, an estimate. class and beside: a first start compiles for 557 s (measured on 29 December 2026), then ten and six minutes at the pace of
-# a lesson. load: the same for each card, and its price counts for all of them. tongues: twenty sentences in two languages, never measured. clip: one short movement with the picture of its middle; a clip alone took 2.6 to 4.1 minutes
+# a lesson. load: the same for each card, and its price counts for all of them. tongues: twenty sentences in two languages, never measured. clip: one turn in one piece, with the loading; the same turn in two halves took 3.9 minutes
 TESTS = {"call": 2800, "clip": 600, "apt_try": 700, "fast": 2300, "class": 1350, "beside": 1100, "load": 1350, "tongues": 900}
 LONGEST = 2  # a step's function ends by itself after twice its estimate, long before a wall that is much larger than its job (f: what is left of the month)
 
@@ -575,6 +575,19 @@ def seconds_for(dollars: float, hourly: float) -> int:
     return int(dollars * SHARE / hourly * 3600)
 
 
+def longest(step: str, word: str, most: float, hourly: float) -> tuple[int, float]:
+    """Seconds and dollars after which this run ends by itself, whatever it has done: `most` dollars of a limit, or so many times its estimate (LONGEST), whichever comes first."""
+    seconds = min(seconds_for(min(most, 1e6), hourly), LONGEST * (TESTS[word] if step == "t" else ESTIMATE[step]))
+    return seconds, min(most, seconds / 3600 * hourly / SHARE)  # only what the time limit can cost is reserved
+
+
+def told(cost: dict, word: str, most: float = math.inf) -> dict[str, str]:
+    """What a person reads before a trial. An estimate is no limit, so each of the two is called by its name. `cost`: expected() of the trial; `most`: what its limit still allows, if there is one."""
+    seconds, dollars = longest("t", word, most, per_hour(rates(), gpu=True) * cost.get("cards", 1))
+    return {"estimate": f"about {cost['seconds_on_the_card'] / 60:.0f} minutes of work and 1.5 for the start and the end: {cost['dollars']:.2f} dollars. It can be less or more. From: {cost['from']}",
+            "at_most": f"{seconds / 60:.0f} minutes and {dollars:.2f} dollars{'' if most < math.inf else ', or your own limit when that is less'}. Then it ends by itself, finished or not"}
+
+
 # --- the work of a step at Modal ---
 RUNNING: dict[str, subprocess.Popen] = {}  # what runs now, by its word: "live" ends when its input is closed
 
@@ -829,8 +842,7 @@ def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = p
         if why := in_order(book, step, word):
             raise Refused(why)
         most = min(wall(step, so_far, book, stored, word, order.get("run", "")), math.inf if dollars is None else dollars)
-        deadline = min(seconds_for(most, hourly), LONGEST * (TESTS[word] if step == "t" else ESTIMATE[step]))
-        most = min(most, deadline / 3600 * hourly / SHARE)  # only what the time limit can cost is reserved
+        deadline, most = longest(step, word, most, hourly)
         if deadline < 120:
             raise Refused(f"Step {step} does not begin: its wall leaves {most:.2f} dollars; {so_far:.2f} of {walls()['MONTH']:.0f} are spent this month, the Volumes take {stored:.2f}.")
         _yes(f"A card starts now (step {step}, {word}). It takes at most {most:.2f} dollars and {deadline / 60:.0f} minutes, and ends by itself.")

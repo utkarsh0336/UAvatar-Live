@@ -150,7 +150,7 @@ def whose(job: str) -> list[Line]:
         from . import call_try
 
         return [Line(f"The picture of {call_try.WHO[w].name}", None if why else True, why or "it may go to a rented card") for w in call_try.WHO for why in (call_try.consent(w),)] + [
-            Line("Expected", None, f"about {cloud.TESTS[job] / 60:.0f} minutes on the card, an estimate")]
+            Line("Expected", None, f"about {cloud.TESTS[job] / 60:.0f} minutes on the card, an estimate; at most {min(cloud.LONGEST * cloud.TESTS[job] / 60, call_try.MOST_MINUTES):.0f}, then it ends by itself")]
     try:
         a, folder = prompt14.avatar()
     except cloud.Refused as e:
@@ -163,11 +163,11 @@ def whose(job: str) -> list[Line]:
             why = str(e)
         out.append(Line(f"The order of the steps: {job}", not why, why or "it is its turn"))
         seconds = cloud.ESTIMATE[job]
-        out.append(Line("Expected", None, f"about {seconds / 60:.0f} minutes on the card, an estimate"))
+        out.append(Line("Expected", None, f"about {seconds / 60:.0f} minutes on the card, an estimate; at most {cloud.LONGEST * seconds / 60:.0f}, then it ends by itself"))
         return out
     if job in TRIALS:
         seconds = cloud.TESTS[job]
-        out.append(Line("Expected", None, f"about {seconds / 60:.0f} minutes on the card" + (", on each of them" if job == "load" else "") + ", an estimate"))
+        out.append(Line("Expected", None, f"about {seconds / 60:.0f} minutes on the card" + (", on each of them" if job == "load" else "") + f", an estimate; at most {cloud.LONGEST * seconds / 60:.0f}, then it ends by itself"))
         return out
     phase = "checking" if a.state in ("draft", "checking") or a.before == "checking" and a.state in ("stopped", "failed", "first_yes") else "training"
     open_ = [j for j in planned.plan(a, phase, "modal", failed=True) if j.kind in KINDS[job]]

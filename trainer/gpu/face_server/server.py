@@ -16,6 +16,8 @@ Then TRAINER_FACE=127.0.0.1:8803 for the service. Every message is: length (4 by
                        X {"expression"}                           another mood, from the next pictures on, without a jump
                        C {"turn"}                                 this sentence is not wanted any more
     from the server    M {"type": "hello" | "ready" | "turn_done" | "problem", ...}       hello: {"renderer", "side", "way", "why"}
+                                                                  turn_done: {"turn", "drawn", "drawing_s", "steps", "late_steps", "slowest_s", "sent", "bytes"}: what the card
+                                                                  did, by its own clock. How quickly the pictures arrive says only how quick the line is, when the line is the slower one
                        F turn, number of the picture (4 bytes each), mood, newline, JPEG
 
 The protocol of benchmark/flashhead/pod/fh_stream_server.py, made smaller: between the sentences the pages show the clip of his mood, so there are no idle pictures here.
@@ -26,6 +28,7 @@ import argparse
 import io
 import json
 import os
+import queue
 import socket
 import struct
 import subprocess
@@ -39,10 +42,14 @@ from pathlib import Path
 import cv2
 import numpy as np
 import ways
-from engine import SIDE, STEP, Drawn, FlashHead
+from engine import PER_SECOND, SIDE, STEP, Drawn, FlashHead
 from PIL import Image
 
 MOST = 32 << 20  # bytes of one message
+# Of a JPEG. Measured on the films of this face that the card made on 27 and 29 December 2026: 90 is 37 to 40 kB, 7.6 to 8.3 megabits a second at 25 pictures; 75 is 23 kB and 4.7 to 4.9.
+# The line from Modal to the laptop gave 3 to 9 (docs/STATUS.md). 75 is as near to the picture of the card (39 dB) as the H.264 stream of the live calls, which needs 1 megabit and which
+# this server does not have: a line under 5 megabits stays too slow for it
+QUALITY = 75
 WINDOWS = os.name == "nt"
 
 
@@ -58,7 +65,7 @@ class Turn:
 
 
 class Lesson:
-    """One connection. This thread draws, a second one listens: a stop is heard while a picture is being made."""
+    """One connection. This thread draws, a second one listens: a stop is heard while a picture is being made. A third one packs and sends: a slow line never holds the drawing back."""
 
     def __init__(self, line: socket.socket, engine, way: str = "", why: str = "") -> None:
         self.line, self.engine, self.way, self.why = line, engine, way, why
@@ -68,6 +75,7 @@ class Lesson:
         self.unwanted: set[int] = set()
         self.moods: list[str] = []
         self.mood = ""
+        self.out: queue.Queue = queue.Queue()
 
     # --- the line ---
     def send(self, letter: bytes, content: bytes) -> None:
@@ -134,6 +142,7 @@ class Lesson:
         threading.Thread(target=self.listens, daemon=True).start()
         try:
             self.say("hello", renderer=self.engine.name, side=SIDE, way=self.way, why=self.why)
+            threading.Thread(target=self._sends, daemon=True).start()
             while self.open:
                 with self.news:
                     self.news.wait_for(lambda: self.pictures or self.turns or not self.open)
@@ -153,8 +162,35 @@ class Lesson:
             except OSError:
                 pass
         finally:
+            self.out.put(None)
             self.end()
             self.line.close()
+
+    def _sends(self) -> None:
+        """The pictures of each step in their order, and after the last one of a sentence what the card did for it."""
+        sent = many = 0
+        try:
+            while (work := self.out.get()) is not None:
+                turn, k, mood, pictures, did = work
+                if did is not None:
+                    self.say("turn_done", turn=turn, **did, sent=sent, bytes=many)
+                    sent = many = 0
+                    continue
+                for i, picture in enumerate(pictures):  # the last ones reach a little beyond the sound: they fill the pause after it
+                    if turn in self.unwanted or not self.open:
+                        break
+                    jpeg = cv2.imencode(".jpg", picture[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, QUALITY])[1].tobytes()
+                    self.send(b"F", struct.pack("<II", turn, k + i) + mood.encode() + b"\n" + jpeg)
+                    sent, many = sent + 1, many + len(jpeg)
+        except OSError:  # the lesson has ended
+            self.end()
+        except Exception as e:  # noqa: BLE001 - as in run(): it is said why, and the lesson goes on without the live face
+            log(f"{type(e).__name__}: {e}")
+            try:
+                self.say("problem", say=f"The live face stopped: {type(e).__name__}.")
+            except OSError:
+                pass
+            self.end()
 
     def _take(self, about: dict, png: bytes) -> None:
         mood = about["expression"]
@@ -167,7 +203,7 @@ class Lesson:
             self.say("ready", expressions=self.moods)
 
     def _speak(self, turn: Turn) -> None:
-        many, k = self.engine.many, 0
+        many, k, took = self.engine.many, 0, []
         size = many * STEP * 2
         while True:
             with self.news:
@@ -176,18 +212,15 @@ class Lesson:
                 if turn.id in self.unwanted or not self.open or not part:
                     break
             self.engine.mood(mood)
-            pictures = self.engine.step(np.frombuffer(part.ljust(size, b"\0"), "<i2").astype(np.float32) / 32768)
-            for i, picture in enumerate(pictures):  # the last ones reach a little beyond the sound: they fill the pause after it
-                if turn.id in self.unwanted:
-                    break
-                jpeg = cv2.imencode(".jpg", picture[..., ::-1], [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
-                self.send(b"F", struct.pack("<II", turn.id, k + i) + mood.encode() + b"\n" + jpeg)
+            sound, began = np.frombuffer(part.ljust(size, b"\0"), "<i2").astype(np.float32) / 32768, time.perf_counter()
+            pictures = self.engine.step(sound)
+            took.append(time.perf_counter() - began)
+            self.out.put((turn.id, k, mood, pictures, None))
             k += many
         with self.news:
             self.turns.popleft()
-            self.unwanted = {t for t in self.unwanted if t > turn.id}
-        if self.open:
-            self.say("turn_done", turn=turn.id)
+            self.unwanted = {t for t in self.unwanted if t >= turn.id}  # this one too: its last pictures may still wait to be sent
+        self.out.put((turn.id, 0, "", (), {"drawn": k, "drawing_s": round(sum(took), 3), "steps": len(took), "late_steps": sum(t > many / PER_SECOND for t in took), "slowest_s": round(max(took, default=0), 3)}))
 
 
 # --- the engine ---

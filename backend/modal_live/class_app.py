@@ -4,6 +4,8 @@
     class_app.py live <order>     one card. It ends when its input closes; with it Modal ends the app and the container (not detached)
     class_app.py class <order>    the same, for the trial of the trainer (python -m trainer gpu class)
     class_app.py load <order>     as many cards as the order says, each an app of its own
+    class_app.py build --yes      only the software of a class, put together at Modal without a card. The trials do it first: their time has a fixed end (`END_AT`) that counts from the start
+                                  of this program, and building can take longer than the whole class
 
 The order: {"app", "port" (here, of the face), "start" (a word of its own for each start), "end_at" (time of the clock), "seconds" (the longest life), "silent_s"}, and as it is
 wanted "ports" (`load`: one for each card), "voice_port" (the expressive voice beside the face, trainer/gpu/voice_door.py; off by itself), "drawn" (only the tests).
@@ -33,7 +35,7 @@ import modal
 
 HERE = Path(__file__).resolve()
 LOCAL = modal.is_local()
-ORDER = json.loads(sys.argv[2]) if LOCAL and len(sys.argv) == 3 else {}
+ORDER = json.loads(sys.argv[2]) if LOCAL and len(sys.argv) == 3 and sys.argv[1] != "build" else {}
 NAME = ORDER.get("app") or os.environ.get("UAV_CLASS_APP", "uavatar-m01-class")
 SECONDS = int(ORDER.get("seconds") or ORDER.get("deadline") or 600)
 END_AT = float(ORDER.get("end_at") or time.time() + SECONDS - 60)
@@ -248,9 +250,14 @@ def _close(p: subprocess.Popen) -> None:
 
 
 def main(words: list[str]) -> int:
-    if len(words) != 2 or words[0] not in ("live", "class", "load"):
+    if len(words) != 2 or words[0] not in ("live", "class", "load", "build") or (words[0] == "build") != (words[1] == "--yes"):
         print(__doc__)
         return 2
+    if words[0] == "build":
+        began = time.monotonic()
+        with modal.enable_output(), app.run():  # nobody asks for the address, so no container begins
+            print(json.dumps({"built": round(time.monotonic() - began, 1)}), flush=True)
+        return 0
     for name in ("KEY", "SECRET"):  # the trainer's word for the proxy token, and the one of the bridge
         os.environ.setdefault(f"UAV_MODAL_PROXY_{name}", os.environ.get(f"UAVATAR_PROXY_{name}", ""))
     if words[0] == "load":

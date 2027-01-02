@@ -150,6 +150,14 @@ class OneTry(Folder):
         self.assertEqual(self.asked, {})
         self.assertTrue(np.array_equal(self.finished[1][0], made[::-1]) and np.array_equal(clips.read_raw(self.data / "out" / clips.RAW), made[::-1]))
 
+    def test_a_turn_in_one_piece(self):
+        """The order of the trial (gpu/trials.py): from the first to the last picture, and no picture is made for its middle."""
+        self.job.item, self.job.settings, asked, ask = "to_board_1", self.job.settings | {"half_way": False, "frames": 33}, [], clips.HAND.ask
+        self.assertFalse(clips.middle_first(self.job, self.data / "in"))
+        with mock.patch.object(clips.HAND, "ask", side_effect=lambda tool, how: asked.append(how) or ask(tool, how)):
+            clips.make(self.job, self.data / "in", self.data / "out")
+        self.assertEqual([(Path(a["first"]).name, Path(a["last"]).name, a["frames"]) for a in asked], [("a.png", "b.png", 33)])
+
     def test_a_sleeve_near_the_left_edge_gets_room_and_he_goes_back_to_his_place(self):
         given = self.data / "in"
 

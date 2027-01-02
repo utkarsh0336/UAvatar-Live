@@ -22,12 +22,12 @@ For another teacher than Eitan: add `--avatar <id>`. Want to see it first withou
 | setup, key, limits | none | say yes to Modal's program; type the key (hidden); type this month's limits. They count at once, also while the trainer is open |
 | call (can be left out) | about 46 min with Nancy, 34 without her, estimated; 9 more when the face compiles again. **Never more than 60** | type the limit: **4.30 dollars** are about 55 minutes at January's price; with less it ends earlier, and the same command goes on later with what is missing. First Eitan's picture (made by AI) and our own copies of the small ears go to Modal, and the software is put together there, without a card. `all --next` names that before its one yes; `gpu call` alone asks for each of these steps, and then for the card. It measures the live call of Nancy, Jarvis and Eitan (all three pictures are made by AI; fewer with `gpu call --who jarvis`), also in a browser on this PC; then a talk in Spanish, in Hindi and in Hebrew with the better ear for all four languages, five computer voices that hum over his answer, and the ears side by side. VoxCPM2 has to lie on the Volume: `python -m trainer gpu fill voice`. Table: `python -m trainer gpu call --table` |
 | models | none; up to 3 h to load | say yes if something is missing |
-| clip | about 10 min, estimated | look at one movement: `all --good clip` or `all --bad clip "why"` |
-| class | about 23 min, estimated | nothing. Ten minutes of a live class are measured |
+| clip | estimate: 10 min; at most 20, then it ends by itself | look at one movement, the turn to the board: `all --good clip` or `all --bad clip "why"`. Two orders for this turn were refused in December; this is a third one, made in one piece, and it has not run yet |
+| class | estimate: 23 min, 15 when the face was compiled before; at most 45, then it ends by itself | nothing. Its software is put together at Modal first, without a card. Then ten minutes of a live class are measured: what the card draws, and apart from it what arrives on this PC. The pictures need about 5 megabits a second; a slower line makes the trial bad, and the sentence says that it was the line |
 | pictures | not measured | open the trainer before (`python -m trainer`). Then choose one of four voices on its page |
 | train | 2 to 8 h, calculated from December | mark each movement *good* or *again*; then your second yes |
 | lesson | one lesson | in the school: *Teaching machines*, place *Modal*, your limits. Start a lesson. Then `all --good lesson` |
-| beside, load, tongues (can be left out: `all --skip <stage>`) | 19, 2 × 23 and 15 min, estimated | listen to the Hebrew and Arabic sentences |
+| beside, load, tongues (can be left out: `all --skip <stage>`) | estimates: 19, 2 × 23 and 15 min; at most twice as long, then each ends by itself | listen to the Hebrew and Arabic sentences |
 
 **When a check says no, it stops there** and nothing dearer begins. After a repair: `all --again <stage>`. A stage that broke off goes on with the same command; finished parts are not paid again.
 

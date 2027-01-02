@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 from .. import store
+from ..lists import load
 from ..gpu import all_runs, call_try, class_try, cloud, ready, trials
 from ..gpu.__main__ import main
 from ..settings import settings
@@ -136,6 +137,13 @@ class TheGates(Alone):
         said = self.next()
         self.assertEqual((said["stage"], said["end"]), ("clip", "you"), (said, self.modal.logs()))
         self.assertEqual((len(self.modal.calls()), self.modal.working()), (1, []))
+        first = self.order_of_the_clip()
+        self.assertEqual(first["item"], "to_board_1", "the turn, not December's refused back_2")
+        self.assertEqual((first["settings"]["half_way"], first["settings"]["frames"]), (False, 33), "in one piece")
+        self.assertFalse({"half", "writing", "middle", "turn", "looking"} & set(first["inputs"]), "no made picture stands in its middle")
+        refused = next(m["text"] for m in load("movements")["movements"] if m["id"] == "to_board_1").format(Who="The man")
+        self.assertFalse(first["settings"]["text"].startswith((refused, "The man turns steadily to the right to the board")), "one of the two orders of December that were refused")
+        self.assertIn(load("movements")["add_to_every_text"], first["settings"]["text"])
         with self.assertRaisesRegex(cloud.Refused, "Your turn"):  # the next one waits for the eye
             self.next()
         self.assertIn("clip", all_runs.main(["--bad", "clip", "the hand melts"]))
@@ -148,12 +156,33 @@ class TheGates(Alone):
         self.assertEqual(all_runs.due()["state"], "due")
         self.assertEqual(self.next()["end"], "you")
         self.assertEqual(len(self.modal.calls()), 2)
+        self.assertEqual(self.order_of_the_clip()["settings"]["seed"], first["settings"]["seed"] + 1, "the same order again would be the same film")
         all_runs.main(["--good", "clip"])
         self.assertEqual(self.due(), "class")
 
+    def order_of_the_clip(self) -> dict:
+        job, = (self.modal.private / "runs" / self.modal.book()[-1]["run"] / "jobs").glob("*/job.json")
+        return json.loads(job.read_text("utf-8"))
+
+    def test_an_estimate_does_not_read_like_a_limit(self) -> None:
+        table = all_runs.main([])
+        self.assertRegex(table, r"estimate: 10 \(.*\) min; at most: 20 min, then it ends by itself; the card")
+        self.assertRegex(table, r"estimate: 23 \(.*\) min; at most: 45 min, then it ends by itself; the card")
+        self.assertRegex(table, r"estimate: 46 \(.*\) min; at most: 60 min, then it ends by itself; the card")
+        asked = []
+        for stage, limit, most in (("clip", "9", r"1\.[0-9]+ dollars and 20 minutes"), ("class", "1", r"1\.00 dollars and 1[0-5] minutes")):
+            self.done(*("call", "models", "clip")[:2 if stage == "clip" else 3])
+            self.said.clear()
+            left = [limit, "no"]
+            with self.assertRaisesRegex(cloud.Refused, "There was no yes"):
+                all_runs.forward(self.said.append, lambda q: asked.append(q) or left.pop(0))
+            self.assertEqual([sum(line.startswith(word) for line in self.said) for word in ("Estimate: about", "At most: ")], [1, 1], self.said)
+            self.assertRegex(asked[-1], f"^At most {most}, then it ends by itself\\. Only an estimate: [0-9.]+ dollars and [0-9]+ minutes\\.")
+        self.assertEqual(self.modal.calls(), [])
+
     def test_a_check_that_says_no_closes_the_way_also_against_a_good_word(self) -> None:
         self.done("call", "models")
-        with mock.patch.object(trials, "checked", lambda run, say: (False, "back_2: a seam between the pictures")):
+        with mock.patch.object(trials, "checked", lambda run, say: (False, "to_board_1: a seam between the pictures")):
             self.assertEqual(self.next()["end"], "bad")
         with self.assertRaisesRegex(cloud.Refused, "Its own check said no"):
             all_runs.main(["--good", "clip"])

@@ -34,7 +34,7 @@ class Stage:
     id: str
     name: str
     kind: str  # "free", "fill" (Modal without a card), "card" (a trial with its own limit in dollars), "button" (the limit in rupees), "you"
-    minutes: str
+    minutes: str  # for "card": the estimate. What it can take at most stands beside it, from longest()
     needs: str = ""
     then: str = ""  # what only a person can do
     later: bool = False  # not needed for the first teacher: it can be left out
@@ -44,18 +44,18 @@ STAGES = (
     Stage("setup", "Modal's own program on this PC", "free", "about 2, not measured", "one download from PyPI: modal and what it needs, Apache 2.0"),
     Stage("key", "The key of Modal, and the key of the live bridge", "you", "5", "", "python -m trainer gpu key modal, then python -m trainer gpu key proxy"),
     Stage("limits", "Your limits for this month", "you", "1", "", "python -m trainer gpu limits"),
-    Stage("call", "The live call of Nancy, Jarvis and Eitan, measured, also in Spanish, Hindi and Hebrew, and the ears side by side", "card", "46, estimated (56 when the face compiles again)", "a signed consent for Nancy's picture; without it she is left out", "", True),
+    Stage("call", "The live call of Nancy, Jarvis and Eitan, measured, also in Spanish, Hindi and Hebrew, and the ears side by side", "card", "46 (56 when the face compiles again)", "a signed consent for Nancy's picture; without it she is left out", "", True),
     Stage("models", "The models on the Volume", "fill", "0 when they lie there; up to 180 for all of them, estimated", "a machine without a card, inside the limit for practice"),
-    Stage("clip", "One short movement", "card", "10, estimated (a clip alone took 2.6 to 4.1 in December)", "an avatar with its poses", "look at the film: hands, face, clothes. Then --good clip or --bad clip"),
-    Stage("class", "One live class of ten minutes", "card", "23, estimated (compiling took 9.3, measured; only the first time)", "an avatar with its sample lesson"),
+    Stage("clip", "One short movement: the turn to the board", "card", "10 (the same turn alone took 3.9 in December)", "an avatar with its poses", "look at the film: do head and body turn together, hands, stylus, face, clothes. Then --good clip or --bad clip"),
+    Stage("class", "One live class of ten minutes", "card", "23 (9.3 of them for compiling, measured; only the first time)", "an avatar with its sample lesson"),
     Stage("pictures", "The button, first part: the missing pictures and four voices", "button", "not measured", "the trainer is open (python -m trainer)",
           "on its page: look at the pictures, listen to the four voices, choose one, “Take this voice”"),
     Stage("train", "The button, second part: poses, movements, voice, lips, sample lesson", "button", "120 to 480 for what a class needs, calculated from the clips of December; the rest was not measured",
           "both proofs were good, and a voice was chosen", "on its page: every movement good or again, with a reason. Then your second yes: he is ready"),
     Stage("lesson", "The first real lesson with a card", "you", "45", "the school is open (python -m school)",
           "in the school: Teaching machines, place Modal, your limits; then a lesson as usual. Afterwards --good lesson or --bad lesson"),
-    Stage("beside", "An expressive voice on the card beside the face: does it fit", "card", "19, estimated", "", "", True),
-    Stage("load", "Two live classes at the same time", "card", "23 on each of two cards, estimated", "", "", True),
+    Stage("beside", "An expressive voice on the card beside the face: does it fit", "card", "19", "", "", True),
+    Stage("load", "Two live classes at the same time", "card", "23 on each of two cards", "", "", True),
     Stage("tongues", "The test sentences in Hebrew and Arabic", "card", "15, never measured", "two models that need your yes: the ears for Hebrew and Arabic",
           "a person of each language listens. Then --good tongues or --bad tongues", True),
 )
@@ -244,6 +244,13 @@ def table() -> list[dict]:
     return rows
 
 
+def longest(stage: str) -> float:
+    """Minutes after which a trial ends by itself, whatever the limit in dollars allows."""
+    from .call_try import MOST_MINUTES
+
+    return min(cloud.LONGEST * cloud.TESTS[stage] / 60, MOST_MINUTES if stage == "call" else 1e6)
+
+
 def due() -> dict | None:
     return next((r for r in table() if r["state"] not in ("done", "off")), None)
 
@@ -252,7 +259,8 @@ def shown(rows: list[dict]) -> str:
     paid = {"card": "the card; a limit in dollars and your yes", "button": "the card; a limit in rupees and your yes", "fill": "a machine without a card; your yes", "free": "free", "you": "you do it"}
     out = [f"For {cloud.who()}. Nothing was asked at Modal and nothing was started.", ""]
     for n, r in enumerate(rows, 1):
-        out += [f"{SIGNS[r['state']]} {n:2}. {r['id']:9} {r['name']}" + (" (can be left out)" if r["later"] else ""), f"           {r['minutes']} min; {paid[r['kind']]}"]
+        time_ = f"estimate: {r['minutes']} min; at most: {longest(r['id']):.0f} min, then it ends by itself" if r["kind"] == "card" else f"{r['minutes']} min"
+        out += [f"{SIGNS[r['state']]} {n:2}. {r['id']:9} {r['name']}" + (" (can be left out)" if r["later"] else ""), f"           {time_}; {paid[r['kind']]}"]
         out += [f"           needs: {r['needs']}"] if r["needs"] and r["state"] not in ("done", "off") else []
         out += [f"           {'' if r['state'] == 'done' else 'now: '}{r['say']}"] if r["say"] else []
         out += [f"           then you: {r['then']}"] if r["then"] and r["state"] in ("due", "") and r["kind"] != "you" else []
@@ -299,7 +307,7 @@ def forward(say: Callable[[str], None] = print, ask: Callable[[str], str] = inpu
         raise cloud.Refused(f"It stopped at “{s.name}”: {row['say']} Nothing dearer begins. Once more: python -m trainer gpu all --again {s.id}")
     if row["state"] == "you":
         raise cloud.Refused(f"Your turn, “{s.name}”: {row['say'] or s.then}")
-    say(f"{s.name}. {s.minutes} minutes." + (f" {row['say']}" if row["say"] else ""))
+    say(f"{s.name}. " + (f"Estimate, in minutes of the card: {s.minutes}; at most: {longest(s.id):.0f}." if s.kind == "card" else f"{s.minutes} minutes.") + (f" {row['say']}" if row["say"] else ""))
     if s.id == "setup":
         _yes(ask, f"{s.needs}. Load it? Type yes: ")
         say(str(cloud.setup()))
@@ -381,14 +389,20 @@ def _card(s: Stage, say, ask) -> None:
         if s.id == "call" and (out := [w for w in call_try.WHO if w not in people]):
             say(f"Left out: {call_try.consent(out[0])}")
         cost = {"call": lambda: call_try.expected(people), "class": class_try.expected, "load": lambda: class_try.expected(cards=2), "beside": beside.expected}.get(s.id, lambda: trials.expected(s.id))()
-        say(f"Expected: about {cost['dollars']:.2f} dollars and {cost['seconds_on_the_card'] / 60:.0f} minutes, an estimate. It can be less or more, but never more than your limit."
-            + (f" {used:.2f} dollars went into it this month already, and your limit counts them too." if used else ""))
+        hour = cloud.per_hour(cloud.rates(), gpu=True) * cost.get("cards", 1)
+        cap = longest(s.id) / 60 * hour / cloud.SHARE
+        told = cloud.told(cost, s.id, cap)
+        say(f"Estimate: {told['estimate']}.")
+        say(f"At most: {told['at_most']}. With a smaller limit it ends earlier." + (f" {used:.2f} dollars went into it this month already, and your limit counts them too." if used else ""))
         most = _number(ask, "Your limit for this stage in dollars, all its tries of this month together: ")
         if most < used + 0.01:
             raise cloud.Refused(f"{used:.2f} dollars are used already, so this limit leaves nothing. Nothing was started.")
         if s.id == "call":
             say("With your yes this goes to Modal first, where it stays: the picture of Eitan, made by AI, and our own copies of the small ears (about 1 GB), if they are not there yet. The software is put together there too. Then the card.")
-        _yes(ask, f"At most {most:g} dollars. The card starts now and ends by itself. Type yes: ")
+        if s.id in ("class", "load"):
+            say("With your yes the software of this run is put together at Modal first, without a card. When it lies there already, that takes seconds, else perhaps 15 minutes. Then the card, and its time begins.")
+        seconds, dollars = cloud.longest("t", s.id, min(most - used, cap), hour)
+        _yes(ask, f"At most {dollars:.2f} dollars and {seconds / 60:.0f} minutes, then it ends by itself. Only an estimate: {cost['dollars']:.2f} dollars and {cost['seconds_on_the_card'] / 60:.0f} minutes. The card starts now. Type yes: ")
         ready.limits(["--step", f"t_{s.id}={most:g}"])
     done = {"call": lambda shown: call_try.step(shown, tuple(w for w in call_try.WHO if not call_try.consent(w)), again=bool(said.get("again"))), "clip": trials.clip, "tongues": lambda shown: trials.tongues(None, shown), "class": class_try.step, "load": lambda shown: class_try.step(shown, 2), "beside": beside.step}[s.id](say)
     line = _last(s.id)

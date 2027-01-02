@@ -1,7 +1,7 @@
 """Two small trials of step "t", each inside a limit of its own: one short movement before anything dearer, and the test sentences in Hebrew and Arabic.
 
-    python -m trainer gpu clip [--cost]                one short movement of --avatar (back_2, 17 pictures) with the real models: the picture model makes its middle, the whole video
-                                                       model the movement, and the finishing. Inside the limit t_clip. Its avatar has to have its poses already
+    python -m trainer gpu clip [--cost]                one short movement of --avatar with the real models: the turn to the board (CLIP, 33 pictures), made by the whole video model in one
+                                                       piece, and the finishing. Inside the limit t_clip. Its avatar has to have its poses already
     python -m trainer gpu tongues [he] [ar] [--cost]   the 20 test sentences of each language in the chosen voice of --avatar, and the ear of that language hears them again.
                                                        Inside the limit t_tongues. Without the ear nothing starts, and it says which model is missing
 
@@ -22,7 +22,13 @@ from . import cloud, prompt14
 from .speaking import left_of
 
 LANGUAGES = tuple(t.code for t in languages.all_() if t.code != "en")  # every language that no ear and no voice has been tried in
-FROM = {"clip": "a clip took 2.6 to 4.1 minutes in December; the picture of its middle and the loading come on top and were not timed alone", "tongues": "never measured"}
+FROM = {"clip": "the same turn, made in two halves, took 3.9 minutes in December (measured); loading the video model 1 to 3 more (from the first clip of a run beside the others), the rest is for the start and was not timed",
+        "tongues": "never measured"}
+# The turn to the board: a class with one fixed camera needs it most. Not back_2: no such class asks for it, and its December orders were refused. Those of the turn were refused too, so this is another one:
+CLIP = "to_board_1"  # in one piece and not in two halves over a made picture (“like on a turntable”, a fist), and not “the head first, then the shoulders” (the head went alone, the body stayed)
+TURN = ("{Who} turns to the board on the right in one even movement of the whole body: the head is only a little ahead, and the shoulders, the hips and the feet turn with it from the beginning. Nothing moves before the turn. "
+        "While {he} turns, the right hand brings the stylus up to the height of the chest, five clear fingers hold it, and the left hand sinks open to the side.")
+SEED = 21  # December had 4, 5 and 11
 
 
 def expected(word: str) -> dict:
@@ -44,20 +50,27 @@ def ear_missing(code: str) -> str:
     return ""
 
 
+def turn(a) -> dict:
+    """The order of the trial, in the form of a --changes file. After a trial that came to its end the next one (`all --again clip`) has another seed: the same one would be the same film, paid twice."""
+    made = sum(cloud.finished(e) for e in cloud.ledger()["steps"] if e.get("step") == "t" and e.get("word") == "clip")
+    return {"text": TURN.format(**load("movements")["words"][a.look]), "seed": SEED + made, "settings": {"half_way": False}}
+
+
 def clip(shown: Callable[[str], None] = print, only_cost: bool = False) -> list[dict]:
     if only_cost:
-        return [expected("clip")]
+        return [expected("clip") | cloud.told(expected("clip"), "clip")]
     most = left_of("clip", cloud.ledger(), "t")
     a, folder = prompt14.avatar()
     run = prompt14.named("clip", "t", "clip")
-    prompt14.clip_jobs(a, folder, [prompt14.SHORT], run)
+    shown(json.dumps({"run": run} | cloud.told(expected("clip"), "clip", most)))
+    prompt14.clip_jobs(a, folder, [CLIP], run, {CLIP: turn(a)})
     prompt14.upload_jobs(run, shown)
     return [cloud.gpu_step("t", "clip", {"run": run}, shown, dollars=most)]
 
 
 def tongues(codes: list[str] | None = None, shown: Callable[[str], None] = print, only_cost: bool = False) -> list[dict]:
     if only_cost:
-        return [expected("tongues")]
+        return [expected("tongues") | cloud.told(expected("tongues"), "tongues")]
     codes = codes or list(LANGUAGES)
     for code in codes:  # before anything is asked or paid: a card that only says "not checked" is money for nothing
         if why := ear_missing(code):
@@ -65,6 +78,7 @@ def tongues(codes: list[str] | None = None, shown: Callable[[str], None] = print
     most = left_of("tongues", cloud.ledger(), "t")
     a, folder = prompt14.avatar()
     run = prompt14.named("tongues", "t", "tongues")
+    shown(json.dumps({"run": run} | cloud.told(expected("tongues"), "tongues", most)))
     prove_jobs(a, folder, codes, run)
     prompt14.upload_jobs(run, shown)
     return [cloud.gpu_step("t", "tongues", {"run": run}, shown, dollars=most)]
