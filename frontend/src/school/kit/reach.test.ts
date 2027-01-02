@@ -66,3 +66,10 @@ test("no steady hand is needed: no double or right click, whatever is dragged, d
   assert.ok(high(own, ".uav-btn") >= 44, `a button is ${high(own, ".uav-btn")} high`);
   for (const rule of [".ks-btn--small", ".ks-tab", ".ks-check"]) assert.ok(high(kit, rule) >= 40, `${rule} is ${high(kit, rule)} high`);
 });
+
+test("whoever signs out, by whichever button, leaves nothing on the device: the drafts, the key and the lesson go only with the mark of kit/leave.ts", () => {
+  for (const { file, code } of pages) {
+    if (code.includes('"/people/sign-out-everywhere"')) assert.match(code, /sign-out-everywhere"\)[^\n]{0,40}signOut\(/, `${file}: after "on all devices" this one is cleared too`);
+    for (const line of code.split("\n").filter((l) => /people\/sign-out"/.test(l))) assert.ok(/new Leaving\(/.test(line) || /removeItem\(COMES\)/.test(line), `${file}: signs out past kit/leave.ts: ${line.trim().slice(0, 120)}`); // COMES: a sign-in that was not finished
+  }
+});

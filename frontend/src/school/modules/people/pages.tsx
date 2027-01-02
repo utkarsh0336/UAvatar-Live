@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { call, leaving, Refused, standIn, useCall } from "../../kit/api";
+import { call, Refused, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { useTexts } from "../../kit/texts";
 import { Busy, Button, Card, Dialog, Notice, PageHead, Pill, Select, Table, TextInput, Wrong, tell } from "../../kit/ui";
-import { MyAccount } from "./Mine";
+import { MyAccount, signOut } from "./Mine";
 import { cardLink, Login, Printout, Qr } from "./parts";
 
 /** Module 3, task 3.2: for the office who can sign in, with cards and invitations. The own account is in Mine.tsx. */
@@ -71,10 +71,12 @@ function Accounts() {
         </Card>
       )}
       <Dialog open={!!ends} title={t("people.stop_title", { name: ends?.name ?? "" })} onClose={() => setEnds(undefined)}>
-        <p>{t("people.stop_text")}</p>
-        <div className="ks-row">
-          <Button kind="primary" onClick={() => ends && stop(ends)}>{t("people.stop_yes")}</Button>
-          <Button onClick={() => setEnds(undefined)}>{t("kit.close")}</Button>
+        <div className="sf-col">
+          <p>{t("people.stop_text")}</p>
+          <div className="ks-row">
+            <Button kind="primary" onClick={() => ends && stop(ends)}>{t("people.stop_yes")}</Button>
+            <Button onClick={() => setEnds(undefined)}>{t("kit.close")}</Button>
+          </div>
         </div>
       </Dialog>
       <Dialog open={!!made} title={made?.kind === "student" ? t("people.card_title") : t("people.invitation_title")} onClose={() => setMade(undefined)}>
@@ -190,7 +192,7 @@ function Signed({ me }: { me: Me }) {
     <>
       <PageHead title={t("people.card_here_title")} />
       <Notice kind="warning" title={t("people.card_here", { name: me.name })}>
-        <Button onClick={() => leaving().then(() => (standIn.set(""), call("POST", "/people/sign-out"))).catch(() => undefined).finally(() => window.location.reload())}>{t("kit.sign_out")}</Button>
+        <Button onClick={() => void signOut(() => window.location.reload())}>{t("kit.sign_out")}</Button>
       </Notice>
     </>
   );

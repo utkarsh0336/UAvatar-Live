@@ -491,6 +491,53 @@ test("sealed: what was kept before the key came is sealed when it comes, and wit
   assert.equal(await b.page().keys.fetch("zoe"), false, "a key for somebody else is not taken");
 });
 
+test("sealed: who only closes the page, or whose time ran out, leaves no key for the next person who signs in", async () => {
+  const b = browser(), page = b.page();
+  await page.keys.fetch("yusuf");
+  await page.store.put(waits("yusuf", 1));
+  b.signedIn = "maya"; // no sign-out in between: the mark is the same
+  const next = b.page();
+  await next.keys.fetch("maya");
+  assert.deepEqual([...b.shelf.keys()], ["maya"], "one browser, one person, one key");
+  assert.deepEqual((await next.store.all()).map((k) => [k.by, k.locked, k.question]), [["yusuf", true, ""]]);
+  b.signedIn = "yusuf";
+  const back = b.page();
+  await back.keys.fetch("yusuf");
+  assert.equal((await back.store.all())[0].answer.text, "my secret 1", "and nothing is lost");
+});
+
+test("sealed: a tab that slept through a sign-out does not take the key of the next person away", async () => {
+  const b = browser(), slept = b.page();
+  await slept.keys.fetch("yusuf");
+  b.mark = "a sign-out in another tab";
+  b.signedIn = "maya";
+  const hers = b.page();
+  await hers.keys.fetch("maya");
+  await hers.store.put(waits("maya", 2));
+  assert.deepEqual(await slept.keys.get("yusuf"), []);
+  b.line = false;
+  assert.equal((await b.page().store.all())[0].answer.text, "my secret 2", "her page opens it again without a line");
+});
+
+test("sealed: the service changes its key while he stays signed in: what waits is sealed anew, so the old key may go", async () => {
+  const b = browser(), page = b.page();
+  await page.keys.fetch("yusuf");
+  await page.store.put(waits("yusuf", 1));
+  b.OF.yusuf = [btoa("3".repeat(32))]; // `python -m school seal new-key`: the old one is gone at once
+  b.shelf.set("yusuf", { ...b.shelf.get("yusuf")!, at: 0 }); // some day later
+  const later = b.page();
+  await later.keys.fetch("yusuf");
+  await later.store.sealOpenOnes("yusuf");
+  await later.store.put(waits("yusuf", 2));
+  b.mark = "signed out before they were sent";
+  const back = b.page();
+  await back.keys.fetch("yusuf");
+  assert.deepEqual((await back.store.all()).map((k) => [k.answer.text, k.refused]), [["my secret 1", undefined], ["my secret 2", undefined]]);
+  b.line = false;
+  b.shelf.set("yusuf", { ...b.shelf.get("yusuf")!, at: 0 });
+  assert.equal(await b.page().keys.fetch("yusuf"), true, "without a line the key that is here counts");
+});
+
 test("sealed: an older key of the service still opens; a changed piece and a lost key are said, not waited for", async () => {
   const b = browser(), page = b.page();
   await page.keys.fetch("yusuf");

@@ -24,13 +24,13 @@ interface Mine {
 
 const home = () => (window.location.href = "school.html");
 /** As the button in the header: first on this device, then at the service; without a line the service hears of it later (kit/leave.ts). */
-async function signOut() {
+export async function signOut(then: () => void = home) {
   const out = new Leaving(() => localStorage, () => call("POST", "/people/sign-out").then(() => 200, (e: Refused) => e.status));
   await leaving();
   out.wish();
   standIn.set("");
   await out.tell();
-  home();
+  then();
 }
 
 /** Canvas "SmMe", "UmMe", "TeMe", "StMe": the person, and one line for each thing of the own account. A press opens what can be done about it. */
@@ -51,7 +51,7 @@ export function MyAccount({ me }: { me: Me }) {
     if (f.new !== f.repeat) return setWrong({ form: "password", error: new Refused(0, { say: t("people.repeat_wrong"), do: "", code: "" }) });
     void send("password", "/people/password", { old: f.old, new: f.new }, () => (form.reset(), setSaved(t("people.password_saved")), again()));
   };
-  const everywhere = () => leaving().then(() => call("POST", "/people/sign-out-everywhere")).then(() => (standIn.set(""), home()), (e) => (setAsking(false), isRefused(e) && setWrong({ form: "everywhere", error: e })));
+  const everywhere = () => leaving().then(() => call("POST", "/people/sign-out-everywhere")).then(() => signOut(), (e) => (setAsking(false), isRefused(e) && setWrong({ form: "everywhere", error: e })));
 
   if (!data) return <Page title={t("people.mine_title")}>{error ? <Wrong error={error} again={again} /> : <Busy />}</Page>;
   if (spare) return <section className="sf-card"><SpareCodes codes={spare} done={() => (setSpare(undefined), again())} /></section>;
