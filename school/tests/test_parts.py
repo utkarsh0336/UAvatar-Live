@@ -33,3 +33,15 @@ def test_github_runs_every_part():
 def test_a_part_that_does_not_exist_is_refused(wrong):
     with pytest.raises(SystemExit):
         command.test(["--part", *([wrong] if wrong else [])])
+
+
+def test_github_shows_the_name_of_a_test_that_failed(tmp_path):
+    """Its log opens only for somebody who is signed in; on 2 January 2027 two red parts said nothing but "exit code 1"."""
+    at = tmp_path / "result.xml"
+    bad = '<testcase classname="a.test_b" name="test_c{}"><failure message="assert 1 == 2, 50%">line one&#10;line two</failure></testcase>'
+    at.write_text(f"<testsuites><testsuite><testcase classname='a' name='good'/>{bad.format('')}</testsuite></testsuites>", "utf-8")
+    assert command.notes(at) == ["::error title=a.test_b.test_c::assert 1 == 2, 50%25%0Aline one%0Aline two"]
+    at.write_text(f"<testsuites><testsuite>{''.join(bad.format(i) for i in range(14))}</testsuite></testsuites>", "utf-8")
+    many = command.notes(at)
+    assert len(many) == 10 and many[-1].startswith("::error title=5 more::a.test_b.test_c9%0A") and not any("\n" in x for x in many)
+    assert "No test ran" in command.notes(tmp_path / "nothing.xml")[0]

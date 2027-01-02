@@ -110,6 +110,21 @@ def part(k: int, n: int) -> list[str]:
     return sorted(parts[k - 1])
 
 
+def notes(result: Path) -> list[str]:
+    """One line for each test that failed, in the form that GitHub shows beside the run. Its log opens only for somebody who is signed in, these notes for everybody;
+    it keeps ten of them for a step, so the tenth says how many more there are."""
+    import xml.etree.ElementTree as tree
+    if not result.is_file():
+        return ["::error title=No test ran::The program of the tests ended before the first one."]
+    safe = lambda text: text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+    found = []
+    for case in tree.parse(result).iter("testcase"):
+        for bad in [x for x in case if x.tag in ("failure", "error")]:
+            where = f"{case.get('classname', '')}.{case.get('name', '')}".strip(".").replace(":", " ").replace(",", " ")
+            found.append(f"::error title={safe(where)}::{safe((bad.get('message') or '')[:600] + chr(10) + (bad.text or '')[-900:])}")
+    return found if len(found) <= 10 else [*found[:9], f"::error title={len(found) - 9} more::{safe(chr(10).join(x[14:].split('::')[0] for x in found[9:]))}"]
+
+
 def test(rest: list[str]) -> int:
     """In a database of its own that is thrown away afterwards."""
     import tempfile
@@ -128,7 +143,10 @@ def test(rest: list[str]) -> int:
     folder.mkdir()
     try:
         env = os.environ | UTF8 | {"UAVATAR_SCHOOL_DATA": str(folder)}
-        code = subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--disable-warnings", *words], cwd=REPO, env=env)
+        github = [f"--junitxml={folder / 'result.xml'}"] if os.environ.get("GITHUB_ACTIONS") else []
+        code = subprocess.call([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--disable-warnings", *github, *words], cwd=REPO, env=env)
+        if code and github:
+            print("\n".join(notes(folder / "result.xml")), flush=True)
         if code:  # the database's own log says why a server went away ("terminated by signal ..."), before the folder is gone
             for log in sorted(folder.glob("**/database/log")):
                 print(f"--- {log.relative_to(folder)} (last 40 lines)")

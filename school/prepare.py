@@ -94,6 +94,8 @@ def camera() -> str:
 
 
 def main() -> None:
+    if unknown := [a for a in sys.argv[1:] if a != "--without-pages"]:  # "--help" once loaded everything, also what nobody had asked for
+        sys.exit(f"{__doc__}\nIt knows one word, --without-pages: only the Python packages, not those of the website and not the models of the camera. Not known: {' '.join(unknown)}")
     if sys.version_info[:2] != (3, 12):
         sys.exit("The school part is tried out with Python 3.12 only. Use school/setup.ps1 or school/setup.sh: they find it or load it.")
     print(f"  Python packages          {packages()}")

@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from school.prepare import missing
 
 
@@ -29,3 +31,13 @@ def test_a_pc_without_internet_is_ready_without_the_models_of_the_camera(tmp_pat
     said = prepare.camera()
     assert said.startswith("are missing") and "python -m school.modules.camera fetch" in said
     models._checked.clear()
+
+
+def test_an_unknown_word_loads_nothing(monkeypatch):
+    from school import prepare
+
+    monkeypatch.setattr(prepare.sys, "argv", ["prepare", "--help"])
+    for step in ("packages", "website", "camera"):
+        monkeypatch.setattr(prepare, step, lambda step=step: pytest.fail(f"{step} began"))
+    with pytest.raises(SystemExit, match="--without-pages"):
+        prepare.main()
