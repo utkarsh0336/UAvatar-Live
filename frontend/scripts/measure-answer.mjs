@@ -86,7 +86,7 @@ try {
   const page = await (await browser.newContext({ viewport: { width: 1000, height: 640 } })).newPage();
   await page.addInitScript(WATCH);
   await page.goto(`http://127.0.0.1:${PORT + 1}/`);
-  await page.locator(".vs-card").getByRole("button", { name: `Talk to ${name}` }).click();
+  await page.locator("#modules .hm-module, .vs-card").getByRole("button", { name: `Talk to ${name}` }).click();
   await page.locator(".uav-dialog").getByRole("button", { name: "Start the call" }).click();
   const join = page.getByRole("button", { name: "Join the call", exact: true });
   await until(() => join.isEnabled(), "the microphone");

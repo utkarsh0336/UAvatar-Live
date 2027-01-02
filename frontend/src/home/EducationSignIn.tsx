@@ -1,7 +1,8 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { educationAddress, SHOW } from "./education";
 
-const ADDRESS = educationAddress(import.meta.env.VITE_EDUCATION_URL, window.location.hostname);
+/** "": nobody can reach the module from here. */
+export const EDUCATION = educationAddress(import.meta.env.VITE_EDUCATION_URL, window.location.hostname);
 
 /** "Sign In for Education Module", in two lines so that the button stays short. On this PC it looks first whether the module is open: the browser's own error page would say nothing useful. */
 export function EducationSignIn({ className = "" }: { className?: string }) {
@@ -11,18 +12,18 @@ export function EducationSignIn({ className = "" }: { className?: string }) {
     const later = setTimeout(() => setClosed(false), 12_000);
     return () => clearTimeout(later);
   }, [closed]);
-  if (!ADDRESS) return null;
+  if (!EDUCATION) return null;
   const go = (e: MouseEvent) => {
-    if (ADDRESS !== SHOW || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (EDUCATION !== SHOW || e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
-    fetch(ADDRESS, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(3000) }).then(
-      () => window.location.assign(ADDRESS),
+    fetch(EDUCATION, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(3000) }).then(
+      () => window.location.assign(EDUCATION),
       () => setClosed(true),
     );
   };
   return (
     <span className={`hm-edu ${className}`}>
-      <a className="hm-btn hm-btn--soft hm-edu__button" href={ADDRESS} onClick={go}>
+      <a className="hm-btn hm-btn--soft hm-edu__button" href={EDUCATION} onClick={go}>
         <span>
           Sign In for <span>Education Module</span>
         </span>

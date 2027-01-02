@@ -5,9 +5,11 @@ import { Icon, type IconName } from "../components/Icon";
 import { OwnArt, WaveArt } from "../home/art";
 import { Calls, type CallTexts } from "../home/calls";
 import { Carousel, type CarouselCard } from "../home/Carousel";
+import { Modules, ON_MODULES } from "../home/Modules";
 import { SiteHeader } from "../home/SiteHeader";
 import { Tabs } from "../home/Tabs";
 import { SOFIA_CREDITS, SofiaPicture, SofiaSlot, useSofia } from "../sofia/Sofia";
+import { callLine } from "../visit/visit";
 import { VisitCards } from "../visit/VisitParts";
 import "../home/home.css";
 
@@ -136,6 +138,8 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
     laterCard(KABIR),
     laterCard(EITAN),
   ];
+  /** Callable, but on none of the module cards. */
+  const others = visit?.avatars.filter((a) => !ON_MODULES.includes(a.id)) ?? [];
   const callable = visit?.avatars.length ? visit.avatars.map((a) => ({ name: a.name, call: () => visit.onCall(a.id) })) : [{ name: "Nancy", call: onCall }];
   if (visit) {
     const calls = visit.avatars.map((a): CarouselCard => ({ id: a.id, name: a.name, about: a.role, chip: "Live call", live: true, picture: <Portrait avatar={a} className="hm-photo" alt={`${a.name}, an AI avatar`} />, icon: "phone", action: `Talk to ${a.name}`, onAction: () => visit.onCall(a.id) }));
@@ -195,9 +199,14 @@ export function Home({ visit, onHome, onPart, onStart, onCall, onCreate }: Props
           </div>
         </section>
 
-        {visit && (
+        <section className="hm-wrap hm-first" id="modules" aria-labelledby="modules-title">
+          <Head center id="modules-title" eyebrow="Modules" title="What do you need an avatar for?" />
+          <Modules open={visit?.avatars.map((a) => a.id)} video={(id) => !!visit?.video(id)} line={visit && ((id) => callLine(visit.video(id), visit.callS))} onCall={(id) => (visit ? visit.onCall(id) : onCall())} onAsk={() => talk("Tell me about the AI teachers")} onAvatars={onStart} />
+        </section>
+
+        {visit && others.length > 0 && (
           <section className="hm-wrap" id="live-calls" aria-label="Live calls">
-            <VisitCards avatars={visit.avatars} video={visit.video} callS={visit.callS} onCall={visit.onCall} />
+            <VisitCards avatars={others} video={visit.video} callS={visit.callS} onCall={visit.onCall} />
           </section>
         )}
 

@@ -939,6 +939,120 @@ html:has(.hm-mobile[data-open="true"]) {
 .hm-people {
   margin-top: 2.5rem;
 }
+/* The three modules: the first thing after the beginning of the page */
+.hm-first {
+  padding-top: 4rem;
+}
+.hm-modules {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 2.5rem;
+}
+.hm-module {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: var(--uav-surface);
+  box-shadow: var(--shadow-s);
+  transition: box-shadow 0.15s;
+}
+.hm-module:hover {
+  box-shadow: var(--shadow-brand);
+}
+.hm-module__picture {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+}
+.hm-module__picture .hm-photo {
+  transition: scale 0.5s;
+}
+.hm-module:hover .hm-photo {
+  scale: 1.03;
+}
+/* His face as large as the two others */
+.hm-module[data-module="training"] img {
+  transform: scale(1.14);
+  transform-origin: 50% 12%;
+}
+.hm-module__state,
+.hm-module__who {
+  position: absolute;
+  left: 14px;
+  background: rgba(17, 7, 40, 0.72);
+}
+.hm-module__state {
+  top: 14px;
+}
+.hm-module__who {
+  bottom: 14px;
+  font-size: 0.8125rem;
+}
+/* Eitan stands on the left: the word goes onto the board */
+.hm-module[data-module="education"] .hm-module__state {
+  right: 14px;
+  left: auto;
+}
+.hm-module__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 1.5rem;
+}
+.hm-module__text h3 {
+  font-size: 1.75rem;
+  font-weight: var(--uav-fw-bold);
+  line-height: 2rem;
+  letter-spacing: -0.01em;
+}
+.hm-module__text p {
+  margin-block: 0.5rem 1.5rem;
+  color: var(--uav-muted);
+  line-height: 1.5rem;
+  text-wrap: pretty;
+}
+.hm-module__text .hm-module__line {
+  margin-block: -0.75rem 1.25rem;
+  color: var(--uav-ink);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.hm-first + .hm-wrap {
+  padding-top: 3.5rem;
+}
+.hm-module__text .hm-btn {
+  width: 100%;
+  min-height: 2.75rem;
+}
+.hm-module__text > :last-child {
+  margin-top: auto;
+}
+.hm-module__edu {
+  display: block;
+}
+/* As large as the two other buttons: one line wherever it fits */
+.hm-module__edu .hm-btn {
+  padding: 0.25rem 0.75rem;
+  background: var(--brand);
+  color: #fff;
+  box-shadow: 0 10px 15px -3px rgba(109, 40, 217, 0.25), 0 4px 6px -4px rgba(109, 40, 217, 0.25);
+  font-size: 0.875rem;
+  line-height: 1.125rem;
+  white-space: normal;
+}
+.hm-module__edu .hm-btn > span > span {
+  display: inline-block;
+}
+.hm-module__edu .hm-edu__note > span {
+  right: 0;
+  left: 0;
+  width: auto;
+}
+.hm-module__edu .hm-btn:hover {
+  background: var(--uav-violet-800);
+}
 .hm-person {
   display: flex;
   flex-direction: column;
@@ -1924,6 +2038,7 @@ html:has(.hm-mobile[data-open="true"]) {
   }
 }
 @media (min-width: 768px) {
+  .hm-modules,
   .hm-ways {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1939,6 +2054,9 @@ html:has(.hm-mobile[data-open="true"]) {
 @media (min-width: 1024px) and (max-width: 1099.98px) {
   .hm-header__talk {
     display: none;
+  }
+  .hm-nav__link {
+    padding-inline: 0.5rem;
   }
 }
 @media (min-width: 1024px) {

@@ -117,7 +117,7 @@ try {
   const page = await ctx.newPage(), told = [], shots = [], asked = [];
   page.on("websocket", (w) => w.on("framereceived", ({ payload }) => typeof payload === "string" && told.push({ at: Date.now(), ...JSON.parse(payload) })));
   await page.goto(`http://127.0.0.1:${PORT}/`);
-  await page.locator(".vs-card").getByRole("button", { name: `Talk to ${name}` }).click();
+  await page.locator("#modules .hm-module, .vs-card").getByRole("button", { name: `Talk to ${name}` }).click();
   await page.locator(".uav-dialog").getByRole("button", { name: "Start the call" }).click();
   const go = page.getByRole("button", { name: "Join the call", exact: true });
   await until(() => go.isEnabled(), "the microphone");

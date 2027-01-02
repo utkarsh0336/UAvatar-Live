@@ -144,7 +144,7 @@ try {
   await page.goto(`http://127.0.0.1:${PORT + 2}/`, { timeout: 120000, waitUntil: "networkidle" });
   const voice = readdirSync("public/assets/sofia/v3", { recursive: true }).map((f) => String(f).replaceAll("\\", "/")).find((f) => /\.(mp3|m4a|ogg|opus|wav)$/.test(f));
   await page.evaluate(async (u) => (await fetch(u)).arrayBuffer(), `/assets/sofia/v3/${voice}`); // in the cache before the line is measured
-  await page.locator(".vs-card").getByRole("button", { name: "Talk to Nancy" }).click();
+  await page.locator("#modules .hm-module, .vs-card").getByRole("button", { name: "Talk to Nancy" }).click();
   await page.locator(".uav-dialog").getByRole("button", { name: "Start the call" }).click();
   const join = page.getByRole("button", { name: "Join the call", exact: true });
   await until(() => join.isEnabled(), "the microphone");

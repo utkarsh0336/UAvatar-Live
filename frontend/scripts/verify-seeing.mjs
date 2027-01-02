@@ -110,7 +110,7 @@ async function call(size) {
     w.on("framereceived", ({ payload }) => typeof payload === "string" && got.push({ at: Date.now(), ...JSON.parse(payload) }));
   });
   await page.goto(`http://127.0.0.1:${FRONT}/`);
-  await page.locator(".vs-card").getByRole("button", { name: `Talk to ${NAME}` }).click();
+  await page.locator("#modules .hm-module, .vs-card").getByRole("button", { name: `Talk to ${NAME}` }).click();
   await page.locator(".uav-dialog").getByRole("button", { name: "Start the call" }).click();
   await until(() => page.getByRole("button", { name: "Join the call" }).isEnabled(), "the microphone", 60000);
   await page.getByRole("button", { name: "Join the call" }).click();

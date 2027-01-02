@@ -27,7 +27,7 @@ async function until(f, what, ms = 15000) {
   throw new Error(`waited in vain: ${what}`);
 }
 async function server(port, kind, gap) {
-  const p = spawn("python", ["-m", "tests.visitors_server", String(port), resolve("dist"), "30", kind, MEDIA], { cwd: resolve("../backend"), env: { ...process.env, TEST_GAP_S: String(gap) }, stdio: ["pipe", "pipe", "inherit"] });
+  const p = spawn("python", ["-m", "tests.visitors_server", String(port), resolve(process.env.DIST ?? "dist"), "30", kind, MEDIA], { cwd: resolve("../backend"), env: { ...process.env, TEST_GAP_S: String(gap) }, stdio: ["pipe", "pipe", "inherit"] });
   await new Promise((r, no) => {
     p.stdout.on("data", (d) => String(d).includes("ready") && r());
     p.on("exit", () => no(new Error("the server did not start")));
@@ -62,7 +62,7 @@ async function visitor(port, n, size = { width: 1280, height: 800 }) {
   return page;
 }
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const card = (page, name) => page.locator(".vs-card").getByRole("button", { name: `Talk to ${name}` });
+const card = (page, name) => page.locator("#modules .hm-module").getByRole("button", { name: `Talk to ${name}` });
 async function join(page) {
   await page.locator(".uav-dialog").getByRole("button", { name: "Start the call" }).click();
   await until(() => button(page, "Join the call").isEnabled(), "the microphone");
@@ -102,7 +102,7 @@ try {
   await button(a, "Next avatar").click();
   const says = await a.evaluate(() => [...document.querySelectorAll("#calls, .hm-ways, #faq, .hm-foot, .hm-last, #avatars")].map((e) => e.textContent).join(" "));
   check("the first page names both, the kind and the length of the call, and no code", /Choose Jarvis or Nancy/.test(says) && says.includes("live voice call of 30 seconds") && !/access code|Eitan/.test(says));
-  await a.locator("#live-calls").scrollIntoViewIfNeeded();
+  await a.locator("#modules").scrollIntoViewIfNeeded();
   await sleep(500);
   await a.screenshot({ path: `${OUT}/1-cards.png` });
   await card(a, "Jarvis").click();
@@ -185,7 +185,7 @@ try {
   video = await server(PORT + 10, "video", 3);
   const v = await visitor(PORT + 10, 1);
   await card(v, "Jarvis").waitFor();
-  check("with video the line of the card is the agreed one", (await v.locator(".vs-card").first().innerText()).includes("Live video call with an AI avatar"));
+  check("with video the line of the card is the agreed one", (await v.locator("#modules .hm-module").first().innerText()).includes("Live video call with an AI avatar"));
   await card(v, "Jarvis").click();
   await join(v);
   await v.getByText(/Jarvis is getting ready/).waitFor();
@@ -242,7 +242,7 @@ try {
   check("and the call begins by voice", true);
   await button(y, "End").click();
   await button(y, "Back to the first page").click();
-  await until(async () => (await y.locator(".vs-card").first().innerText()).includes("Live voice call with an AI avatar"), "the card with the voice call");
+  await until(async () => (await y.locator("#modules .hm-module").first().innerText()).includes("Live voice call with an AI avatar"), "the card with the voice call");
   check("then the card offers the voice call", true);
   await card(y, "Nancy").scrollIntoViewIfNeeded();
   await y.screenshot({ path: `${OUT}/14-card-voice.png` });

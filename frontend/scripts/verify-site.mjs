@@ -50,7 +50,7 @@ async function visitor(name, options, run) {
 const links = () =>
   visitor("links", { viewport: { width: 1440, height: 900 } }, async ({ page, check, quiet, at, first, heading }) => {
     const bar = page.locator(".hm-header .hm-nav");
-    for (const [label, id] of [["How it works", "how"], ["Use cases", "use-cases"], ["FAQ", "faq"]]) {
+    for (const [label, id] of [["Modules", "modules"], ["How it works", "how"], ["Use cases", "use-cases"], ["FAQ", "faq"]]) {
       await bar.getByRole("link", { name: label, exact: true }).click();
       check(`header: ${label}`, await at(id));
     }
@@ -59,6 +59,18 @@ const links = () =>
       await bar.locator(".hm-menu__item", { hasText: title }).first().click();
       check(`header: ${menu}, ${title}`, await at(id));
     }
+    const cards = await page.locator("#modules .hm-module").evaluateAll((l) => l.map((c) => [c.querySelector("h3").textContent, c.querySelector("img, [role=img]")?.getAttribute("alt") ?? c.querySelector("[role=img]")?.getAttribute("aria-label") ?? "", /AI avatar/.test(c.textContent)]));
+    check("three modules: Sales with Nancy, Education with Eitan, Training with Jarvis", cards.length === 3 && [["Sales", "Nancy"], ["Education", "Eitan"], ["Training", "Jarvis"]].every(([t, who], i) => cards[i][0] === t && cards[i][1].startsWith(who) && cards[i][2]), JSON.stringify(cards));
+    await page.locator('[data-module="sales"]').getByRole("button", { name: "Talk to Nancy" }).click();
+    check("module Sales: the call with Nancy", await heading("Check your microphone"));
+    await page.goBack();
+    await first();
+    await page.locator('[data-module="training"]').getByRole("button", { name: "See all avatars" }).click();
+    check("module Training: without public calls it leads to all avatars", await heading(/who would you like/i));
+    await page.goBack();
+    await first();
+    const school = page.locator('[data-module="education"]').getByRole("link", { name: /Education Module/ });
+    check("module Education: the sign-in of the education module", /school\.html$/.test((await school.getAttribute("href").catch(() => "")) ?? ""));
     await page.locator(".hm-header .hm-logo").click();
     check("the logo leads to the beginning", await page.waitForFunction(() => scrollY < 2, null, { timeout: 5000 }).then(() => true, () => false));
     for (const [name, id] of [["See example talks", "how"], ["How a call works", "calls"], ["See the use cases", "use-cases"], ["Read the answers", "faq"], ["How a talk works", "how"]]) {

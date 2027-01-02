@@ -124,7 +124,7 @@ async function open({ gl = "", room = false, ...options } = {}) {
     line: (name) => page.evaluate((n) => window.__say(n), name),
     async start(name = "Jarvis", again = false) {
       if (again) await page.getByRole("button", { name: "Call again" }).click();
-      else await page.locator(".vs-card").getByRole("button", { name: `Talk to ${name}` }).click();
+      else await page.locator("#modules .hm-module, .vs-card").getByRole("button", { name: `Talk to ${name}` }).click();
       await page.locator(".uav-dialog").getByRole("button", { name: "Start the call" }).click({ timeout: 8000 }).catch(async (e) => { await me.shot("no-sheet"); throw e; });
       const go = page.getByRole("button", { name: "Join the call", exact: true });
       await until(() => go.isEnabled(), "the microphone");

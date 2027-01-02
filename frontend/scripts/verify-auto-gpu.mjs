@@ -42,7 +42,7 @@ async function visitor(n) {
 }
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 async function call(page, name) {
-  await page.locator(".vs-card").getByRole("button", { name: `Talk to ${name}` }).click();
+  await page.locator("#modules .hm-module, .vs-card").getByRole("button", { name: `Talk to ${name}` }).click();
   await page.locator(".uav-dialog").getByRole("button", { name: "Start the call" }).click();
   await until(() => button(page, "Join the call").isEnabled(), "the microphone");
   const before = (await book()).on;
@@ -59,7 +59,7 @@ async function off(from, n, what) {
 try {
   await Promise.race([said(), new Promise((_, no) => server.on("exit", () => no(new Error("the server did not start"))))]);
   const a = await visitor(1);
-  const lines = await until(async () => { const l = await a.locator(".vs-card p").allInnerTexts(); return l.length === 2 && l; }, "the cards");
+  const lines = await until(async () => { const l = await a.locator("#modules .hm-module__line, .vs-card p").allInnerTexts(); return l.length === 2 && l; }, "the cards");
   folder = (await book()).folder;
   check("the cards say video for Jarvis and voice for Nancy", lines.some((l) => l.startsWith("Live video")) && lines.some((l) => l.startsWith("Live voice")), lines.join(" | "));
   check("looking at the page starts nothing", (await book()).on === 0);

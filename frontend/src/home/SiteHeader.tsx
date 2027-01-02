@@ -30,6 +30,7 @@ const menus = (t: CallTexts): { label: string; items: Item[] }[] => [
   },
 ];
 const LINKS: { label: string; part: string }[] = [
+  { label: "Modules", part: "modules" },
   { label: "How it works", part: "how" },
   { label: "Use cases", part: "use-cases" },
   { label: "FAQ", part: "faq" },
