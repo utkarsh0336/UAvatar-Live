@@ -9,15 +9,15 @@ import numpy as np
 
 from .. import languages
 from ..checks.voice import missing, understood
+from . import on_card
 from .sound import slower_rate, times, without_pauses
 from .spoken import tongue
 
 RATE = 16000
 
 
-def whisper(folder: Path):  # noqa: ANN201 - a model of faster-whisper
-    from faster_whisper import WhisperModel
-    return WhisperModel(str(folder), cpu_threads=8, **languages.ear_device())
+def whisper(folder: Path, threads: int = 8):  # noqa: ANN201 - a model of faster-whisper
+    return on_card.Model(str(folder), threads, languages.ear_device()["device"] == "cuda", sound=np.zeros(RATE, np.float32))
 
 
 class Ear:

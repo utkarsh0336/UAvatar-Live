@@ -23,7 +23,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path[0] = str(Path(__file__).resolve().parents[2])  # the folder of the repository instead of the one of this file
-from trainer.live.ear import Ear  # noqa: E402
+from trainer.live import on_card  # noqa: E402
+from trainer.live.ear import Ear, whisper  # noqa: E402
 from trainer.live.sound import even, times, wav, without_pauses  # noqa: E402
 from trainer.live.speakable import for_kokoro  # noqa: E402
 
@@ -63,22 +64,33 @@ def main(models: Path, voice: str) -> None:
         return {"wav": base64.b64encode(wav(sound, rate)).decode(), "seconds": round(seconds, 3), "words": without_pauses(times(shown or text, [], seconds), sound, rate)}
 
     speak("Hello.", 1.0, ""), hear(np.zeros(16000, "<i2").tobytes(), "")
-    print("ready", flush=True)
+    ready(ear.models)
     for line in sys.stdin:
         try:
             m = json.loads(line)
             out = speak(m["speak"], float(m.get("speed", 1)), m.get("shown", ""), m.get("voice", ""), m.get("reads", "en-us")) if "speak" in m else hear(base64.b64decode(m["hear"]), m.get("hint", ""), m.get("language", "en"))
         except Exception as e:  # one bad line must not end the lesson
             out = {"problem": type(e).__name__}
-        print(json.dumps(out), flush=True)
+        answers(out)
+
+
+def ready(models: list) -> None:
+    """Where the ears work, for the log of the service."""
+    there = all(m.on_card for m in models) and bool(models)
+    print("ready", "card" if there else "processor", *on_card.NEWS, flush=True)
+    on_card.NEWS.clear()
+
+
+def answers(out: dict) -> None:
+    if on_card.NEWS:
+        out = out | {"news": on_card.NEWS[:]}
+        on_card.NEWS.clear()
+    print(json.dumps(out), flush=True)
 
 
 def many(folder: str, threads: int):  # noqa: ANN201 - which language of the four, and its words
-    from faster_whisper import WhisperModel
-
-    from trainer import languages
     from trainer.live.two_ears import among, fits, written
-    ear = WhisperModel(folder, cpu_threads=threads, **languages.ear_device())
+    ear = whisper(Path(folder), threads)
 
     def hear(sound: np.ndarray, code: str = "") -> dict:
         code = code or among(dict(ear.detect_language(sound)[2]))
@@ -89,27 +101,26 @@ def many(folder: str, threads: int):  # noqa: ANN201 - which language of the fou
                                   max_new_tokens=min(220, 24 + int(28 * len(sound) / 16000)))
         text = written(" ".join(p.text.strip() for p in parts if p.no_speech_prob < 0.8 and p.compression_ratio < 2.4), code)
         return {"language": code, "text": text} if fits(text, code) else {"language": "", "text": ""}
+    hear.ear = ear
     return hear
 
 
 def mixed(folder: str, threads: int) -> None:
     hear = many(folder, threads)
     hear(np.zeros(16000, np.float32), "hi")
-    print("ready", flush=True)
+    ready([hear.ear])
     for line in sys.stdin:
         try:
             data = base64.b64decode(json.loads(line)["mixed"])
             out = hear(np.frombuffer(data[:len(data) // 2 * 2], "<i2").astype(np.float32) / 32768)
         except Exception as e:  # one bad line must not end the lesson
             out = {"problem": type(e).__name__}
-        print(json.dumps(out), flush=True)
+        answers(out)
 
 
 def guesses(models: Path, threads: int, folder: str = "") -> None:
-    from faster_whisper import WhisperModel
-
     from trainer import languages
-    small, other = WhisperModel(str(languages.ear_folders("en", models)[0]), cpu_threads=threads, **languages.ear_device()), None
+    small, other = whisper(languages.ear_folders("en", models)[0], threads), None
 
     def guess(data: bytes, language: str = "en") -> str:
         nonlocal other
@@ -121,14 +132,14 @@ def guesses(models: Path, threads: int, folder: str = "") -> None:
         return " ".join(p.text.strip() for p in parts if p.no_speech_prob < 0.6 and p.compression_ratio < 2.4 and p.avg_logprob > HOPELESS)
 
     guess(bytes(16000))
-    print("ready", flush=True)
+    ready([small])
     for line in sys.stdin:
         try:
             m = json.loads(line)
             out = {"text": guess(base64.b64decode(m["guess"]), m.get("language", "en"))}
         except Exception as e:  # one bad line must not end the lesson
             out = {"problem": type(e).__name__}
-        print(json.dumps(out), flush=True)
+        answers(out)
 
 
 if __name__ == "__main__":

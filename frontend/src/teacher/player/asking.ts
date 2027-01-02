@@ -11,7 +11,7 @@ import { BACK_IN, fadeOut, Loudness, SILENT_IN, SOFT_IN, SOFTER } from "./room.t
 
 type FromServer = components["schemas"]["FromServer"];
 type Sentence = { what: "sound"; id: string; text: string; seconds: number; sound: ArrayBuffer | null; answer: boolean; of: string };
-type Next = Sentence | { what: "view"; view: View } | { what: "note"; text: string } | { what: "clear" } | { what: "end" };
+type Next = Sentence | { what: "view"; view: View } | { what: "note"; text: string } | { what: "clear" } | { what: "end"; rests?: boolean };
 
 const LONGEST = 30; // seconds: the service hears no more than that
 const FEELS = new Set<Reaction["reaction"]>(["warm_smile", "focused", "soft_concern", "firm"]); // one of these fills his face; a nod or a raised brow comes on top of it
@@ -249,6 +249,7 @@ export class Asking {
         if (m.now === "thinking") this.answers = false;
         if (m.say === "Is it clear now?") this.add({ what: "clear" });
       } else if (m.now === "teaching" && this.begun) this.add({ what: "end" }); // before that it belongs to something older
+      else if (m.now === "paused" && m.say && this.begun) this.add({ what: "end", rests: true }); // after a call for help: the lesson waits for "Go on". Without words it only answers the pause of this page
     } else if (m.type === "problem") {
       this.problem = m.problem.say;
       if (!this.begun) this.finish(true);
@@ -282,7 +283,7 @@ export class Asking {
       if (n.what === "view") Object.assign(this, { view: n.view, note: "", clear: false });
       else if (n.what === "note") Object.assign(this, { note: n.text, view: "board" });
       else if (n.what === "clear") this.clear = true;
-      else return this.finish(true);
+      else return this.finish(!n.rests);
     }
   }
 

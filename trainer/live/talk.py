@@ -26,6 +26,9 @@ WAIT_FOR_CLEAR = 12.0  # after his last word: nobody says anything, so he goes o
 MOST_WAITING = 10
 
 
+RESTS = "The lesson waits. Press “Go on” when you want to go on."  # after a call for help
+
+
 def prepare(speech: Speech, not_sure: str, mood: str = "cheerful") -> None:
     for text in (*ALWAYS, not_sure):
         speech.keep(text, tone_of(text, mood=mood))
@@ -51,6 +54,7 @@ class Talk:
         self.asked = 0  # questions so far: the ready sentences take turns
         self.tongue = "en"  # of the question that was typed or asked with the button held down (part "languages")
         self.ears: TwoEars | None = None
+        self.rests = False  # somebody has called for help: the lesson waits until "Go on" is pressed
         self.wants: asyncio.Future[bool] | None = None
         self.now = ""
         self.lasts = 0.0  # seconds of sound that were sent since the last question to the student
@@ -211,7 +215,7 @@ class Talk:
         if self.task and not self.task.done():
             self.task.cancel()
             await asyncio.gather(self.task, return_exceptions=True)
-        self.task = None
+        self.task, self.rests = None, False
 
     # --- one after the other ---
     async def _all(self, w: Waiting) -> None:
@@ -219,8 +223,8 @@ class Talk:
         while self.queue:
             await self._one(self.queue.popleft())
         self.now = ""
-        self.session.state = "teaching"
-        await self.status("teaching")  # the browser goes on with the next stroke when it has played everything
+        self.session.state = "paused" if self.rests else "teaching"
+        await self.status(self.session.state, RESTS if self.rests else "")  # the browser goes on with the next stroke when it has played everything; after a call for help it waits for "Go on"
 
     async def _one(self, w: Waiting) -> None:
         await self.status("thinking")
@@ -279,6 +283,7 @@ class Talk:
 
     async def _to_a_person(self, w: Waiting, text: str) -> None:
         """A student says that somebody is in danger: before everything else, and with every switch off. No language model is asked, no advice is given; the human teacher sees it at once."""
+        self.rests = True
         self.pass_on(text, w.at.step, "personal")
         sentences = list(danger.SAYS.get(language.Tongue().hear(text).now) or danger.SAYS["en"])  # in the language of the call itself, also in a lesson that has only one
         await self.status("answering")

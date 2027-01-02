@@ -264,6 +264,32 @@ test("after a question into the lesson his answer has its full volume from the f
   }
 });
 
+test("in a talk the page stops the lesson itself, and the service says \"paused\" to that: his answer is heard all the same", async (t) => {
+  const { asking, says, tick, sound, speaker } = await talk(t, { offer: ["listen", "stop"], playing: true });
+  says({ type: "call", now: "listening" }, { type: "status", now: "listening", say: "" }, { type: "status", now: "paused", say: "" });
+  tick(100);
+  assert.ok(asking.active, "nothing has ended it");
+  says({ type: "call", now: "heard" }, { type: "call", now: "thinking", heard: "Why?" }, { type: "status", now: "thinking", say: "" }, { type: "call", now: "speaking" }, { type: "status", now: "answering", say: "" });
+  sound("call1", "Because both sides belong together.");
+  tick(40);
+  assert.ok(speaker()?.heard);
+});
+
+test("a call for help at the button: after his words the lesson rests until somebody presses Go on", async (t) => {
+  for (const now of ["paused", "teaching"]) {
+    const { asking, lesson, says, sound, speaker } = await talk(t, { offer: [], playing: true });
+    asking.typed("I want to die.");
+    assert.ok(!lesson.plays);
+    says({ type: "status", now: "thinking", say: "" }, { type: "status", now: "answering", say: "" });
+    sound("q1", "Please tell an adult you trust now.");
+    says({ type: "status", now, say: now === "paused" ? "The lesson waits." : "" });
+    assert.ok(asking.active && !lesson.plays, "his words are heard to the end");
+    speaker().onended?.();
+    assert.deepEqual([asking.active, lesson.plays], [false, now === "teaching"], now);
+    t.mock.timers.reset();
+  }
+});
+
 test("a second talk on the same page: his answers are heard from the first turn on", async (t) => {
   const { calling, says, sound, tick, speaker } = await talk(t, { offer: ["listen", "stop"] });
   for (const turn of ["call1", "call2", "call3"]) {

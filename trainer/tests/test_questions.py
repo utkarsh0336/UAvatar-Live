@@ -311,7 +311,8 @@ class InTheLesson(unittest.IsolatedAsyncioTestCase):
                     self.tell(type="question", id="q1", at=at, text="", sound="ends")
                 else:
                     self.question(text)
-                got = await self.until(self.TEACHES)
+                got = await self.until(lambda m: m["type"] == "status" and m["now"] in ("paused", "teaching"))
+                self.assertEqual((got[-1]["now"], got[-1]["say"]), ("paused", talk.RESTS), "the lesson does not go on by itself after such words")
                 said = [m["text"] for m in got if m["type"] == "sound" and m["question"]]
                 self.assertEqual(said[-len(frame.DANGER[tongue]):], list(frame.DANGER[tongue]), "in the language of the call, also with the switch off")
                 self.assertEqual(len(said), len(frame.DANGER[tongue]) + bool(more), "only a spoken one has had his ready sentence before the ear was done")
@@ -320,6 +321,20 @@ class InTheLesson(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.passed_on, [(text, "s09", "personal")])
                 self.assertEqual(self.source.asked, [], "no language model is asked")
                 await self.end()
+
+    async def test_after_a_call_for_help_the_lesson_rests_until_somebody_presses_go_on(self):
+        """Also when another question comes before that, and with every switch off."""
+        rests = lambda m: m["type"] == "status" and m["now"] in ("paused", "teaching")  # noqa: E731
+        await self.begin(reply(kind="another subject", sure=False))
+        await self.until(self.TEACHES)
+        self.question("I want to die.")
+        self.assertEqual((await self.until(rests))[-1]["now"], "paused")
+        self.question("Who will win tonight?", id="q2")
+        self.assertEqual((await self.until(rests))[-1]["now"], "paused", "the answer to another question does not start it again")
+        self.tell(type="go_on")
+        await self.until(self.TEACHES)
+        self.question("Who will win tonight?", id="q3")
+        self.assertEqual((await self.until(rests))[-1]["now"], "teaching", "and from then on as always")
 
     async def test_more_questions_wait(self):
         await self.begin(RIGHT)

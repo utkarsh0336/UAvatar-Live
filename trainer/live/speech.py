@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import copy
 import json
+import logging
 import os
 import subprocess
 import threading
@@ -24,12 +25,13 @@ import numpy as np
 from .. import languages, store
 from ..settings import REPO, big, no_window
 from ..tools import TOOLS, card_is_taken, taken
-from . import reading, windows
+from . import on_card, reading, windows
 from .sentences import TRIES, Kept, Made, make, manner_of, style, tone_of
 from .sound import open_wav, stretch, wav
 from .spoken import spoken, tongue
 from .turns import names_of
 
+_LOG = logging.getLogger("trainer.live.ears")
 STAND_IN = "am_michael"  # the voice of the sounds of the sample lesson
 SPEED = {"calm": 0.95, "numbers": 0.9, "question": 1.0, "praise": 1.03, "serious": 0.92, "lead": 1.0}
 MOST_SOUND = 30 * 32000  # half a minute
@@ -112,6 +114,8 @@ class Speech:
         self._locks = {"speak": threading.Lock(), "hear": threading.Lock(), "own": threading.Lock(), "guess": threading.Lock(), "mixed": threading.Lock()}
         self._made: dict[tuple[str, str], Spoken] = {}  # laid ready before the first question, in the voice that was there
         self._stood_in: dict[tuple[str, str], Spoken] = {}  # what the stand-in said in this lesson. What the own voice said lies in its store
+        self.ears: dict[str, str] = {}  # where each program that hears works: "card" or "processor"
+        self.off_card: set[str] = set()  # these ended on the card: until the service starts again they work on the processor
         self.own: Own | None = None
         self._once = Once()  # of all avatars together: the key says whose voice
 
@@ -151,19 +155,47 @@ class Speech:
         with self._locks[kind]:
             if not self._works(kind):
                 self._start(kind)
-            p = self._programs[kind]
-            p.stdin.write(json.dumps(question) + "\n")
-            p.stdin.flush()
-            return json.loads(p.stdout.readline() or '{"problem": "ended"}')
+            try:
+                answer = self._line(kind, question)
+            except OSError:
+                if self.ears.get(kind) != "card":
+                    raise
+                answer = None
+            if answer is None and self.ears.get(kind) == "card":  # the driver of the card fell, and the program with it: the same sentence again, on the processor
+                _LOG.warning("The ear (%s) ended on the graphics card and goes on on the processor.", kind)
+                self.off_card.add(kind)
+                self._start(kind)
+                answer = self._line(kind, question)
+            answer = answer or {"problem": "ended"}
+            for news in answer.pop("news", ()):
+                _LOG.warning("The ear (%s): %s", kind, news)
+            return answer
+
+    def _line(self, kind: str, question: dict) -> dict | None:
+        p = self._programs[kind]
+        p.stdin.write(json.dumps(question) + "\n")
+        p.stdin.flush()
+        said = p.stdout.readline()
+        return json.loads(said) if said else None
 
     def _start(self, kind: str) -> None:
         tool = TOOLS["voxcpm"]
         command = [store.python("voxcpm"), "-X", "utf8", REPO / tool.program, store.folder(tool.models[0]), "small"] if kind == "own" else [
             self.python(), "-X", "utf8", REPO / "trainer/live/speech_program.py", big("models"), STAND_IN, *([kind, str(threads()), *([str(many_languages())] if many_languages() else [])] if kind in ("guess", "mixed") else [])]
-        p = subprocess.Popen(command, cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", creationflags=no_window())
-        if "ready" not in p.stdout.readline():
+        hears = kind in on_card.NEEDS
+        keep = LIVE_GB if self.own is not None and not self._works("own") and store.there(TOOLS["voxcpm"].models[0]) else 0.0
+        why = ("it ended there" if kind in self.off_card else on_card.place(kind, taken, card_is_taken, keep)) if hears else ""
+        env = None if kind == "own" else {**os.environ, "TRAINER_EAR_ON": "card" if hears and not why else "processor"}  # who only speaks needs no room there
+        p = subprocess.Popen(command, cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", creationflags=no_window(), env=env)
+        if "ready" not in (said := p.stdout.readline()):
             p.kill()
+            if hears and not why:  # not even the start was possible there
+                self.off_card.add(kind)
+                return self._start(kind)
             raise OSError("The program for the voice did not start.")
+        if hears:
+            self.ears[kind] = "card" if "card" in said.split()[:2] else "processor"
+            _LOG.warning("The ear (%s) works on the %s%s", kind, "graphics card." if self.ears[kind] == "card" else "processor: ", "" if self.ears[kind] == "card" else why or said.strip()[16:])
         self._programs[kind] = p
 
     def warm(self) -> str:
@@ -191,6 +223,11 @@ class Speech:
             if p := self._programs.pop("own", None):
                 p.kill()
                 p.wait()
+        for kind in on_card.NEEDS:
+            with self._locks[kind]:
+                if self.ears.get(kind) == "card" and (p := self._programs.pop(kind, None)):
+                    p.kill()
+                    p.wait()
 
     def speak(self, text: str, tone: str = "calm", own: bool = True, take: int = 0, pace: float = 1.0) -> Spoken:
         """Sentences that come again and again are made once. Not `own`: the stand-in, also where the own voice could speak.

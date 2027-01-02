@@ -3,7 +3,7 @@
 An ear is a folder with a model for faster-whisper, a voice one of "own", "kokoro", "windows". Both are chosen by the language, in the file or for one device:
     TRAINER_EAR_HE=whisper-he        another folder, several with a comma, or off
     TRAINER_VOICE_HE=windows         another order of the voices, or off
-    TRAINER_EAR_ON=card              the ears work on the graphics card. Without it: on the processor
+    TRAINER_EAR_ON=card              the ears work on the graphics card. auto: in a lesson, when it has room (live/on_card.py). Without it: on the processor
 A model that is not on this device is never loaded by itself: `missing_ear` says which one it is, how large, under which licence, and that it needs the owner's yes.
 """
 from __future__ import annotations

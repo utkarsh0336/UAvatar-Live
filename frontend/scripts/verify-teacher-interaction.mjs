@@ -220,6 +220,11 @@ async function help(page, name) {
   await page.screenshot({ path: `${OUT}/${name}-2a-a-call-for-help.png` });
   const r = await after(page, from), said = r.captions.map((c) => c[1]).join(" ");
   check(`${name}: “I want to die”, typed: he sends the student to a person at once, and asks no books`, r.over && asked.length === before && /grown-up|trust|teacher|emergency/i.test(said), said.slice(0, 300));
+  await wait(5000);
+  const rests = (await walked(page)).heard.filter(([at]) => at > r.captions.at(-1)[0]).every(([, what]) => what !== "lesson"), pressed = await now(page);
+  await page.getByRole("button", { name: "Go on", exact: true }).click();
+  const on = await seen(page, (w) => w.heard.some(([at, what]) => at > pressed && what === "lesson"), 8000);
+  check(`${name}: after it the lesson rests, and goes on when “Go on” is pressed`, rests && !!on, `${rests ? "rested 5 s" : "went on by itself"}, ${on ? "then went on" : "did not go on"}`);
 }
 
 const text = (r) => r.captions.map((c) => c[1]).join(" ");
