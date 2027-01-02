@@ -80,8 +80,53 @@ State: the change is written and was measured in the test browser. It counts for
 
 The version numbers come from what the pages use, not from a trial.
 
+## An ear and a voice without internet
+
+A classroom PC that was packed with `python -m school.boxed.pack <folder> --ear` hears spoken questions in English and answers them aloud when the internet is gone. Without `--ear` there is no ear, and everything is as before.
+
+- **The ear** is a small model for speech (Whisper base.en), copied into the folder, 253 MB with its programs. It runs on the processor, needs no graphics chip and loads nothing.
+- **The voice** is the one that Windows has on that PC. The page calls it "the voice of this PC". It is not the teacher's own voice. What was recorded for a lesson is still said in his own voice.
+- **Hebrew and Arabic:** this ear does not know them. The page says so, and the student types.
+- **Nothing is kept:** the sound goes from the page to a program on the same PC and is thrown away there. No file and no line of a log holds it or its words.
+
+**Measured on 2 January 2027 on the desktop of the owner (Ryzen 9 5950X, 32 GB). That is far stronger than a PC in a school, so a school PC takes longer: how much longer is not measured.** The questions were read by a made-up voice of Windows. No person spoke, and no microphone was used.
+
+| What | Number |
+|---|---|
+| Six questions, quiet room | six of six understood |
+| The same six with four strengths of noise over them (24 questions) | 20 right. One had a small mistake that the ear did not notice ("high 4" for "height 4"). Three were wrong, all in the two loudest rooms: these are now taken for "not understood", and the student says it again |
+| Only silence, noise or a hum (five trials) | no words made up |
+| Time to understand one question of 2 to 5 seconds | 0.5 to 0.7 s with 4 threads; 0.8 to 1.1 s with 2 threads in another run |
+| Getting ready after the start | about 1.5 s for the ear alone |
+| Memory of the ear | 192 MB afterwards, 324 MB at most |
+| The voice of Windows | 0.55 s for a sentence of 5.9 s |
+
+The limit for "not understood" was set from these same questions, so it is fitted to them. Real students, accents and a full classroom can give another result.
+
+The ear that Windows itself has was tried on the same six questions: quicker (about 0.1 s), but one of six was wrong ("basics in high for" instead of "base six and height four"). So the model was taken.
+
+### From the sound to the spoken answer, with the centre gone
+
+By program (`python -m school.boxed.spoken`): the folder is packed with `--ear`, set up with `install.ps1` like in a school, the PC gets its class, and then the centre is ended for good. That stands for the pulled cable; the cable of this PC itself was not pulled. No program of the classroom PC held a line to another computer afterwards. Two runs on 2 January 2027, same desktop. In the second one other programs kept it busy.
+
+| What | First run | Second run, PC busy |
+|---|---|---|
+| Spoken questions understood (4 by the teacher's microphone at the big screen, 1 by a student's device) | 5 of 5 | 5 of 5 |
+| From the end of the recording until the first sentence of the answer is there | 1.0 to 1.2 s | 1.7 to 4.0 s |
+| Setting the PC up | 47 s | 77 s |
+| The service answers after the start / the ear is ready | 21.6 s / 22.0 s | 37.9 s / 38.6 s |
+| Memory | ear 176 MB, voice 115 MB, service 208 MB, database 315 MB: about 0.8 GB | the same |
+
+In these runs the sentences that are recorded in a lesson were silence of one second, because the avatar was invented. What the voice of Windows said was heard again by the ear and was right each time, but for one first name ("Lena" for "Lina").
+
+- In Chrome, on the big screen: the page names the voice of this PC, a question from a stand-in microphone (a file) is understood, and the answer is fetched. In Hebrew and Arabic the page says that this PC does not know the language, and there is no button to ask aloud. For these two the service's word was put in by the program, because the practice lesson is in English.
+- No file with a sound was found in the folder of the classroom PC or in its temporary folder, no word of a question in its log, and nothing ran on after the end. A page of the internet is refused by the ear (403).
+- **Open fault:** in a run before these two the centre, not the classroom PC, did not answer within 180 seconds after its start. Four starts right after that were fine (16 to 24 s). The reason is not known.
+
 ## Still open
 
+- The ear on a real classroom PC, with real students and a real microphone, and on a clean Windows.
+- The texts of three licences (the model, ctranslate2, tokenizers) have to be laid into the folder before a school gets it.
 - A real classroom PC with 4 and with 8 GB, for a whole school day.
 - The built pages with the change in them.
 - A big screen of 1920 x 1080 and of 4K on a slow PC.

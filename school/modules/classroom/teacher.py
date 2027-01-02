@@ -509,7 +509,16 @@ def chosen(trainer_id: str) -> Teacher:
 
 
 def by_kind(kind: str, trainer_id: str) -> Teacher:
-    return _module1.setdefault(trainer_id, Module1(trainer_id)) if kind == "module1" else Practice()
+    """SCHOOL_BOX_EAR: a classroom PC with an ear and a voice of its own (school/boxed/speech.py). A lesson that was planned in the school's place without them has them here too."""
+    return _module1.setdefault(trainer_id, Module1(trainer_id)) if kind == "module1" or os.environ.get("SCHOOL_BOX_EAR") else Practice()
+
+
+def of_this_pc(can: dict, language: str) -> dict | None:
+    """What a classroom PC tells of its own ear and voice, for the page: whose voice says what nobody recorded, and whether it hears the language of this lesson: "yes", "language" (not this
+    one) or "away" (it loads, or Windows does not let it). None: the big service, or none: nothing is said."""
+    if can.get("voice") != "this_pc":
+        return None
+    return {"voice": language in can.get("speaks", []), "ear": "yes" if language in can.get("hears", []) else "away" if language == "en" else "language"}
 
 
 def new_id() -> str:

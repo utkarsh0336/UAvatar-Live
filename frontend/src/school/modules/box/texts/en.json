@@ -86,6 +86,7 @@
   "box.works.lesson": "The lesson on the board",
   "box.works.teacher": "The AI teacher's live face",
   "box.works.ai": "The AI teacher's answers to questions",
+  "box.works.aloud": "Asking the AI teacher aloud",
   "box.state.at_once": "At once",
   "box.state.kept": "Kept, sent later",
   "box.state.works": "Works",
@@ -246,6 +247,8 @@
   "box.works.voice": "The AI teacher's recorded voice and pictures",
   "box.state.goes_on": "Goes on where it is open",
   "box.state.prepared_only": "Prepared questions only",
+  "box.state.if_ear": "English only, where an ear is set up",
+  "box.state.typed": "Type it instead",
   "box.pc.face": "The AI teacher teaches here with the recorded voice and pictures. There is no live face on this PC.",
   "box.pc.lessons_load.one": "1 lesson is still being loaded.",
   "box.pc.lessons_load.other": "{n} lessons are still being loaded."

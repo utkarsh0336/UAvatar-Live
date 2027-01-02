@@ -38,7 +38,10 @@ $memory = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
 if ($memory -lt 3.5GB) { Write-Host "This PC has little memory ($([math]::Round($memory / 1GB, 1)) GB). It may be slow with a whole class." }
 
 Write-Host "The program is copied to $To ..."
-foreach ($part in "program", "python", "packages", "postgres") {
+$parts = @("program", "python", "packages", "postgres")
+$ear = Test-Path (Join-Path $PSScriptRoot "speech")  # packed with --ear: this PC then hears spoken questions in English
+if ($ear) { $parts += "speech" }
+foreach ($part in $parts) {
     & robocopy (Join-Path $PSScriptRoot $part) (Join-Path $To $part) /MIR /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
     if ($LASTEXITCODE -ge 8) { Stop-Here "$part could not be copied. Is the stick still in?" }
 }
@@ -48,6 +51,7 @@ Copy-Item (Join-Path $PSScriptRoot "files.json") $To
 # box.cmd: the words start, stop, seal, look, sync and remove, with the Python and the database of this folder and no other
 $lines = @("@echo off", "setlocal", "set `"UAVATAR_SCHOOL_HOME=%~dp0`"", "set `"UAVATAR_BOX=%~dp0box`"", "set `"UAVATAR_BOX_WORD=%~f0`"", "set `"PYTHONPATH=%~dp0program;%~dp0packages`"", "set PYTHONUTF8=1", "set PYTHONUNBUFFERED=1",
            "set PYTHONNOUSERSITE=1", "set PYTHONDONTWRITEBYTECODE=1", "cd /d `"%~dp0program`"", "if `"%1`"==`"check`" (`"%~dp0python\python.exe`" -m school.boxed.pack --check `"%~dp0.`") else (`"%~dp0python\python.exe`" -m school.boxed %*)")
+if ($ear) { $lines = $lines[0..1] + "set `"UAVATAR_BOX_EAR=%~dp0speech`"" + $lines[2..($lines.Count - 1)] }
 [IO.File]::WriteAllLines($box, $lines, [Text.Encoding]::ASCII)
 
 Write-Host "Every file is looked at ..."

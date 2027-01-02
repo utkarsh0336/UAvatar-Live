@@ -755,10 +755,11 @@ def lesson_script(id: UUID, me: Person = need("teacher", "school_admin", "studen
     filmed = {s["text"] for f in made["films"] for s in f["sentences"]}
     practice = [w for w, on in (("clock", row["teacher"] == "practice"), ("voice", made["voice"] == "practice"), ("silent", not made["voice"]), ("lips", not made["films"]), ("films", bool(made["films"])),
                                 ("answers", bool(made["films"]) and not all(a in filmed for q in made["questions"] for a in q["answer"])), ("pictures", not look["found"])) if on]
+    can = teacher.by_kind(row["teacher"], row["trainer_id"] or "eitan").can()
     return {k: v for k, v in made.items() if k not in ("look", "questions", "sayings")} | {
         "own": {"language": reads, "direction": direction(reads), "said": said} if said else None,
         "teacher": {"name": row["avatar_name"] or look["name"], "ai": True, "kind": row["teacher"], "clips": look["clips"], "poses": look["poses"], "tips": look.get("tips", {}),
-                    "heads": look.get("heads", {}), "practice": practice, "hears": made["language"] in teacher.by_kind(row["teacher"], row["trainer_id"] or "eitan").can().get("hears", [])}}
+                    "heads": look.get("heads", {}), "practice": practice, "hears": made["language"] in can.get("hears", [])} | ({"this_pc": here} if (here := teacher.of_this_pc(can, made["language"])) else {})}
 
 
 @router.get("/sessions/{id}/teacher/{path:path}")

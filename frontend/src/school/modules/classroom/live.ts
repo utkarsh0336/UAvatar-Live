@@ -84,7 +84,9 @@ export interface Script {
   still: Record<"listen" | "wait" | "aside", { clip: string; pose: string }>;
   not_sure: { say: string; audio: string };
   own_lesson: boolean;
-  teacher: { name: string; ai: boolean; kind: string; clips: Record<string, string>; poses: Record<string, string>; tips?: Record<string, [number, number]>; heads?: Record<string, Head>; hears?: boolean; practice: string[] };
+  teacher: { name: string; ai: boolean; kind: string; clips: Record<string, string>; poses: Record<string, string>; tips?: Record<string, [number, number]>; heads?: Record<string, Head>; hears?: boolean; practice: string[];
+    /** Only on a classroom PC with an ear and a voice of its own: whether it speaks the language of this lesson, and whether it hears it (`language`: not this one; `away`: not now). */
+    this_pc?: { voice: boolean; ear: "yes" | "language" | "away" } };
 }
 export interface Said {
   text: string;

@@ -41,7 +41,7 @@ def test_what_was_changed_moved_or_cut_does_not_open(tmp_path):
     seal.write(file, key, "a", b"Noam" * 600_000)
     whole = file.read_bytes()
     step = seal.PIECE + seal.OVER
-    for wrong in (whole[:200] + b"x" + whole[201:], whole[:len(seal.MAGIC) + step], whole[:-3], whole[:len(seal.MAGIC)] + whole[len(seal.MAGIC) + step:], b"other" + whole):
+    for wrong in (whole[:200] + bytes([whole[200] ^ 1]) + whole[201:], whole[:len(seal.MAGIC) + step], whole[:-3], whole[:len(seal.MAGIC)] + whole[len(seal.MAGIC) + step:], b"other" + whole):
         file.write_bytes(wrong)
         with pytest.raises(seal.Broken):
             seal.read(file, key, "a")

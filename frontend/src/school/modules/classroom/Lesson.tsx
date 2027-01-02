@@ -367,9 +367,15 @@ const withFace = (s: Script): Script => ({ ...s, teacher: { ...s.teacher, practi
 /** The labels under the stage: what of him is only practice, said plainly (RULES: practice is labelled as practice). */
 export function Practice({ script, answer = "" }: { script?: Script; answer?: string }) {
   const { t } = useTexts();
-  const all = [...(script?.teacher.practice ?? []), ...(answer ? [answer] : [])];
-  if (!all.length) return null;
-  return <p className="cl-practice">{t("classroom.practice.title")} {all.map((p) => t(`classroom.practice.${p}`)).join(" · ")}</p>;
+  const all = [...(script?.teacher.practice ?? []), ...(answer ? [answer] : [])], pc = script?.teacher.this_pc;
+  // A classroom PC without internet: whose voice says what nobody recorded, and what to do where it does not hear
+  const here = pc ? [...(pc.voice ? [t("classroom.this_pc.voice")] : []), ...(pc.ear === "yes" ? [] : [t(`classroom.this_pc.${pc.ear}`)])] : [];
+  return (
+    <>
+      {all.length > 0 && <p className="cl-practice">{t("classroom.practice.title")} {all.map((p) => t(`classroom.practice.${p}`)).join(" · ")}</p>}
+      {here.length > 0 && <p className="cl-practice">{here.join(" ")}</p>}
+    </>
+  );
 }
 
 /** Maths stays one piece from left to right, also inside a sentence in Hebrew or Arabic: "נבדוק: 3x + 5 = 20". */

@@ -21,6 +21,7 @@ HERE = re.compile(r"""^/(classroom/(sessions|sessions/[\w/.-]+|ticket|join)     
                         |people/(sign-in|factor|enrol|sign-out)
                         |languages/mine
                         |camera/classes/[0-9a-f-]+/(start|count|stop)|camera/sessions/[0-9a-f-]+/count)$""", re.X)
+EAR = "/classroom/ear"  # a student says an answer instead of typing it: only on a box with an ear (speech.py). It writes nothing
 NO = json.dumps({"say": "This can only be changed in the school's own place on the internet, not on the box of a classroom.", "do": "Open the school's address there. The box gets it by itself.",
                  "code": "only_centre"}).encode()
 mimetypes.add_type("text/javascript", ".js")
@@ -30,8 +31,8 @@ mimetypes.add_type("image/webp", ".webp")
 class Box:
     """`pages`: the folder with the built pages, or for a try-out the address of the service that makes them (http://127.0.0.1:5350)."""
 
-    def __init__(self, service, pages: str, say) -> None:  # noqa: ANN001
-        self.service, self.pages, self.say = service, pages, say
+    def __init__(self, service, pages: str, say, ear: bool = False) -> None:  # noqa: ANN001
+        self.service, self.pages, self.say, self.ear = service, pages, say, ear
         self.folder = None if pages.startswith("http://127.0.0.1") else Path(pages).resolve()
         self.maker = httpx.AsyncClient(base_url=pages, timeout=30) if self.folder is None else None
 
@@ -41,7 +42,7 @@ class Box:
         path = scope["path"]
         if path == CALLS or path.startswith(CALLS + "/"):
             inner = path[len(CALLS):] or "/"
-            if scope["type"] == "http" and scope["method"] not in ("GET", "HEAD", "OPTIONS") and not HERE.match(inner):
+            if scope["type"] == "http" and scope["method"] not in ("GET", "HEAD", "OPTIONS") and not HERE.match(inner) and not (self.ear and inner == EAR):
                 return await Response(NO, 409, media_type="application/json")(scope, receive, send)
             return await self.service(scope | {"path": inner, "raw_path": scope.get("raw_path", b"")[len(CALLS):] or b"/"}, receive, send)
         if scope["type"] != "http":

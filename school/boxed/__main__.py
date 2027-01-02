@@ -30,7 +30,8 @@ from urllib.request import urlopen
 from school import prepare
 from school.settings import REPO
 
-from .place import Place, disk, usual
+from . import speech
+from .place import Place, disk, free, usual
 
 EVERY_UP, EVERY_DOWN, EVERY_LESSONS, LONGEST = 5, 60, 900, 120  # seconds. Without a line: 5, 10, 20 ... 120
 VERSION = "2027-01-01"
@@ -86,14 +87,17 @@ def start(place: Place) -> int:
         say("The last end of the box still seals its disk. Try it again in a minute.")
         return 1
     about, key = place.read(), place.key()
-    for old in ("stop", "failed", "running"):
+    for old in ("stop", "failed", "running", speech.NOTE):
         (place.folder / old).unlink(missing_ok=True)
     place.begins("box", os.getpid())
     closer = subprocess.Popen([sys.executable, "-m", "school.boxed", "--folder", str(place.folder), "_close"], cwd=REPO, stdin=subprocess.PIPE,
                               **({"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}))
-    code = 1
+    code, ear, at = 1, None, 9  # port 9: nobody is there, and the class reads and types
     try:
         place.begins("seal", closer.pid)
+        if folder := speech.folder():  # an ear and a voice, only where the stick had them. They load while the database starts
+            at = free()
+            ear = speech.begin(folder, at, place.folder / speech.NOTE, place.folder / "open")
         from psycopg.conninfo import make_conninfo
 
         from school.db import SERVICE
@@ -101,13 +105,15 @@ def start(place: Place) -> int:
         owner = place.start_database(key)
         os.environ |= {"SCHOOL_BOX": "1", "SCHOOL_DATABASE_OWNER": owner, "SCHOOL_DATABASE": make_conninfo(owner, user=SERVICE, password=key.part("service").hex()),
                        "UAVATAR_SCHOOL_DATA": str(place.folder), "UAVATAR_TRAINER_DATA": str(place.folder / "open"),
-                       "SCHOOL_KEY": base64.b64encode(key.part("school")).decode(), "SCHOOL_PORT": str(about["port"]), "SCHOOL_PAGE": str(about["port"]),
-                       "TRAINER_URL": "http://127.0.0.1:9", "HOME_PRACTICE_SCHOOL": "0"} | ({} if about["practice"] else {"SCHOOL_LIVE": "1"})
+                       "SCHOOL_KEY": base64.b64encode(key.part("school")).decode(), "SCHOOL_FILE_KEY": base64.b64encode(key.part("files")).decode(), "SCHOOL_PORT": str(about["port"]), "SCHOOL_PAGE": str(about["port"]),
+                       "TRAINER_URL": f"http://127.0.0.1:{at}", "HOME_PRACTICE_SCHOOL": "0"} | ({} if about["practice"] else {"SCHOOL_LIVE": "1"}) | ({"SCHOOL_BOX_EAR": "1"} if ear else {})
         code = serve(place, about, key)
     except (Exception, SystemExit) as e:
         (place.folder / "failed").write_text(f"{time.strftime('%Y-%m-%d %H:%M')} {why(e, about['port'])}", "utf-8")  # started by Windows, nobody sees a window: `look` tells it
         raise
     finally:
+        if ear:
+            speech.end(ear)
         closer.stdin.close()
         closer.wait()
     return code
@@ -135,10 +141,10 @@ def serve(place: Place, about: dict, key) -> int:  # noqa: ANN001
 
     def stands() -> dict:
         with db.pool().connection() as c:
-            return dict(c.execute("select name, room, waiting, refused, last, line, lessons, lessons_missing, disk from boxed.state").fetchone()) | {"box": True, "ok": True}
+            return dict(c.execute("select name, room, waiting, refused, last, line, lessons, lessons_missing, disk from boxed.state").fetchone()) | {"box": True, "ok": True} | speech.stands()
 
     tls = {"ssl_certfile": about["certificate"], "ssl_keyfile": about["certificate_key"]} if about["certificate"] and about["certificate_key"] else {}
-    server = uvicorn.Server(uvicorn.Config(app.Box(application(), about["pages"], stands), host="0.0.0.0" if tls else "127.0.0.1", port=about["port"], log_level="warning", proxy_headers=False, **tls))
+    server = uvicorn.Server(uvicorn.Config(app.Box(application(), about["pages"], stands, ear=bool(os.environ.get("SCHOOL_BOX_EAR"))), host="0.0.0.0" if tls else "127.0.0.1", port=about["port"], log_level="warning", proxy_headers=False, **tls))
     end = {"code": 0}
 
     def sign(name: str) -> bool:
@@ -280,6 +286,10 @@ def look(place: Place) -> int:
     say(f"\"{s['name']}\" of {about['school']}, room: {s['room'] or 'not chosen'}. It runs on port {about['port']}.")
     say(f"Line to the centre: {'yes' if s['line'] else 'no'}, last time {s['last'] or 'never'}. Still waiting: {s['waiting']} rows, refused: {s['refused']}.")
     say(f"Lessons that lie here: {s['lessons']}, still loading: {s['lessons_missing']}. Drive encrypted by Windows: {s['disk']}.")
+    if "ear" in s:
+        note = place.folder / speech.NOTE
+        say("Spoken questions: " + ("understood, in English." if s["ear"] == "works" else "the ear is still loading." if s["ear"] == "loading" else note.read_text("utf-8") if note.exists() else "the ear does not answer.")
+            + (" The voice for what nobody recorded: the one of this Windows." if s["voice"] else " This Windows has no voice for it: the class reads it."))
     return 0
 
 

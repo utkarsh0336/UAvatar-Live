@@ -25,6 +25,7 @@ The sign at the top of every page names the state in one word. Nobody has to cho
 | The AI teacher's live face | when a strong computer is rented for it; today as prepared | poor | **no** | **no** |
 | Presence ("I am here"), raised hands | at once | kept on the device, then sent | kept on the device, sent once when the line is back | at once |
 | Questions to the AI teacher | answered from the lesson and the school's books | slower | kept; the teacher gets them afterwards | answered when they were prepared in the lesson, or when a simple search finds it in the school's books; the others are kept for the teacher |
+| Asking the AI teacher aloud | where an ear is set up; today in English only | the same | no: type it, it is kept | in English, if the PC was packed with an ear; what nobody recorded is said by the voice of that PC, not by the teacher's own. Hebrew and Arabic: type it or choose a picture; the page says so |
 | Quiz in class: answering | at once | kept, then sent | the question on the screen can be answered; the next one comes only with the line | yes |
 | Quiz at home | yes | yes | yes, if it was open or loaded before, and has no time limit | not on the classroom PC |
 | Lessons in writing for a student | yes | yes | yes, loaded before by themselves | not on the classroom PC |
@@ -53,7 +54,7 @@ The live face is calculated by a strong graphics card far away, picture by pictu
 
 ## Setting one up
 
-1. On a PC with the project: build the pages (`npm run build:school` in `frontend/`), then `python -m school.boxed.pack <folder>`, and that folder onto a USB stick. It needs no internet afterwards except for the next step.
+1. On a PC with the project: build the pages (`npm run build:school` in `frontend/`), then `python -m school.boxed.pack <folder>`, and that folder onto a USB stick. It needs no internet afterwards except for the next step. With `--ear` behind it the classroom PC also hears spoken questions in English (`CLASSROOM-PC.md`, "An ear and a voice without internet"); without it nothing is different from before.
 2. Office: page "Connection and answers", "Add a classroom PC": name, room, classes. It shows a code; it works once, for 24 hours.
 3. On the classroom PC: `powershell -ExecutionPolicy Bypass -File install.ps1`. It asks for the address of the school and the code, and needs no administrator.
 4. The first time it loads its class and the lessons. `box.cmd look` says when everything is there, and why the last start did not work if it did not.

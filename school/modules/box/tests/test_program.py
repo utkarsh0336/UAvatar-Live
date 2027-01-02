@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import unittest.mock
 from pathlib import Path
 
 import pytest
@@ -162,6 +163,22 @@ def test_the_note_of_what_runs_goes_away_also_while_somebody_reads_it(cut):
     assert not cut.running.exists()
 
 
+def test_what_waits_in_the_browsers_of_a_real_room_is_sealed_too(cut, monkeypatch):
+    """GET /box/seal makes the key of a person from the key of the files (module box, api.py). A box is no practice PC, so that one has to come from the key of the box: else every answer lies open."""
+    from school import keys
+    cut.write(cut.read() | {"practice": False})
+    monkeypatch.setattr(Place, "start_database", lambda self, key: "postgresql://postgres:x@127.0.0.1:1/postgres")
+    found = []
+    monkeypatch.setattr(main, "serve", lambda place, about, key: found.append((keys.practice(), keys.ring("files"))) or 0)
+    for _ in range(2):
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop("SCHOOL_FILE_KEY", None)
+            assert main.start(cut) == 0
+    (real, one), (_, two) = found
+    assert not real and one == two and len(one[0]) >= 32, "the same one after every start, or a browser opens nothing any more"
+    assert one[0] not in (cut.key().part("school"), cut.key().part("service"), cut.key().part("database"))
+
+
 def test_remove_after_a_power_cut_says_that_something_may_still_wait(cut, capsys):
     assert main.remove(cut, lose=False) == 1 and cut.database.exists() and "--lose" in capsys.readouterr().out
     assert main.remove(cut, lose=True) == 0 and not cut.folder.exists()
@@ -221,9 +238,12 @@ def test_the_packed_program_runs_without_the_repository(tmp_path):
     env = {k: v for k, v in os.environ.items() if not k.startswith(("SCHOOL_", "UAVATAR_", "PYTHON", "TRAINER_"))}
     code = "import sys; sys.path[:0] = [sys.argv[1]]\nfrom school.app import application\nfrom school.boxed import app, sync, place, __main__\nimport school\nprint(school.__path__[0], len(application().openapi()['paths']))"
     # Also what a module takes from the trainer only when it is needed: a question in the class must not be the first to find that a file is missing. Not in a box: the check and the show of our PC.
-    later = sorted({(a, b.strip()) for f in (pack.REPO / "school").rglob("*.py") if "tests" not in f.parts and f.name not in ("show.py", "checks.py")
+    # The ear (boxed/speech.py) is a program of its own with packages of its own (numpy), which only a folder with --ear has: of what it takes only the files are looked for.
+    later = sorted({(a, b.strip()) for f in (pack.REPO / "school").rglob("*.py") if "tests" not in f.parts and f.name not in ("show.py", "checks.py") and f != pack.REPO / "school/boxed/speech.py"
                     for a, names in re.findall(r"^ +from (trainer[\w.]*) import ([\w, ]+)", f.read_text("utf-8"), re.M) for b in names.split(",")})
     assert ("trainer.checks.voice", "words") in later
+    ears = re.findall(r"^ +from (trainer[\w.]*) import", (pack.REPO / "school/boxed/speech.py").read_text("utf-8"), re.M)
+    assert "trainer.live.room" in ears and all((tmp_path / "program" / (a.replace(".", "/") + ".py")).is_file() or (tmp_path / "program" / a.replace(".", "/") / "__init__.py").is_file() for a in ears)
     code += "".join(f"\nfrom {a} import {b}" for a, b in later)
     said = subprocess.run([sys.executable, "-X", "utf8", "-c", code, str(tmp_path / "program")], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=240)
     assert said.returncode == 0, said.stderr[-1500:]
