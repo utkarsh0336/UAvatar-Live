@@ -15,6 +15,8 @@ import { Clip, classroom, drawBoard, Still, type Seen } from "./player/layers.ts
 import { Live, type At } from "./player/live.ts";
 import { CloseUp, closeAt, moodAt, type Speaks } from "./player/closeup.ts";
 import { LiveFace, type Spoken } from "./player/face.ts";
+import { groups, Place } from "./player/place.ts";
+import { BACK_IN, Loudness, SILENT_IN, SOFT_IN, SOFTER } from "./player/room.ts";
 import { headOf, OnBody } from "./player/onbody.ts";
 import { Behind, Change, choose, chosen, OnHisBody, prepareFilms, restBetween, SAME, sentenceOf, through, type Choice, type Sentence, type Speaking, type SpeakingFilm } from "./player/speaking.ts";
 import { fit, mayMove, prepare, saidAll, sceneAt, shows, standIn, stepBack, type Geometry, type Scene, type View } from "./player/scene.ts";
@@ -61,7 +63,7 @@ function words(lesson: Lesson, cue: Cue | null) {
 }
 
 /** What the page shows of a question. */
-const asked = ({ active, mic, now, say, heard, caption, problem, note, clear }: Asking) => ({ active, mic, now, say, heard, caption, problem, note, clear });
+const asked = ({ active, mic, now, say, heard, caption, written, problem, note, clear }: Asking) => ({ active, mic, now, say, heard, caption, written, problem, note, clear });
 
 export function TeacherPage() {
   const [address] = useState(() => window.location.hash.replace(/^#teacher\/?/, "").split("/"));
@@ -87,7 +89,9 @@ const NOTE_READ = 6000;
 
 function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loaded & { clips: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null), frame = useRef<HTMLDivElement>(null);
-  const clock = useRef({ t: 0, from: 0, since: 0, playing: false, waiting: false });
+  const clock = useRef({ t: 0, from: 0, since: 0, playing: false, waiting: false, stands: false });
+  const place = useRef(new Place()); // where speech and board go on after a question (player/place.ts)
+  const begins = useRef(new Map<string, number[]>()); // of each sentence that was cut: where its groups of words begin
   // The plan comes from the live session of the service, a few seconds ahead; the clock is here.
   const line = useRef<Live | null>(null);
   const [version, setVersion] = useState(0);
@@ -156,6 +160,27 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   // The sounds lie beside the lesson, one for each step. Only the next ones load: thirty sounds that load at once hold every connection, and then no clip can jump.
   const sounds = useMemo(() => new Map(lesson.steps.filter((s) => s.audio).map((s) => [s.id, Object.assign(new Audio(), { preload: "none", src: file(avatar.id, folder + s.audio) })])), [lesson, avatar.id, folder]);
   const voice = useRef<HTMLAudioElement | null>(null);
+  // Somebody may be speaking into the lesson (player/hearing.ts): its voice softer at once, silent as soon as it is a voice; then voice and pen stand still until it is clear what it was.
+  const loud = useMemo(() => {
+    let volume = 1;
+    return new Loudness({ get volume() { return volume; }, set volume(x) { volume = x; for (const s of sounds.values()) s.volume = x; } });
+  }, [sounds]);
+  calling.lesson = {
+    soft: () => loud.to(SOFTER, SOFT_IN),
+    stands: () => loud.to(0, SILENT_IN, () => (clock.current.stands = clock.current.playing)),
+    goesOn: () => {
+      if (clock.current.stands) Object.assign(clock.current, { stands: false, from: clock.current.t, since: performance.now() });
+      loud.to(1, BACK_IN);
+    },
+  };
+  /** Where the groups of words of this sentence begin: found in its sound, while the student's question is answered. */
+  const findGroups = (step: string) => {
+    if (begins.current.has(step)) return;
+    begins.current.set(step, lesson.steps.find((s) => s.id === step)?.parts.map((p) => p.at) ?? []);
+    const src = sounds.get(step)?.src;
+    if (src) void fetch(src).then((r) => r.arrayBuffer()).then((b) => new OfflineAudioContext(1, 1, 16000).decodeAudioData(b))
+      .then((s) => begins.current.set(step, groups(s.getChannelData(0), s.sampleRate))).catch(() => undefined); // then the parts of its step have to do
+  };
   // His speaking films (player/speaking.ts). Without them everything below that has to do with them does nothing.
   const spokenFilms = useMemo(() => chosen(base.films, clips), [base.films, clips]);
   // The plan of the session where it is there already, behind it the timeline of the lesson: so the camera is chosen from the beginning.
@@ -222,8 +247,8 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
    * In practice mode the still picture stands in, unless clips were asked for.
    */
   const moodClip = (t: number, speaks: boolean) => {
-    const now = performance.now() / 1000, asks = asking.mood && { id: asking.mood.id, seconds: now - asking.mood.since / 1000 };
-    const mood = ((!speaks || (asking.active && asking.mood?.small)) && (asking.active ? asks : clock.current.playing && moodAt(geometry.cues, t, calm))) || { id: calm, seconds: 0 };
+    const now = performance.now() / 1000, his = asking.attentive ?? asking.mood, asks = his && { id: his.id, seconds: now - his.since / 1000 };
+    const mood = (asking.attentive && asks) || ((!speaks || (asking.active && asking.mood?.small)) && (asking.active ? asks : clock.current.playing && moodAt(geometry.cues, t, calm))) || { id: calm, seconds: 0 };
     const of = (id: string) => avatar.expressions.find((e) => e.id === id && e.file && (clips || !e.practice));
     const one = (mood.seconds < ONE_CLIP && of(mood.id)) || of(calm);
     moodNow.current = one ? `mood ${one.id}` : "";
@@ -236,6 +261,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
 
   /** Which sentence sounds now, and how far it is: from the sound itself, because the lips follow it. */
   const spokenAt = (t: number): Spoken | null => {
+    if (asking.stands || clock.current.stands) return null; // his mouth is closed while he listens whether somebody speaks
     if (asking.active) return asking.voice && !asking.mic ? { id: asking.voice.id, seconds: asking.voice.seconds() } : null;
     if (!clock.current.playing || clock.current.waiting) return null;
     const cue = geometry.cues.filter((c) => c.what === "say" && c.at <= t).pop(), sound = cue && sounds.get(cue.step);
@@ -384,17 +410,20 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
     const tick = () => {
       const c = clock.current, planned = line.current?.until ?? 0;
       if (c.playing) {
+        if (c.stands) Object.assign(c, { from: c.t, since: performance.now() }); // somebody may be speaking: voice and pen stand still
         c.t = Math.min(geometry.length, c.from + (performance.now() - c.since) / 1000);
         // Further than the plan reaches: he waits there until the next plan comes.
         c.waiting = c.t > planned && planned < geometry.length - 0.01;
         if (c.waiting) Object.assign(c, { t: planned, from: planned, since: performance.now() });
       }
       let t = c.t;
-      const scene = sceneAt(geometry, board, moments, t);
+      const written = exact.current ? t : place.current.shows(t); // after a question the board is further than his voice, until he has said the cut words again
+      const scene = sceneAt(geometry, board, moments, written);
+      if (written > t) scene.say = geometry.cues.find((x) => x.what === "say" && x.at <= t && t < x.at + x.seconds) ?? null;
       // The voice: the sentence of this second plays from the right place; the clock follows it.
       const sound = scene.say ? sounds.get(scene.say.step) ?? null : null, playing = voice.current;
       if (playing && playing !== sound) playing.pause();
-      if (sound && c.playing && !c.waiting) {
+      if (sound && c.playing && !c.waiting && !c.stands) {
         const inside = t - scene.say!.at, over = saidAll(inside, sound);
         if (!over && (sound.paused || playing !== sound)) {
           if (inside > 0.12 || sound.currentTime > 0) sound.currentTime = inside; // at its beginning it stands already: to look for the place would only make it late
@@ -406,7 +435,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         }
       } else sound?.pause();
       voice.current = sound;
-      if (c.playing) line.current?.drawn(strokeAt(board, t));
+      if (c.playing) line.current?.drawn(strokeAt(board, written));
       if (c.playing && t >= geometry.length) c.playing = false;
       // Load the next movement and the next sentences early.
       for (const m of geometry.cues) if (m.what === "movement" && m.at + m.seconds > t && m.at < t + 3) {
@@ -420,7 +449,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         const s = cue.what === "say" && cue.at + cue.seconds > t && cue.at < t + 5 ? sounds.get(cue.step) : null;
         if (s && s.preload !== "auto") s.preload = "auto";
       }
-      const page = lookAt ?? pageAt(board, t), noteRead = noted.current.text === asking.note && performance.now() - noted.current.since > NOTE_READ;
+      const page = lookAt ?? pageAt(board, written), noteRead = noted.current.text === asking.note && performance.now() - noted.current.since > NOTE_READ;
       // With the setting "body" he is seen as half body before the board all the time; the large face comes only with its button, or with the setting "close".
       const inClose = asking.active ? asking.view !== "board" || noteRead : closeAt(geometry.cues, t, planned), own = speaks === "close" && inClose ? "close" : "board";
       // His small reactions. With the body only where he stands: no movement begins over his hand at the board.
@@ -437,7 +466,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
       const inFilm = !!him?.film && choice!.second !== null;
       const want = him || choice ? (choice!.camera === "near" ? "close" : "board") : view !== "auto" ? view : own;
       if (spokenFilms.length) restFilms(him?.film ?? null, films.stretches.find((s) => s.from <= t && t <= s.until)?.film ?? null);
-      if (choice && noted.current.text !== asking.note) noted.current = { text: asking.note, since: performance.now(), note: layNote(asking.note, board.pages[page], t, geometry.stage) };
+      if (choice && noted.current.text !== asking.note) noted.current = { text: asking.note, since: performance.now(), note: layNote(asking.note, board.pages[page], written, geometry.stage) };
       if (choice?.camera === "near" && him) {
         const [W] = stage, camera = choice.film?.camera ?? spokenFilms[0].camera, since = Math.min(choice.since, t), then = lookAt ?? pageAt(board, since);
         behind.draw(ctx, camera, 3, `${then} ${counted(board, since)}`, (on) => drawBoard(on, room, geometry.stage, board, then, since, [], [0, 0]));
@@ -447,21 +476,21 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
         change.forget();
         closeUp.draw(ctx, [stage[0], stage[1]], { who: poses.face, seconds: 0, head: geometry.poses.face?.head ?? null }, mood.clip, live);
       } else {
-        if (noted.current.text !== asking.note) noted.current = { text: asking.note, since: performance.now(), note: layNote(asking.note, board.pages[page], t, geometry.stage) };
+        if (noted.current.text !== asking.note) noted.current = { text: asking.note, since: performance.now(), note: layNote(asking.note, board.pages[page], written, geometry.stage) };
         const { note, since } = noted.current;
         const inPose = (who: unknown) => geometry.poses[Object.keys(poses).find((id) => poses[id] === who) ?? ""]?.head;
-        let seen = (him ? [him.seen] : seenAt(scene, c.playing)).map((x) => ({ ...x, who: inFilm ? x.who : onBody.put(x.who, headOf(x.who, inPose(x.who)), live) }));
+        let seen = (him ? [him.seen] : seenAt(scene, c.playing && !c.stands && written === t)).map((x) => ({ ...x, who: inFilm ? x.who : onBody.put(x.who, headOf(x.who, inPose(x.who)), live) }));
         let offset: [number, number] = him || (asking.active && asking.view) ? [0, 0] : scene.offset;
         { // he goes over softly from his film into the clip of a movement and back, and from one writing pose into the next: the camera stands still, so nothing of him may jump
           const [x, y] = offset, all = seen.map((s) => ({ ...s, frame: [s.frame[0] + x, s.frame[1] + y, s.frame[2], s.frame[3]] as Seen["frame"] })), key = him?.key ?? (all[0] && Object.values(poses).includes(all[0].who as Still) ? "still" : `move ${scene.movement?.id ?? scene.pose}`);
           offset = [0, 0];
           seen = [{ who: { ready: Promise.resolve(), draw: (on) => change.draw(on, all, key, "board", !!him || scene.soft, second, him ? null : scene.tip) }, seconds: 0, share: 1, frame: [0, 0, stage[0], stage[1]] }];
         }
-        drawBoard(ctx, room, geometry.stage, board, page, t, seen, offset, note && { note, seconds: (performance.now() - since) / 1000 });
+        drawBoard(ctx, room, geometry.stage, board, page, written, seen, offset, note && { note, seconds: (performance.now() - since) / 1000 });
       }
-      (window as unknown as { __teacher: unknown }).__teacher = { ...scene, view: want, asks: asking.active, mood: mood.id, camera: choice?.camera ?? "", film: him && { key: him.key, wanted: him.seen.seconds, shows: him.film ? filmClip(him.film).state().at : null }, face: live && !inFilm && { expression: live.expression, share: live.share, head: live.head }, page, pages: board.pages.length, strokes: board.pages[page].strokes.filter((s) => s.start <= t).length };
+      (window as unknown as { __teacher: unknown }).__teacher = { ...scene, view: want, asks: asking.active, mood: mood.id, camera: choice?.camera ?? "", film: him && { key: him.key, wanted: him.seen.seconds, shows: him.film ? filmClip(him.film).state().at : null }, face: live && !inFilm && { expression: live.expression, share: live.share, head: live.head }, page, pages: board.pages.length, strokes: board.pages[page].strokes.filter((s) => s.start <= written).length };
       setShown((s) => {
-        const next = { t: Math.round(t * 10) / 10, playing: c.playing, say: words(lesson, scene.say), view: want, page, pages: pageAt(board, t) + 1, face: face.label, ask: asked(asking) };
+        const next = { t: Math.round(t * 10) / 10, playing: c.playing, say: words(lesson, scene.say), view: want, page, pages: pageAt(board, written) + 1, face: face.label, ask: asked(asking) };
         return JSON.stringify(s) === JSON.stringify(next) ? s : next;
       });
       frameId = requestAnimationFrame(tick);
@@ -482,22 +511,37 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
   }, [sounds]);
 
   /** Stop happens here at once: the voice and the pen stop in this frame. The server hears of it after that. */
-  const go = (t: number, playing = clock.current.playing) => {
+  const go = (t: number, playing = clock.current.playing, keep = false) => {
     const was = clock.current.playing;
-    Object.assign(clock.current, { t, from: t, since: performance.now(), playing, waiting: false });
+    if (!keep && t !== clock.current.t) place.current.forget();
+    Object.assign(clock.current, { t, from: t, since: performance.now(), playing, waiting: false, stands: false });
+    const w = place.current.shows(t); // the pen may be further than his voice
     for (const s of sounds.values()) s.pause(); // also when it goes on: the sound of this sentence would pull the clock back to where it was
     setLookAt(null);
-    if (was && !playing) line.current?.send({ type: "pause", at: strokeAt(board, t) ?? { step: sceneAt(geometry, board, moments, t).step, part: 0, stroke: 0 } });
+    if (was && !playing) line.current?.send({ type: "pause", at: strokeAt(board, w) ?? { step: sceneAt(geometry, board, moments, w).step, part: 0, stroke: 0 } });
     if (!was && playing) line.current?.send({ type: "go_on" });
   };
+  const saidAt = (t: number) => geometry.cues.find((c) => c.what === "say" && c.at <= t + 0.01 && t < c.at + c.seconds) ?? null;
   buttons.current = {
     stop: () => {
-      go(clock.current.t, false);
-      return strokeAt(board, clock.current.t) ?? { step: sceneAt(geometry, board, moments, clock.current.t).step, part: 0, stroke: 0 };
+      const { t } = clock.current, w = place.current.shows(t);
+      go(t, false);
+      if (asking.parts.has("stop")) {
+        place.current.stops(t);
+        const now = saidAt(t);
+        if (now) findGroups(now.step);
+        loud.to(1, 0); // it stands still now, so nobody hears it
+      }
+      return strokeAt(board, w) ?? { step: sceneAt(geometry, board, moments, w).step, part: 0, stroke: 0 };
     },
     goOn: (how = "here") => {
       // After a turn of the call: where it stopped, at the beginning of the sentence that was cut, or with the next sentence (he lets the thought go).
       let { t } = clock.current;
+      if (asking.parts.has("stop") && how !== "next") { // from the exact place: the cut words again, the board as it stands
+        const now = saidAt(t), from = place.current.goesOn(t, how, now, (now && begins.current.get(now.step)) ?? []);
+        if (place.current.shows(from) > 0) go(from, true, true);
+        return;
+      }
       const says = geometry.cues.filter((c) => c.what === "say").sort((a, b) => a.at - b.at), now = says.filter((c) => c.at <= t + 0.01).pop();
       if (how === "again" && now && t < now.at + now.seconds) t = now.at;
       if (how === "next") t = says.find((c) => c.at > t + 0.01)?.at ?? t;
@@ -663,6 +707,7 @@ function Player({ avatar, lesson, geometry: base, practice, clips, folder }: Loa
                 [calling.voice && talk.t(`voice_${calling.voice}`), calling.door && talk.t(`door_${calling.door}`)].filter(Boolean).join(talk.lang === "ar" ? "؛ " : "; ")].filter(Boolean).join(" ")}
             </p>
           )}
+          {calling.open && shown.ask.written && <p className="tc-heard">{talk.t("written")}</p>}
           {calling.open && calling.heard && <p className="tc-heard">{talk.t("heard")} “<bdi>{calling.heard}</bdi>”</p>}
         </div>
       </section>

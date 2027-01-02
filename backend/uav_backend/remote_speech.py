@@ -208,8 +208,9 @@ class _Remote:
 
 
 class RemoteSTT(_Remote):
-    def __init__(self, port: int, fallback, log=print, max_failures: int = 2, timeout: float = 6.0, hints: str = ""):
-        super().__init__(port, fallback, log, max_failures, timeout, {"hints": hints} if hints else None)
+    def __init__(self, port: int, fallback, log=print, max_failures: int = 2, timeout: float = 6.0, hints: str = "", languages: bool = False):
+        super().__init__(port, fallback, log, max_failures, timeout, {**({"hints": hints} if hints else {}), **({"languages": True} if languages else {})} or None)
+        self.languages = languages
         self.there = (-1, bytearray(), None)  # the caller's present line, what the worker has of it, and over which connection it went
 
     @property
@@ -258,7 +259,10 @@ class RemoteSTT(_Remote):
                 if typ == b"T":
                     d = json.loads(p)
                     self.last_ms, self.used_remote, self.failures = d.get("ms"), True, 0
-                    return Transcript(d["text"], d["avg_logprob"], d["compression_ratio"], d["no_speech_prob"])
+                    said = Transcript(d["text"], d["avg_logprob"], d["compression_ratio"], d["no_speech_prob"], language=d.get("language", ""))
+                    if self.languages and not said.language and hasattr(self.fallback, "after"):  # a worker that knows only English: this computer hears what was no English
+                        return self.fallback.after(said, pcm16, sample_rate)
+                    return said
                 raise RuntimeError(json.loads(p).get("error", "error"))
             except Exception as e:  # noqa: BLE001
                 if self.conn.over:
@@ -266,6 +270,54 @@ class RemoteSTT(_Remote):
                 self._failed("STT", e)
         self.used_remote = False
         return self.fallback.transcribe(pcm16, sample_rate)
+
+
+    def rolling(self):
+        """What is asked while he still speaks (interim.py): over a line of its own, so that the last ear never waits for a guess."""
+        return There(self.conn.addr, languages=self.languages) if self.enabled else None
+
+
+class There:
+    """The rolling ear at the GPU. Its errors go to interim.RollingEar, which takes the ear of this computer then. They do not count as errors of the last ear."""
+
+    def __init__(self, addr: tuple[str, int], timeout: float = 2.0, languages: bool = False):
+        self.conn = _Conn(addr[1], addr[0], timeout, {"partials": True, **({"languages": True} if languages else {})})
+        self.ready = False
+        self.line, self.sent = None, 0
+
+    def open(self) -> None:
+        if not (self.conn.begin() or {}).get("partials"):
+            from .interim import OldWorker
+            raise OldWorker("the worker does not guess")
+        self.ready = True
+
+    def look(self, line: int, rev: int, sound: np.ndarray):
+        if line != self.line:
+            self.line, self.sent = line, 0
+        new = (np.clip(sound[self.sent:], -1, 1) * 32767).astype("<i2").tobytes()
+        number = struct.pack("<I", line & 0xFFFFFFFF)
+        with self.conn.lock:
+            if self.conn.sock is None:
+                raise ConnectionError("the line to the worker is closed")
+            try:
+                if new:
+                    self.conn.tell(b"U", number + new)
+                self.sent = len(sound)
+                self.conn.tell(b"I", number + struct.pack("<I", rev))
+                while True:  # an answer to a question before this one is of no use
+                    n, typ = struct.unpack("<Ic", self.conn._rx(5))
+                    d = json.loads(self.conn._rx(n - 1)) if typ == b"i" else self.conn._rx(n - 1) and {}
+                    if d.get("line") == line & 0xFFFFFFFF and d.get("rev") == rev:
+                        break
+            except (OSError, ConnectionError, struct.error):
+                self.conn.close_locked()
+                raise
+        if "error" in d:
+            raise RuntimeError(str(d["error"])[:200])
+        return str(d["text"]), int(d["stable"]), [(str(w), float(p)) for w, p in d["words"]], int(d["to"])
+
+    def close(self) -> None:
+        self.conn.close()
 
 
 class RemoteTTS(_Remote):

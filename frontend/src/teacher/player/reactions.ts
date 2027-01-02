@@ -40,13 +40,14 @@ export class Reactions {
   take(raw: unknown) {
     const m = readReaction(raw);
     if (!m || !this.session || m.session_id !== this.session || m.turn_id <= this.over || m.turn_id < this.newest) return;
-    const name = `${m.turn_id} ${m.clause_id} ${m.phase} ${m.reaction}`, more = raw as Record<string, unknown>;
+    const name = `${m.turn_id} ${m.clause_id} ${m.phase} ${m.reaction} ${m.line ?? ""} ${m.rev ?? ""}`, more = raw as Record<string, unknown>;
     if (this.known.has(name)) return;
     this.known.add(name);
     if (m.turn_id > this.newest) { // a newer turn ends what still waits of an older one
       this.newest = m.turn_id;
       this.waits = [];
     }
+    if (m.line) this.waits = this.waits.filter((w) => !w.line || w.line === m.line); // and a newer line of the student what waits of the one before
     if (m.phase !== "listening") this.spoken = m.turn_id;
     this.waits.push({ ...m, answer: text(more.answer), expression: text(more.expression), movement: text(more.movement) });
     this.waits.sort((a, b) => a.offset_samples / a.sample_rate - b.offset_samples / b.sample_rate);
@@ -65,6 +66,13 @@ export class Reactions {
       return false;
     });
     return now;
+  }
+
+  /** The ear has corrected itself: what waits for the words of this line from this clause on is not shown any more. Another talk: false. */
+  off(session: string, line: number, from: number): boolean {
+    if (!this.session || session !== this.session) return false;
+    this.waits = this.waits.filter((m) => m.line !== line || m.clause_id < from);
+    return true;
   }
 
   /** He was interrupted: nothing more of what he wanted to say. What he shows to the student who speaks now goes on. */

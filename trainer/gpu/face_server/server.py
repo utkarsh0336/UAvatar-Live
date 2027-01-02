@@ -1,8 +1,11 @@
 """The face server: one lesson at a time gets the pictures of the live face for the sound that it sends. It listens only on this computer; from outside it is reached
 through an SSH tunnel. It starts, stops and rents nothing.
 
-    python trainer/gpu/face_server/server.py <folder of live-face> <folder of live-face-ear> [--port 8803]
+    python trainer/gpu/face_server/server.py <folder of live-face> <folder of live-face-ear> [--port 8803] [--fast all|no-fp8|slow] [--kept <folder>]
     python trainer/gpu/face_server/server.py --drawn [--port 0]                                              for the tests: no graphics card, no face
+
+--fast (or TRAINER_FACE_FAST): the way in which he is drawn, "all" when nothing is said. If it cannot be taken here, the next slower one is, and every lesson hears which one it
+has and why (ways.py). --kept: what was compiled is kept there, so that the next start does not compile again. Everything is compiled before the line "ready".
 
 Then TRAINER_FACE=127.0.0.1:8803 for the service. Every message is: length (4 bytes, little endian), one letter, content.
 
@@ -12,7 +15,7 @@ Then TRAINER_FACE=127.0.0.1:8803 for the service. Every message is: length (4 by
                        E {"turn"}                                 that was all of its sound
                        X {"expression"}                           another mood, from the next pictures on, without a jump
                        C {"turn"}                                 this sentence is not wanted any more
-    from the server    M {"type": "hello" | "ready" | "turn_done" | "problem", ...}
+    from the server    M {"type": "hello" | "ready" | "turn_done" | "problem", ...}       hello: {"renderer", "side", "way", "why"}
                        F turn, number of the picture (4 bytes each), mood, newline, JPEG
 
 The protocol of benchmark/flashhead/pod/fh_stream_server.py, made smaller: between the sentences the pages show the clip of his mood, so there are no idle pictures here.
@@ -22,8 +25,11 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -32,6 +38,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import ways
 from engine import SIDE, STEP, Drawn, FlashHead
 from PIL import Image
 
@@ -52,8 +59,8 @@ class Turn:
 class Lesson:
     """One connection. This thread draws, a second one listens: a stop is heard while a picture is being made."""
 
-    def __init__(self, line: socket.socket, engine) -> None:
-        self.line, self.engine = line, engine
+    def __init__(self, line: socket.socket, engine, way: str = "", why: str = "") -> None:
+        self.line, self.engine, self.way, self.why = line, engine, way, why
         self.news, self.sending, self.open = threading.Condition(), threading.Lock(), True
         self.pictures: deque[tuple[dict, bytes]] = deque()
         self.turns: deque[Turn] = deque()
@@ -125,7 +132,7 @@ class Lesson:
     def run(self) -> None:
         threading.Thread(target=self.listens, daemon=True).start()
         try:
-            self.say("hello", renderer=self.engine.name, side=SIDE)
+            self.say("hello", renderer=self.engine.name, side=SIDE, way=self.way, why=self.why)
             while self.open:
                 with self.news:
                     self.news.wait_for(lambda: self.pictures or self.turns or not self.open)
@@ -152,8 +159,8 @@ class Lesson:
         mood = about["expression"]
         if about.get("same_as"):
             self.engine.same(mood, about["same_as"])
-        else:
-            self.engine.take(mood, Image.open(io.BytesIO(png)))
+        else:  # the first picture of a lesson begins anew: nothing of the lesson before it, or of another person, goes on moving
+            (self.engine.take if self.moods else self.engine.anew)(mood, Image.open(io.BytesIO(png)))
         self.moods.append(mood)
         if not self.pictures:
             self.say("ready", expressions=self.moods)
@@ -182,16 +189,73 @@ class Lesson:
             self.say("turn_done", turn=turn.id)
 
 
-def main() -> None:
+# --- the engine ---
+def loaded(v: argparse.Namespace):
+    """The engine, and the way that it has. A way that breaks while it loads or compiles: this program begins again with the next one, in the same process number, so that
+    nothing of the first one is left on the card. Only the slowest may end the server."""
+    way, why = ways.first(v.fast, v.model, v.why)
+    pack = None
+    try:
+        if v.kept:
+            log("STEP unpacking")
+            pack = ways.Pack(v.kept, ways.belongs_to(v.model, way))
+            pack.unpack()
+        log("STEP loading")
+        engine = FlashHead(v.model, v.ear, fast=way)
+        log("STEP warming" if pack and pack.found else "STEP compiling")
+        engine.warm()
+    except Exception as e:  # noqa: BLE001 - whatever breaks in a faster way: the lesson gets a slower one, and says it
+        lower = ways.below(way)
+        if lower is None:
+            raise
+        said = f"{type(e).__name__}: {str(e).splitlines()[0][:200] if str(e) else ''}".rstrip(": ")
+        log(f"{ways.SAYS[way]}: {said}. The next one: {ways.SAYS[lower]}")
+        begin_again(lower, v.why or f"{ways.SAYS[way]}: {said}")
+    if pack:
+        log("STEP packing")
+        pack.keep()
+        if pack.said:
+            log(f"What was compiled: {pack.said}")
+    engine.name = f"{engine.name}, {ways.SAYS[way]}"  # the page and the log of a lesson show it
+    return engine, way, why
+
+
+def begin_again(way: str, why: str) -> None:
+    words, skip = [], False
+    for w in sys.argv[1:]:
+        if not skip and w not in ("--fast", "--why"):
+            words.append(w)
+        skip = not skip and w in ("--fast", "--why")
+    call = [sys.executable, "-X", "utf8", os.path.abspath(__file__), *words, "--fast", way or "slow", "--why", why]
+    sys.stdout.flush()
+    if os.name == "nt":  # no exec there, and no card that is large enough: only so that it ends in an order
+        sys.exit(subprocess.call(call))
+    os.closerange(3, 4096)  # also the lines to the card
+    os.execv(call[0], call)
+
+
+def words() -> argparse.Namespace:
     a = argparse.ArgumentParser(description="The face server of the Avatar Trainer.")
     a.add_argument("model", type=Path, nargs="?")
     a.add_argument("ear", type=Path, nargs="?")
     a.add_argument("--port", type=int, default=8803)
     a.add_argument("--drawn", action="store_true")
+    a.add_argument("--fast", choices=["all", "no-fp8", "slow"], default=os.environ.get("TRAINER_FACE_FAST") or "all")
+    a.add_argument("--kept", type=Path)
+    a.add_argument("--why", default="", help="written by this program itself when it begins again with a slower way")
     v = a.parse_args()
     if not v.drawn and not (v.model and v.ear):
         a.error("The folders of live-face and live-face-ear are missing.")
-    engine = Drawn() if v.drawn else FlashHead(v.model.resolve(), v.ear.resolve())
+    v.fast = "" if v.fast == "slow" else v.fast
+    for name in ("model", "ear", "kept"):  # the engine goes into the folder of its code
+        if getattr(v, name):
+            setattr(v, name, getattr(v, name).resolve())
+    return v
+
+
+def main() -> None:
+    v = words()
+    engine, way, why = (Drawn(), "drawn", "") if v.drawn else loaded(v)
     with socket.create_server(("127.0.0.1", v.port)) as door:
         log(f"{engine.name}: ready on 127.0.0.1:{door.getsockname()[1]}")
         lesson = work = None
@@ -201,7 +265,7 @@ def main() -> None:
             if lesson:  # the newest one counts: a page that was loaded again takes the place of the old one
                 lesson.end()
                 work.join()
-            lesson = Lesson(line, engine)
+            lesson = Lesson(line, engine, way, why)
             work = threading.Thread(target=lesson.run, daemon=True)
             work.start()
 

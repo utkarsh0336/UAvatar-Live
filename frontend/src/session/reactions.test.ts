@@ -115,3 +115,58 @@ test("two calls at once know nothing of each other", () => {
   other.take(said({ session_id: "s2", reaction: "slow_lids" }));
   assert.deepEqual([a.shown.map((s) => s[2]), b.shown], [["nod"], ["soft_concern", "slow_lids"]]);
 });
+
+// ---------- while he still speaks (docs/STRICT_INTERACTION.md): a line has a number, and a guess may be taken back
+const guess = (line: number, clause_id: number, rev: number, more: Partial<ReactionMessage> = {}) => said({ turn_id: 6, line, clause_id, rev, stable: 16000, offset_samples: 16000, reaction: "warm_smile", ...more });
+
+test("a line: its number, the guess and the sure part come through; a wrong number of the line is of no use", () => {
+  assert.deepEqual(readReaction(guess(2, 1, 4)), { ...guess(2, 1, 4) });
+  for (const no of [{ line: 0 }, { line: 1.5 }, { line: "2" }, { rev: -1 }]) assert.equal(readReaction({ ...guess(2, 1, 4), ...no }), null);
+  assert.equal(readReaction({ ...guess(2, 1, 4), clock: "output", phase: "speaking" }), null, "a line belongs to the caller's sound");
+});
+
+test("a line: a prepared answer that is thrown away unheard takes nothing of it along, for the person only went on", () => {
+  const c = call(0, 16000);
+  c.all.take(guess(1, 0, 1));
+  c.all.cut(6);
+  c.all.take(guess(1, 1, 2, { reaction: "nod" }));
+  assert.deepEqual(c.shown.map((x) => x[2]), ["warm_smile", "nod"]);
+});
+
+test("a line: a new one ends what waits of the one before, and nothing old comes later", () => {
+  const c = call(0, 16000);
+  c.all.take(guess(1, 0, 1, { offset_samples: 24000 })); // not yet
+  c.all.begins(2);
+  c.speaks(1);
+  c.all.take(guess(1, 1, 9));
+  assert.deepEqual([c.shown, c.all.waiting], [[], 0]);
+  c.all.take(guess(2, 0, 1));
+  assert.equal(c.shown.length, 1);
+});
+
+test("a line: an older guess after a newer one is dropped; the same clause again is shown once, unless it was taken back", () => {
+  const c = call(0, 16000);
+  c.all.take(guess(1, 0, 5));
+  c.all.take(guess(1, 1, 4, { reaction: "nod" }));
+  c.all.take(guess(1, 0, 6));
+  assert.deepEqual(c.shown.map((x) => x[2]), ["warm_smile"]);
+  c.all.off(1, 0);
+  c.all.take(guess(1, 0, 7));
+  assert.deepEqual(c.shown.map((x) => x[2]), ["warm_smile", "warm_smile"]);
+  c.all.take(guess(1, 1, 8, { reaction: "nod", offset_samples: 24000 }));
+  c.all.take(guess(1, 2, 8, { reaction: "focused", offset_samples: 24000 }));
+  c.all.off(1, 2);
+  c.speaks(0.6);
+  assert.deepEqual(c.shown.map((x) => x[2]), ["warm_smile", "warm_smile", "nod"], "only from that clause on");
+});
+
+test("a line: after mute, an interruption of his answer or the end nothing of it is shown, and the next line counts again", () => {
+  const c = call(0, 16000);
+  c.all.take(guess(3, 0, 1, { offset_samples: 24000 }));
+  c.all.over();
+  c.all.take(guess(3, 1, 2));
+  c.speaks(1);
+  assert.deepEqual(c.shown, []);
+  c.all.take(guess(4, 0, 1));
+  assert.equal(c.shown.length, 1);
+});

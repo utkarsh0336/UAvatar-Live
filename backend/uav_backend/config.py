@@ -13,6 +13,17 @@ DEFAULT_ENV_PATH = BACKEND_DIR / ".env"
 SECRET_KEYS = {"GROQ_API_KEY", "SESSION_SECRET"}
 MODELS = Path.home() / ".cache" / "uavatar-live" / "models"
 PRIVATE = Path.home() / "Documents" / "UAvatar-private"
+PARTS = ("listen", "stop", "pause", "languages", "manner")  # of UAV_INTERACTION and SOFIA_INTERACTION (docs/STRICT_INTERACTION.md)
+
+
+def parts_of(name: str, text: str) -> tuple[str, ...]:
+    """"listen, stop" or "all" -> the parts, always in the same order. Empty, "0" and "off": none. A word that is no part is refused at the start: nobody should think that something is on."""
+    words = [w for w in text.lower().replace(";", ",").replace(" ", ",").split(",") if w]
+    if not words or words in (["0"], ["off"], ["none"]):
+        return ()
+    if wrong := [w for w in words if w not in PARTS and w != "all"]:
+        raise ValueError(f"{name}: there is no part {wrong[0]!r}; the parts are {', '.join(PARTS)}, or all")
+    return tuple(p for p in PARTS if p in words or "all" in words)
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -43,6 +54,7 @@ class Settings:
     whisper_model_dir: str = ""
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
+    whisper_languages_dir: str = ""  # a Whisper of many languages (small, MIT); loaded only with the part "languages" of UAV_INTERACTION
     kokoro_model: str = ""
     kokoro_voices: str = ""
     kokoro_voice: str = "af_heart"
@@ -92,6 +104,8 @@ class Settings:
     brain_topics: bool = True            # with KNOWLEDGE: the language model names the topic of an open turn, a card speaks (topics.py; rollback: BRAIN_TOPICS=0)
     sees: bool = False                   # SEES=1: after the visitor's yes his own browser says what he does: nods, looks away (seeing.py). No picture leaves it. Needs KNOWLEDGE
     reactions: bool = False              # UAV_REACTIONS=1: nods, smiles and the voice follow what was said (reactions.py, docs/REACTIONS.md); needs KNOWLEDGE. Off: as before, to the last byte
+    interaction: tuple = ()              # UAV_INTERACTION=listen,stop,pause,languages,manner or all: he listens while the person speaks (docs/STRICT_INTERACTION.md); needs KNOWLEDGE. Empty: as before, to the last byte
+    interaction_log: bool = False        # UAV_INTERACTION_LOG=1: with it, the times that the page has measured go into the log of the server; numbers only
     public_calls: bool = False           # PUBLIC_CALLS=1: 2-minute calls for visitors without an account (visitors.py); needs KNOWLEDGE
     public_call_s: int = 120
     public_calls_a_day: int = 3          # of one browser and one address; the page says 3
@@ -106,6 +120,7 @@ class Settings:
     sofia_ollama: str = "http://127.0.0.1:11634"
     sofia_per_minute: int = 6  # questions of one visitor
     sofia_spoken_dir: str = ""  # a private folder with spoken sentences of the cards (python -m uav_backend.sofia_live speak)
+    sofia_interaction: tuple = ()  # SOFIA_INTERACTION=listen,stop,pause,languages,manner or all: Sofia listens while the visitor speaks (docs/STRICT_INTERACTION.md); empty: as before, to the last byte
 
     @property
     def hosted(self) -> bool:
@@ -132,6 +147,7 @@ class Settings:
             "knowledge": self.knowledge,
             "sees": self.sees,
             **({"reactions": True} if self.reactions else {}),
+            **({"interaction": list(self.interaction)} if self.interaction else {}),
         }
 
 
@@ -148,11 +164,13 @@ def load_settings(env_path: Path | None = None) -> Settings:
         val = v.get(key, "")
         return val if val != "" else default
 
+    interaction = parts_of("UAV_INTERACTION", get("UAV_INTERACTION", ""))
     return Settings(
         sofia_live=get("SOFIA_LIVE", "0") == "1",
         sofia_voice_dir=get("SOFIA_VOICE_DIR", ""),
         sofia_per_minute=int(get("SOFIA_PER_MINUTE", "6")),
         sofia_spoken_dir=get("SOFIA_SPOKEN_DIR", ""),
+        sofia_interaction=parts_of("SOFIA_INTERACTION", get("SOFIA_INTERACTION", "")),
         sofia_ollama="" if (small := get("SOFIA_OLLAMA", "http://127.0.0.1:11634")) == "off" else small,  # off: her prepared lines and the cards, no free talk
         llm_provider=get("LLM_PROVIDER", "groq").lower(),
         groq_api_key=v.get("GROQ_API_KEY", ""),
@@ -164,6 +182,7 @@ def load_settings(env_path: Path | None = None) -> Settings:
         whisper_model_dir=get("WHISPER_MODEL_DIR", str(MODELS / "whisper" / "base.en")),
         whisper_device=get("WHISPER_DEVICE", "cpu"),
         whisper_compute_type=get("WHISPER_COMPUTE_TYPE", "int8"),
+        whisper_languages_dir=get("WHISPER_LANGUAGES_DIR", str(MODELS / "whisper" / "small")),
         kokoro_model=get("KOKORO_MODEL", str(MODELS / "kokoro" / "kokoro-v1.0.onnx")),
         kokoro_voices=get("KOKORO_VOICES", str(MODELS / "kokoro" / "voices-v1.0.bin")),
         kokoro_voice=get("KOKORO_VOICE", "af_heart"),
@@ -210,7 +229,9 @@ def load_settings(env_path: Path | None = None) -> Settings:
         voice_ready_dir=get("VOICE_READY_DIR", str(PRIVATE / "live-avatars/voices-ready")),
         voice_kept_dir=get("VOICE_KEPT_DIR", ""),
         sees=get("SEES", "0").strip().lower() in ("1", "true", "yes", "on"),
-        reactions=get("UAV_REACTIONS", "0").strip().lower() in ("1", "true", "yes", "on"),
+        reactions=get("UAV_REACTIONS", "0").strip().lower() in ("1", "true", "yes", "on") or "listen" in interaction,  # the part brings them along
+        interaction=interaction,
+        interaction_log=get("UAV_INTERACTION_LOG", "0").strip().lower() in ("1", "true", "yes", "on"),
         public_calls=get("PUBLIC_CALLS", "0").strip().lower() in ("1", "true", "yes", "on"),
         public_call_s=max(30, int(get("PUBLIC_CALL_S", "120"))),
         public_calls_a_day=max(1, int(get("PUBLIC_CALLS_A_DAY", "3"))),

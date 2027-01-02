@@ -4,7 +4,7 @@
  * compared at the size at which the screen shows both, in the pictures of the voice too, and without waiting for the graphics card.
  * The numbers come first (tested), then the drawing.
  */
-import { FLOW, flow } from "./bend.ts";
+import { FLOW, flow, quickFlow } from "./bend.ts";
 import { CRISP, spread } from "./crisp.ts";
 
 export interface Look {
@@ -155,6 +155,7 @@ export class Match {
   private gl: Drawing | null = null;
   private bend: Drawing | null = null;
   private still: Float32Array | null = null;
+  private plain: HTMLCanvasElement | null = null; // the photo as `between` uses it
 
   /** `part`: the square of the photo that the live picture shows, as parts of its width, height and width. `bends`: his picture may be bent (between), never that of a real person. */
   constructor(url: string, part: { x: number; y: number; width: number } = { x: 0, y: 0, width: 1 }, bends = false) {
@@ -190,6 +191,7 @@ export class Match {
     b.viewport(0, 0, side, side);
     b.activeTexture(b.TEXTURE1);
     b.texImage2D(b.TEXTURE_2D, 0, b.RGBA, b.RGBA, b.UNSIGNED_BYTE, still);
+    this.plain = still;
     this.between(still, new Float32Array(2 * FLOW * FLOW), 1); // the first use of a program stops the page for a moment: here, before it is needed
   }
 
@@ -236,22 +238,47 @@ export class Match {
     });
   }
 
+  /** Where the face is in his clips is known (steer.ts): he may be bent, though the page has no picture of its own for him. */
+  mayBend(): void {
+    if (this.bend || !this.image) return;
+    this.prepare();
+    this.fit(this.side);
+  }
+  /** The way from one live picture to another one of the same size. */
+  wayTo(from: Picture, to: Picture): Float32Array | null {
+    return this.bends && this.still ? quickFlow(this.light(from, 0, 0, from.height), this.light(to, 0, 0, to.height)) : null;
+  }
+
   /** His picture can be bent: then no change needs a blink. */
   get bends(): boolean {
     return !!this.bend && !this.bend.g.isContextLost();
   }
 
   /** The way from the photo to this picture, for between(). Null: it is no picture of the photo, or he may not be bent. */
-  way(picture: Picture): Float32Array | null {
-    return this.still && this.bends && this.away(picture) ? flow(this.light(picture, 0, 0, picture.width), this.still) : null;
+  way(picture: Picture, quick = false): Float32Array | null {
+    return this.still && this.bends && this.away(picture) ? (quick ? quickFlow : flow)(this.light(picture, 0, 0, picture.width), this.still) : null;
+  }
+
+  /** What `between` ends in: the page's own resting picture as it is just now (the whole portrait), a live picture (`square`), or again the photo. */
+  ends(whole: HTMLCanvasElement | null, square = false): void {
+    if (!this.bend || !this.bends || !this.image || !this.plain) return;
+    const { g } = this.bend, { from, x, y, side } = this.image, k = whole ? whole.width / from.naturalWidth : 1;
+    let now = this.plain;
+    if (whole) {
+      now = Object.assign(document.createElement("canvas"), { width: this.side, height: this.side });
+      if (square) now.getContext("2d")?.drawImage(whole, 0, 0, this.side, this.side);
+      else now.getContext("2d")?.drawImage(whole, x * k, y * k, side * k, side * k, 0, 0, this.side, this.side);
+    }
+    g.activeTexture(g.TEXTURE1);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, now);
   }
 
   /** `much` 0: the photo, 1: the picture, and between them one face on its way. */
   between(picture: Picture, way: Float32Array, much: number): Picture {
     if (!this.bend || !this.bends) return picture;
-    const { g, at } = this.bend;
+    const { g, at } = this.bend, n = Math.sqrt(way.length / 2);
     g.activeTexture(g.TEXTURE2);
-    g.texImage2D(g.TEXTURE_2D, 0, g.RG16F, FLOW, FLOW, 0, g.RG, g.FLOAT, way.map((v) => v / FLOW));
+    g.texImage2D(g.TEXTURE_2D, 0, g.RG16F, n, n, 0, g.RG, g.FLOAT, way.map((v) => v / n));
     g.activeTexture(g.TEXTURE0);
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, picture as TexImageSource);
     g.uniform1f(at("much"), much);
@@ -343,16 +370,16 @@ export class Match {
   }
 }
 
-function texture(g: WebGL2RenderingContext): WebGLTexture {
+export function texture(g: WebGL2RenderingContext): WebGLTexture {
   const t = g.createTexture();
   g.bindTexture(g.TEXTURE_2D, t);
   for (const [what, how] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, what, how);
   return t;
 }
 
-interface Drawing { g: WebGL2RenderingContext; at: (name: string) => WebGLUniformLocation | null }
+export interface Drawing { g: WebGL2RenderingContext; at: (name: string) => WebGLUniformLocation | null }
 /** One program that fills a canvas. Null without WebGL 2: the pictures stay as they come. */
-function start(fragment: string): Drawing | null {
+export function start(fragment: string): Drawing | null {
   const g = document.createElement("canvas").getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "low-power" }), p = g?.createProgram();
   if (!g || !p) return null;
   for (const [kind, text] of [[g.VERTEX_SHADER, VERTEX], [g.FRAGMENT_SHADER, fragment]] as const) {

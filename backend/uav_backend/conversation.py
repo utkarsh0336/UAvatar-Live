@@ -8,6 +8,7 @@ Protocol (JSON text frames unless noted):
        "wait_ms":x, "output_latency_ms":y, "discarded_chunks":k}
     {"type":"sees","on":bool,"signs":[[name, how sure, for how many seconds], ...]}   SEES=1 and only after the visitor's yes: what his own browser makes of his own
                                                                     camera picture (seeing.py). Never a picture
+    {"type":"interaction","v":2,"parts":[...]}   UAV_INTERACTION only: which of the parts of the ready message the page can do; then also "soft" and "measured" (docs/STRICT_INTERACTION.md)
     {"type":"bye"}
   server → client
     {"type":"ready", ...}  {"type":"state","state":"listening"|"thinking"|"speaking"}
@@ -17,6 +18,7 @@ Protocol (JSON text frames unless noted):
     {"type":"interrupt","turn_id":n}
     {"type":"reaction", ...}   only with UAV_REACTIONS=1 and only to a page that answered "reactions" in the ready message with {"type":"reactions","v":1}: what the avatar's face
                                does, and at which sample of which sound (reactions.py, docs/REACTIONS.md)
+    {"type":"hearing"|"reaction_off"|"loud"|"hm", ...}   only with UAV_INTERACTION and only to a page that answered "interaction" (interaction.py, docs/STRICT_INTERACTION.md)
     {"type":"mood","mood":"glad"|"serious"|"neutral","turn_id":n}   Jarvis and Nancy: how what the caller said sounds (mood.py), as soon as the words are known, so perhaps
                                                                     before he has finished: a later one replaces it. Never for a noise or the avatar's own echo
     {"type":"metrics","turn_id":n, ...}   {"type":"error","message":...}
@@ -60,6 +62,7 @@ from .ws import ConnectionClosed, WebSocket
 NOT_ENGLISH = "[[REPEAT_IN_ENGLISH]]"
 FALLBACK_REPLY = "Sorry, I didn't catch that. Could you please say it again in English?"
 UNCLEAR_CAPTION = "(Not understood. Please repeat in English.)"
+UNCLEAR_ANY = "(Not understood. Please say it again.)"  # with the part "languages"
 BASE_PERSONA = (
     "You are Nancy, a warm, professional assistant speaking with a visitor in a voice call. "
     "Reply in plain spoken English: one to three short sentences, "
@@ -150,6 +153,10 @@ class Turn:
     user_text: str = ""
     cancel: threading.Event = field(default_factory=threading.Event)
     spoken_text: list[str] = field(default_factory=list)
+    said_at: list = field(default_factory=list)  # (second of this answer where it begins, the sentence), for the question how much of it was heard
+    sent_s: float = 0.0  # seconds of sound that were sent
+    language: str = ""  # in which one the line was heard; only with the part "languages"
+    written: bool = False  # there is no voice for the language of this answer: it stands in writing, and nobody pretends to speak
     whole: tuple[str, ...] = ()  # every sentence of this answer, when that is known before the first one
     voice: object = None  # who says this answer from its first word to its last (voice_choice.py); None: self.tts
     chunks_sent: int = 0
@@ -186,7 +193,7 @@ class Conversation:
     def __init__(self, ws: WebSocket, stt, tts, llm, settings, log=print, barge_in_min_ms: int = 200,
                  endpoint_silence_ms: int = 600, avatar: AvatarRenderer | None = None,
                  video_renderer=None, clips: ClipStore | None = None, presenter=None, video_dir=None,
-                 owner: str | None = None, live_provider=None, sales_store=None, brain_for=None, visit=None):
+                 owner: str | None = None, live_provider=None, sales_store=None, brain_for=None, visit=None, hms: dict | None = None, voice_in=None):
         self.ws = ws
         self.goodbye_done = False  # the goodbye of a public call was heard to its end, or could not be said
         self.video_since: float | None = None  # since when the caller sees the live picture
@@ -199,7 +206,13 @@ class Conversation:
         if getattr(settings, "sees", False):
             from .seeing import Sight
             self.sight = Sight()
-        self.reactions_id = secrets.token_hex(8) if getattr(settings, "reactions", False) and brain_for else ""  # UAV_REACTIONS=1, see reactions.py
+        self.offers = tuple(getattr(settings, "interaction", ())) if brain_for else ()  # UAV_INTERACTION, see interaction.py
+        self.page_can: tuple | None = None  # what the page has answered to it
+        self.voice_in = voice_in or (lambda avatar, tongue: None)  # who speaks Hebrew or Spanish for an avatar; None: nobody here can
+        self.far_voices: dict[str, object] = {}  # the same at the GPU, by the name of the voice
+        self.inter = None  # only then: everything that happens while he speaks
+        self.hms = hms or {}  # small sounds that lie ready for the page: name -> path
+        self.reactions_id = secrets.token_hex(8) if (getattr(settings, "reactions", False) or self.offers) and brain_for else ""  # UAV_REACTIONS=1, see reactions.py
         self.reacts = None  # only when the page has said that it can show them
         self.line_samples = 0  # every sample that came over the line, also while nobody listens: the page counts the same ones
         self.lines_begun, self.line_end, self.line_read = 0, 0, -1
@@ -354,7 +367,7 @@ class Conversation:
                     client.close()
                     raise GpuError("speech worker unreachable", "boot")
                 if ep.ear:
-                    stt = RemoteSTT(ep.speech_port, self.local_stt, log=self.log, hints=hint_line(pack_names(self.brain.packs)) if self.brain else "")
+                    stt = RemoteSTT(ep.speech_port, self.local_stt, log=self.log, hints=hint_line(pack_names(self.brain.packs)) if self.brain else "", **({"languages": True} if getattr(self, "talks", False) else {}))
                 if ep.voice and not getattr(self.local_tts, "here_only", False):  # sentences that lie ready are read here
                     tts = RemoteTTS(ep.speech_port, self.local_tts, log=self.log, voice=(getattr(self.local_tts, "far", None) or self.brain.profile.voice) if self.brain else "")
                 for line in (stt, tts):
@@ -393,6 +406,8 @@ class Conversation:
         self.audio_start_sample = self.samples_in
         self.utter_start_sample = None
         self.drop_speculative()
+        if self.inter:
+            self.inter.dropped()
 
     def on_live_media(self, msg: dict) -> None:
         """The browser painted the first live frame of this attempt: the video call is live; Nancy now answers."""
@@ -465,6 +480,8 @@ class Conversation:
             self.pending_live = None
             self.live_avatar, self.avatar, self.live_label = client, client, label
             self.stt, self.tts = stt, tts
+            if self.inter:
+                self.inter.use(stt)
             self.presence_sent = None  # new renderers have not received this call's current pose
             presence = "listening" if self.utter_start_sample is not None else (
                 "thinking" if self.state == "thinking" else "idle")
@@ -488,10 +505,13 @@ class Conversation:
             client, self.live_avatar = self.live_avatar, None
             self.avatar = NullRenderer()
             self.presence_sent = None
-            for m in (self.stt, self.tts):
+            far, self.far_voices = self.far_voices, {}
+            for m in (self.stt, self.tts, *far.values()):
                 if m is not self.local_stt and m is not self.local_tts and hasattr(m, "close"):
                     m.close(over=self.closed)  # the call goes on: the local models take what is under way
             self.stt, self.tts = self.local_stt, self.local_tts
+            if self.inter and not self.closed:
+                self.inter.use(self.local_stt)
         if client is None:
             return
         self._video_ends()
@@ -530,11 +550,45 @@ class Conversation:
     # ---------- helpers ----------
     def turn_send(self, turn: Turn, obj: dict) -> None:
         """Send a message that belongs to a turn: held back while the turn is still speculative."""
+        obj = self.with_language(turn, obj)
         with self.lock:
             if not turn.committed.is_set():
                 turn.held.append(obj)
                 return
         self.send(obj)
+
+    def with_language(self, turn: Turn, obj: dict) -> dict:
+        """A caption says in which language it is (the part "languages"); without the part nothing is added."""
+        if not self.talks or obj.get("type") != "caption":
+            return obj
+        return {**obj, "lang": turn.language or "en" if obj["speaker"] == "user" else self.tongue_of(obj["text"]), **({"written": True} if turn.written and obj["speaker"] == "avatar" else {})}
+
+    def tongue_of(self, text: str) -> str:
+        """The language of a sentence of his own. In a Spanish or Hebrew talk some are English: a fact without an approved wording."""
+        from . import language
+        if re.search(r"[\u05d0-\u05ea]", text):
+            return "he"
+        now = self.brain.tongue
+        return "en" if now == "he" or now == "es" and language.kind(text)[:2] == "en" else now
+
+    def other_voice(self, tongue: str):
+        """Who says a sentence in Hebrew or Spanish: at the GPU if the worker there can, else here. None: nobody."""
+        near = self.voice_in(self.brain.profile.id, tongue)
+        conn = getattr(self.tts, "conn", None)
+        if near is None or conn is None or tongue not in ((conn.first_said or {}).get("tongues") or ()) or getattr(near, "here_only", False):
+            return near
+        if near.voice not in self.far_voices:
+            from .remote_speech import RemoteTTS
+            self.far_voices[near.voice] = RemoteTTS(conn.addr[1], near, log=self.log, voice=near.voice)
+        return self.far_voices[near.voice]
+
+    def in_writing(self, turn: Turn, line: str) -> bool:
+        """Hebrew and Spanish are never read by the voice of another language: without a voice for them the whole answer is written."""
+        if self.talks and not turn.chunks_sent and not turn.written:
+            turn.written = any(self.other_voice(t) is None for t in {self.tongue_of(s) for s in (line, *turn.whole)} & {"he", "es"})
+            if turn.written:
+                turn.m["outcome"] = "written"
+        return turn.written
 
     def await_commit(self, turn: Turn) -> bool:
         """Block until the turn is committed (True) or cancelled (False)."""
@@ -571,7 +625,8 @@ class Conversation:
     def tune_ear(self) -> None:
         """Starting speech needs more while Nancy is busy."""
         free = self.state == "listening" or self.unheard()
-        self.vad.set_min_speech_ms(self.listen_min_ms if free else self.barge_in_min_ms)
+        quick = self.state == "speaking" and self.inter and self.inter.quick  # every sound over the answer is looked at, so it may be a short one
+        self.vad.set_min_speech_ms(self.listen_min_ms if free or quick else self.barge_in_min_ms)
         self.vad.set_strict(not free)
 
     def avatar_presence(self, state: str) -> None:
@@ -581,6 +636,10 @@ class Conversation:
             return
         self.presence_sent = state
         fn(state)
+
+    def on_line(self, sample: int) -> int:
+        """The same moment counted on the line, as the page counts: also the samples while nobody listened."""
+        return self.line_samples - (self.samples_in - sample)
 
     def time_of_sample(self, sample: int) -> float:
         for end, t in self.sample_clock:
@@ -593,7 +652,9 @@ class Conversation:
         self.send({"type": "ready", "llm": self.llm.name, "model": getattr(self.llm, "model", ""),
                    "tts_voice": self.settings.kokoro_voice, "stt": "faster-whisper",
                    "barge_in_min_ms": self.barge_in_min_ms,
-                   **({"reactions": {"v": 1, "session_id": self.reactions_id}} if self.reactions_id else {})})
+                   **({"reactions": {"v": 1, "session_id": self.reactions_id}} if getattr(self.settings, "reactions", False) and self.reactions_id else {}),
+                   **({"interaction": {"v": 2, "session_id": self.reactions_id, "parts": list(self.offers), **({"hm": self.hms} if self.hms and "pause" in self.offers else {}),
+                                       **({"measure": True} if self.settings.interaction_log else {})}} if self.offers else {})})
         if self.live_avatar:
             self.send({"type": "avatar", "live": True, "renderer": self.live_avatar.name,
                        "label": self.live_label, "hello": self.live_avatar.hello})
@@ -612,6 +673,8 @@ class Conversation:
         finally:
             self.closed = True
             self.cancel_turn(notify=False)
+            if self.inter:
+                self.inter.close()
             if self.brain and hasattr(self.local_tts, "release"):
                 self.local_tts.release(self)
             self.live_cancel.set()
@@ -620,7 +683,7 @@ class Conversation:
                 self.log("live avatar: relayed %d frames, rtt %s" % (self.live_avatar.frames_relayed,
                                                                      self.live_avatar.rtt_summary()))
                 self.live_avatar.close()
-            for m in (self.stt, self.tts):
+            for m in (self.stt, self.tts, *self.far_voices.values()):
                 if m is not self.local_stt and m is not self.local_tts and hasattr(m, "close"):
                     m.close()
             if self.live_requested and self.live_provider:
@@ -647,7 +710,7 @@ class Conversation:
 
     def on_message(self, msg: dict) -> None:
         t = msg.get("type")
-        if self.nobody_yet and t not in ("hello", "ping", "bye"):
+        if self.nobody_yet and t not in ("hello", "ping", "bye", "interaction"):
             return
         if t == "hello":
             if getattr(self, "hello_seen", False):
@@ -673,6 +736,8 @@ class Conversation:
                 self.audio_start_sample = self.samples_in
                 self.utter_start_sample = None
                 self.drop_speculative()
+                if self.inter:
+                    self.inter.dropped()
         elif t == "playback":
             self.on_playback(msg)
         elif t == "avatar_stats":
@@ -691,6 +756,17 @@ class Conversation:
             if self.reactions_id and self.brain and self.reacts is None and msg.get("v") == 1:
                 from .reactions import Reactions
                 self.reacts = Reactions(self.reactions_id)
+        elif t == "interaction":
+            if self.offers and self.page_can is None and msg.get("v") == 2 and isinstance(msg.get("parts"), list):
+                self.page_can = tuple(p for p in self.offers if p in msg["parts"])
+                self.meet_page()
+        elif t == "soft":
+            if self.inter:
+                self.inter.softened(msg)
+        elif t == "measured":
+            if self.inter and self.settings.interaction_log:
+                from .interaction import numbers_of
+                self.log("measured " + json.dumps(numbers_of(msg)))
         elif t == "bye":
             self.log(f"the page ended the call{': ' + why if (why := re.sub(r'[^A-Za-z ,.]', '', str(msg.get('reason', '')))[:60]) else ''}")
             self.closed = True
@@ -734,6 +810,14 @@ class Conversation:
             self.tts = voice
         self.local_tts = voice
         self.voice_idle(0)
+        self.meet_page()
+
+    def meet_page(self) -> None:
+        """Both have said what they can: the page with "interaction", and whom it calls. From now on he is answered while he still speaks."""
+        if self.page_can and self.brain and self.inter is None:
+            from .interaction import Interaction
+            self.inter = Interaction(self, self.page_can, self.hms)
+            self.tune_ear()
 
     def brain_turn(self, turn: Turn, text: str, shown: str = "") -> None:
         """One turn by the core: a card, a fixed sentence, or at most two guarded sentences of the language model. `shown`: what the page writes for the caller, when he did not say it."""
@@ -795,7 +879,7 @@ class Conversation:
         meant = self.sight.meant(text)
         fixed = meant if isinstance(meant, tuple) else self.sight.answer(text)
         if fixed:
-            return Said("fixed", fixed, why="sees")
+            return Said("fixed", tuple(self.own(s) for s in fixed), why="sees")
         said = self.brain.decide(meant)
         if said.lane == "talk" and len(said.sentences) > 2 and self.sight.busy():
             said = replace(said, sentences=shorter(said.sentences))
@@ -870,15 +954,22 @@ class Conversation:
 
     def react(self, choose) -> None:
         """To the page, and to the face server if that one can choose its listening picture by them. Nothing waits for it, and a fault in it never costs an answer."""
+        if self.inter and not self.inter.chooses():
+            self.reacts = None
+            return
         try:
             reactions = choose(self.reacts)
         except Exception as exc:  # noqa: BLE001
             self.log(f"reactions are off for this call: {type(exc).__name__}: {exc}")
             self.reacts = None
             return
+        self.show(reactions)
+
+    def show(self, reactions: list[dict]) -> None:
+        """Reactions, or with UAV_INTERACTION also {"type": "reaction_off"}: to the page, and the one for a listening face to the face server too."""
         for one in reactions:
             self.send({"type": "reaction", **one})
-        listens = next((r for r in reactions if r["phase"] != "speaking"), None)
+        listens = next((r for r in reactions if r.get("phase") in ("listening", "thinking")), None)
         if listens and getattr(self.avatar, "can_react", False):
             self.avatar.react(listens)
 
@@ -1145,8 +1236,12 @@ class Conversation:
                 self.on_speech_pause(ev.sample, ev.voiced_ms, ev.level_db)
             elif ev.kind == "speech_resume":
                 self.drop_speculative()
+                if self.inter:
+                    self.inter.goes_on(ev.sample)
+        if self.inter:
+            self.inter.sound(pcm)
         hold = self.barge_hold  # once: other threads put it back to None
-        if hold and self.brain and self.vad.silent_run >= GLANCE_AFTER and self.glanced != self.vad.last_voiced_end:
+        if hold and self.brain and self.vad.silent_run >= GLANCE_AFTER and self.glanced != self.vad.last_voiced_end and not (self.inter and self.inter.quick):
             self.glanced = self.vad.last_voiced_end
             if self.glanced - hold[1] < GLANCE_MOST_S * 16000:
                 threading.Thread(target=self._glance, args=(hold[0],), daemon=True).start()
@@ -1195,9 +1290,13 @@ class Conversation:
                        and (self.state == "speaking" or turn.fallback == "local_greeting"))
             if audible:
                 self.barge_hold = (turn, sample)
+        if self.inter and not audible:
+            self.inter.starts(sample, turn)  # before the answer that nobody heard is taken back
         if turn is not None:
             self.barge_onset_t = self.time_of_sample(sample)
-            if audible:
+            if audible and self.inter and self.inter.quick:
+                pass  # the rolling ear looks at it from its first words on (Interaction.over_answer)
+            elif audible:
                 # Nancy is talking: "mm-hmm", a cough or her own echo must not cut her off. She stops once the
                 # caller keeps talking (_confirm_barge) or a short sound turns out to be words (_short_barge).
                 timer = threading.Timer(max(0.05, BARGE_CONFIRM_S - (now() - self.barge_onset_t)),
@@ -1274,7 +1373,11 @@ class Conversation:
                 tr = self.stt.transcribe((np.clip(utter, -1, 1) * 32767).astype("<i2").tobytes(), 16000)
             except Exception as e:  # a check must never break the call
                 self.log(f"turn {turn.turn_id} barge check failed: {type(e).__name__}")
-        text = " ".join(_NOT_SAID.sub(" ", tr.text).split())
+        text = tr.text
+        if self.talks:
+            from . import language
+            text = language.latin(text)
+        text = " ".join(_NOT_SAID.sub(" ", text).split())
         reason = tr.unusable_reason()
         said = (turn.said_text or " ".join(turn.spoken_text)).strip()
         unsure = self.brain and (tr.avg_logprob < SURE_LOGPROB or self.is_noise(tr))
@@ -1306,6 +1409,9 @@ class Conversation:
             return
         text, sound = self._listen(turn, utter)
         greeting = turn.fallback == "local_greeting"
+        if self.inter and self.inter.quick:
+            self.inter.over_ended(turn, text, sound, (utter, t_end, voiced_ms, level_db))
+            return
         if greeting and not sound and not _GREETING_ONLY.match(text):
             # Words over the welcome ("I want to know about UCXO"): she finishes it, a few seconds, then
             # answers them, as a person would.
@@ -1348,6 +1454,24 @@ class Conversation:
                 self.carry_audio = (utter[-int(MAX_CARRY_S * 16000):], voiced_ms)
                 return
         self.start_turn(utter, lines[-1][1], voiced_ms, level_db=lines[-1][3])
+
+    @property
+    def talks(self) -> bool:
+        """He may speak another language than English (the part "languages" of UAV_INTERACTION)."""
+        return self.brain is not None and "languages" in self.settings.interaction
+
+    def own(self, line: str) -> str:
+        """A fixed English sentence of the call, as it is said to this person: in his language, when he may choose it (UAV_INTERACTION)."""
+        return self.brain.say(line) if self.brain and self.settings.interaction else line
+
+    def heard_as(self, turn: Turn, tr: Transcript) -> str:
+        """Notes in which language the line was. -> its words in Latin letters, for the rules of the call that look for "stop", his echo and so on"""
+        if not self.talks:
+            return tr.text
+        from . import language
+        turn.language = tr.language or language.kind(tr.text)[:2] or self.brain.tongue
+        turn.m["language"] = turn.language
+        return language.latin(tr.text)
 
     def is_noise(self, tr: Transcript) -> bool:
         """An unsure line that is a noise and not a caller to be asked again. The small ear of this server also doubts then that there is
@@ -1393,6 +1517,8 @@ class Conversation:
         if start is None or self.video_mode:
             return
         self.line_end = self.line_samples - (self.samples_in - sample)
+        if self.inter:
+            self.inter.pause(sample)
         with self.lock:
             if self.turn is not None:
                 return
@@ -1424,6 +1550,8 @@ class Conversation:
             for obj in held:
                 self.send(obj)
             turn.committed.set()
+            if self.inter and turn.m.get("line_over"):
+                self.inter.ends(turn.line[1], turn.user_text)
 
     def on_speech_end(self, sample: int, voiced_ms: int = 0, level_db: float | None = None) -> None:
         self.voice_idle(0)
@@ -1509,6 +1637,8 @@ class Conversation:
                 # Once local Nancy is audible, the next utterance is a fresh interruption.
                 self.carry_audio = (turn.utter[-int(MAX_CARRY_S * 16000):], turn.voiced_ms)
                 turn.m["outcome"] = "merged_into_next"
+            elif self.inter and self.inter.stop:
+                self.inter.cut(turn)
             elif turn.spoken_text:
                 if not turn.fallback:
                     # Sent chunks are not proof of the words the buyer heard.
@@ -1590,9 +1720,10 @@ class Conversation:
             if turn.cancel.is_set():
                 return
             reason = tr.unusable_reason()
-            if reason is None and turn.near_nancy and self.is_echo(tr.text):
+            plain = self.heard_as(turn, tr)
+            if reason is None and turn.near_nancy and self.is_echo(plain):
                 reason = "echo"  # Nancy's own voice came back through the caller's speakers
-            elif self.brain and reason in (None, "low_confidence") and self.is_noise(tr) and not _STOP_WORD.search(tr.text):
+            elif self.brain and reason in (None, "low_confidence") and self.is_noise(tr) and not _STOP_WORD.search(plain):
                 reason = "noise"
             elif self.brain and reason is None and self.is_far(turn):
                 reason = "far"
@@ -1608,6 +1739,8 @@ class Conversation:
                 if not self.await_commit(turn):
                     return
                 turn.m["outcome"] = f"ignored_{reason}"
+                if self.inter:
+                    self.inter.dropped()
                 with self.lock:
                     if self.turn is turn:
                         self.turn = None
@@ -1617,15 +1750,23 @@ class Conversation:
             turn.user_text = tr.text
             if reason is None and self.brain:
                 from .mood import mood
-                turn.mood = mood(tr.text)
+                turn.mood = mood(plain)
                 keeps = {"keeps": True} if turn.mood in (getattr(self.avatar, "moods", None) or ()) else {}  # the live face begins with that face too
                 self.send({"type": "mood", "mood": turn.mood, "turn_id": turn.turn_id, **keeps})  # at once: the face reacts while he may still go on
-                waits = self.brain.patience(tr.text)
+                if turn.language in ("he", "es"):
+                    from .patience import other
+                    waits = other(tr.text, turn.language)
+                else:
+                    waits = self.brain.patience(tr.text)
+                if self.inter:
+                    waits = self.inter.waits(tr.text, waits)
                 if self.reacts and not turn.cancel.is_set():
                     line, end = turn.line
                     self.react(lambda r: r.hears(tr.text, turn.turn_id, end or self.line_samples, goes_on=bool(line) and (line == self.line_read or turn.carry is not None),
                                                  thinking=turn.committed.is_set() and not waits))
                     self.line_read = line
+                if self.inter and waits:
+                    self.inter.hm(turn, waits)
                 if self.goes_on(turn, waits):
                     return
             elif reason is None and self.pipeline and _UNFINISHED.search(tr.text.strip()):
@@ -1635,10 +1776,17 @@ class Conversation:
                 turn.m["unfinished_hold_s"] = UNFINISHED_HOLD_S
                 if turn.cancel.wait(UNFINISHED_HOLD_S):
                     return  # they went on talking: this audio is carried into their next line
+            if self.inter:
+                with self.lock:  # an answer that is not committed yet may still be dropped: then his line goes on
+                    turn.m["line_over"] = True
+                    if turn.committed.is_set() and not turn.cancel.is_set():
+                        self.inter.ends(turn.line[1], tr.text)
             if self.brain or (self.local_name_enabled and self.local_voice_knowledge
                               and self.pipeline):
                 from .sales_grounded import listening_cue
-                cue = listening_cue(tr.text, turn.m.get("utter_s", 0) + turn.m.get("merged_s", 0))
+                cue = listening_cue(plain, turn.m.get("utter_s", 0) + turn.m.get("merged_s", 0))
+                if cue is None and self.inter:
+                    cue = self.inter.cue(tr.text)
                 if cue == "caller_hold" and self.brain and not turn.near_nancy:
                     cue = None  # he asks for a moment while nobody speaks: "Of course, take your time."
                 if cue:
@@ -1653,7 +1801,7 @@ class Conversation:
                     return
             if reason:
                 turn.fallback = f"stt_{reason}"
-                self.turn_send(turn, {"type": "caption", "speaker": "user", "text": UNCLEAR_CAPTION, "final": True,
+                self.turn_send(turn, {"type": "caption", "speaker": "user", "text": UNCLEAR_ANY if self.talks else UNCLEAR_CAPTION, "final": True,
                                       "turn_id": turn.turn_id})
                 self.speak_stream(turn, None)
                 return
@@ -1867,6 +2015,8 @@ class Conversation:
                             break
                         turn.m.setdefault("first_text", now())
                         reply.append(line if not reply else " " + line)
+                        if self.in_writing(turn, line):
+                            continue
                         self.turn_send(turn, {"type": "caption", "speaker": "avatar", "text": "".join(reply), "final": False, "turn_id": turn.turn_id})
                         said = clean_for_speech(spoken(line) if spoken else line)
                         if len(reply) == 1:
@@ -1877,9 +2027,11 @@ class Conversation:
                             texts.put(head + ";")
                         texts.put(said)
                 elif messages is None:
-                    local_line = fixed_reply or FALLBACK_REPLY
+                    local_line = self.own(fixed_reply or FALLBACK_REPLY)
                     reply.append(local_line)
-                    if self.pipeline and split_sentences:
+                    if self.in_writing(turn, local_line):
+                        pass
+                    elif self.pipeline and split_sentences:
                         # A generated reply is not in the speech cache: the first sentence is synthesized
                         # first, so the caller hears it while the rest is still being made.
                         from .speech import clean_for_speech
@@ -1988,7 +2140,11 @@ class Conversation:
                 t0 = now()
                 seq += 1
                 self.one_voice(turn, ())
-                tts = turn.voice or self.tts
+                tongue, other = self.tongue_of(chunk) if self.talks else "", None
+                if tongue in ("he", "es") and (other := self.other_voice(tongue)) is None:
+                    seq -= 1
+                    continue  # it stands in the caption
+                tts = other or turn.voice or self.tts
                 breath, more = style.pause_s, False  # `breath`: after the sentence before
                 style = self.reacts.style(chunk) if self.reacts else PLAIN
                 pace = style.pace if seq or not getattr(self.avatar, "can_keep", False) else 1.0  # the face may have the beginning of this answer ready, at the usual pace
@@ -2036,7 +2192,7 @@ class Conversation:
                 continue
             pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
             first, early = begins and seq == 0, None
-            known = {"begin": self.avatar.name_of((turn.voice or self.local_tts).voice, chunk, audio)} if first and self.brain and getattr(self.avatar, "can_keep", False) else {}
+            known = {"begin": self.avatar.name_of((other or turn.voice or self.local_tts).voice, chunk, audio)} if first and self.brain and getattr(self.avatar, "can_keep", False) else {}
             if first and turn.mood == "serious" and getattr(self.avatar, "can_feel", False):
                 known["mood"] = turn.mood
             if first and self.brain and not turn.committed.is_set() and getattr(self.avatar, "can_hold", False):
@@ -2075,7 +2231,10 @@ class Conversation:
                 break
             if not early:
                 self.avatar.push_audio(turn.turn_id, seq, audio, pts)
+            if begins:
+                turn.said_at.append((pts, chunk))
             pts += len(audio) / 24000
+            turn.sent_s = pts
             if begins:
                 turn.spoken_text.append(chunk)
                 self.nancy_text = " ".join(turn.spoken_text)
@@ -2096,7 +2255,7 @@ class Conversation:
             return
         if turn.chunks_sent:
             self.avatar.end_turn(turn.turn_id)
-        caption = {"type": "caption", "speaker": "avatar", "text": full, "final": True, "turn_id": turn.turn_id}
+        caption = self.with_language(turn, {"type": "caption", "speaker": "avatar", "text": full, "final": True, "turn_id": turn.turn_id})
         if turn.llm.reply_source and not turn.fallback:
             caption["source"] = turn.llm.reply_source
         with self.lock:

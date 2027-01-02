@@ -109,24 +109,32 @@ class Request:
 
 class Answers:
     """Only the reference questions, never visitor queries, are cached."""
-    def __init__(self, profile=None, packs=(), learned=None):
+    def __init__(self, profile=None, packs=(), learned=None, parts=()):
         self.reference = None
+        self.parts = frozenset(parts) & {"manner", "languages"}  # of SOFIA_INTERACTION (sofia_manner.py); none: every answer as before
         self.profile, self.packs, self.learned = profile, list(packs), learned
         self.can = None  # her voice is recordings only: which sentences lie there
 
     @classmethod
     def of(cls, settings):
         """With the approved cards of KNOWLEDGE, or as before without it."""
+        parts = getattr(settings, "sofia_interaction", ())
         if not settings.knowledge:
-            return cls()
+            return cls(parts=parts)
         from .brain import packs_from
         from .profiles import load
         profile, packs = load(kind="guide")["sofia"], {p.name: p for p in packs_from(settings)}
         from .learned import Learned
-        return cls(profile, [packs[n] for n in profile.knowledge if n in packs], Learned.load(settings.knowledge_dir, list(packs.values())))
+        return cls(profile, [packs[n] for n in profile.knowledge if n in packs], Learned.load(settings.knowledge_dir, list(packs.values())), parts)
 
     def own_sentences(self):
         """What the cards and the fixed answers say, word for word."""
+        if self.parts:
+            from .sofia_manner import lines
+            return self._of_the_cards() | frozenset(lines(self.parts))
+        return self._of_the_cards()
+
+    def _of_the_cards(self):
         if not self.packs:
             return frozenset()
         from .brain import FIXED
@@ -154,6 +162,9 @@ class Answers:
                 for ask in ("What is the shelf life of the {}?", "What is the {}?", "What sizes does the {} come in?", "How do I store the {}?", "Is the {} sterile?", "How is the {} packed?", "What is the {} made of?", "Is there a trial of the {}?", "Is there a demo of the {}?"):
                     said = Company(self.profile, self.packs, [], self.learned).answer(ask.format(Pack.title(product)))
                     yield from said.sentences if said else ()
+        if products and self.parts:
+            from .sofia_manner import lines
+            yield from lines(self.parts)
         from .talks import sentences
         for single in (False, True) if products else ():  # what the papers explain, in the wording that she says first; single facts last
             for p in self.packs[::-1]:
@@ -170,7 +181,34 @@ class Answers:
             return (WHICH,)
         return ("busy_live",)
 
-    def stream(self, request, question, history):
+    def stream(self, request, question, history, own=None):
+        """Her answer, sentence by sentence. `own` comes only from a page that knows the parts of SOFIA_INTERACTION. True: the page has a line of its own for this and only asks
+        whether he speaks of himself. Two words more may come then, for the page and not for her voice: "himself" before an answer to that, "yours" when it is none."""
+        if not self.parts or own is None:
+            yield from self._stream(request, question, history)
+            return
+        from .sofia_manner import Manner
+        him = Manner(self.parts, history, self.profile, self.packs, self.can and (lambda s: self.can(s, quiet=True)))
+        meant = him.meant(question)
+        if him.danger(question):
+            yield "crisis_live"
+            return
+        if said := him.answer(question):
+            yield from ("himself", *said)
+            return
+        if own:
+            yield "yours"
+            return
+        first = True
+        for s in self._stream(request, meant, [(him.meant(q), him.as_written(a)) for q, a in history], him):
+            if s in FACTS or s.endswith("_live"):
+                heard = him.heard(question) if first and s in ("unsure_live", "safe_live") else ()
+                yield from ("himself", *heard) if heard else (s,)
+                return
+            yield from him.aloud(s, first)
+            first = False
+
+    def _stream(self, request, question, history, him=None):
         company = None
         if self.packs:
             from .sofia_company import UNSURE, Company
@@ -206,13 +244,14 @@ class Answers:
         if SITE.search(norm(question)) or (company and (exact or UNSURE.search(norm(question)))):
             yield "unsure_live"
             return
-        remaining, count = 45, 0
+        remaining, count, asked = 45, 0, False
         for sentence in request.generate(question, history):
             line = checked(sentence)
             if line and company:
                 line = company.brain.guard(line)
-            if not line or len(line.split()) > remaining:
+            if not line or len(line.split()) > remaining or him and not him.fits(line, asked):
                 break
+            asked = asked or "?" in line
             yield line
             remaining -= len(line.split())
             count += 1
@@ -230,6 +269,31 @@ class Speaker:
         # Share the full five refinement steps with the recorded voice, even for one word.
         self.face = FaceMotion()
         self.lips = self.aligner()
+
+    tongues = False  # SOFIA_INTERACTION has the part "languages"
+
+    @staticmethod
+    def tongue_of(text):
+        from .sofia_tongues import tongue_of
+        return tongue_of(text)
+
+    def in_tongue(self, text, tongue):
+        """Spanish or Hindi in the same voice, with the times of its words."""
+        from .sofia_tongues import Lips, aloud
+        lips = self.__dict__.setdefault("others", {})
+        lips.setdefault(tongue, None)
+        speed = self.voice.settings.speed
+        try:
+            for self.voice.settings.speed in (speed, .88, .98):  # another pace can help where the times were not found
+                lips[tongue] = lips[tongue] or Lips(tongue)
+                pcm, rate = self.voice.render(aloud(text, tongue), tongue)
+                track = lips[tongue].track(pcm, rate, text)
+                if track:
+                    return pcm, rate, track
+                lips[tongue] = None
+        finally:
+            self.voice.settings.speed = speed
+        raise ValueError("Alignment unavailable")
 
     @staticmethod
     def aligner():
@@ -278,7 +342,10 @@ class Speaker:
     def render(self, request, text, company=False):
         import soundfile as sf
         request.check()
-        if company:  # the caption stays as written, the voice reads codes and numbers out
+        tongue = self.tongues and self.tongue_of(text)
+        if tongue and tongue != "en":
+            pcm, rate, track = self.in_tongue(text, tongue)
+        elif company:  # the caption stays as written, the voice reads codes and numbers out
             from .sofia_company import captioned, parts
             pieces = parts(text)
             pcm, rate, track = self.segment(request, " ".join(say for _, say in pieces))
@@ -291,4 +358,4 @@ class Speaker:
         motion = self.face.live_sentence(pcm, rate)
         request.check()
         return {"text": text, "audio": base64.b64encode(audio.getvalue()).decode("ascii"),
-                "track": track, "motion": motion}
+                "track": track, "motion": motion, **({"tongue": tongue} if tongue and tongue != "en" else {})}

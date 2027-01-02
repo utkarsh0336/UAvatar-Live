@@ -526,12 +526,18 @@ def lines(sentences: list[str], rng: random.Random, first: bool = True, pace: fl
     return out
 
 
+WEEK = re.compile(r"\b(today|tomorrow|week|weeks|weekend|month|year|hours?|minutes?|days?|monday|tuesday|wednesday|thursday|friday|saturday|sunday|pages?|slides?|tasks?|reports?|percent|people|customers)\b", re.I)  # a number of his own day, no sum
+# In every talk about anything: such a word alone does not say that somebody means the lesson
+ORDINARY = frozenset("think thinks take takes give gives want need look come goes work works help start begin finish find keep show talk feel call turn today tomorrow time times people always really maybe next last still same other others both away left right long small large little better best hard easy today every each back part place left over under after before very well like than they them their there".split())
 _SMALL = HANGING | QUESTION_WORDS | set(NUMBERS.values()) | set("x y z n number do doing make thing things way get say said tell know mean means again one some any all always never ever just only good much many more first".split())
 POINTS = re.compile(r"\b(this|here|look|today|now|hello|well done|next lesson|its|we put|let us)\b|\?$", re.I)  # a sentence that needs the board or its place in the lesson
 
 
 def _stem(word: str) -> str:
     return re.sub(r"(ing|ed|es|e|s)$", "", word) if len(word) > 4 else word
+
+
+stem, SMALL = _stem, _SMALL
 
 
 def from_the_lesson(question: str, said: list[str]) -> str:

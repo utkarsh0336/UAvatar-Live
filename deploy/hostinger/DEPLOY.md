@@ -175,7 +175,7 @@ Staging only (`uavatar-live-staging`, :8797, https://<staging-host>/). Productio
   - What was missing stands in the log of the container as `sofia: not recorded <name of the file>`, never a word. The laptop finds the sentence by that name.
   - New recordings: copy them into the folder. They are found without a new start.
   - Off again: `SOFIA_LIVE=0` in that `.env`, then `docker compose -p uavatar-live up -d --no-build`. She has her prepared lines about the page then, as before.
-- When a file in `frontend/public/assets/sofia/v3` changes after a release, rename the folder.
+- A file in `frontend/public/assets/sofia/v3` or `v4` that was released never changes: a changed one goes into a new folder, see `frontend/scripts/sofia/README.md`.
 - `BRAIN_TOPICS=0` switches off that the language model names the topic of an open question (on by default with `KNOWLEDGE`).
 
 ## The 2-minute call for every visitor (`PUBLIC_CALLS`, off by default)

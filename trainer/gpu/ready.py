@@ -3,6 +3,7 @@
     ready                the card behind the button: everything that it can make
     ready pictures|clips|voice|film|lesson     only one kind of work
     ready a|b|c|d|e|f    one step of the first test
+    ready clip|class|beside|load|tongues     one trial
     --here               only what this PC knows: nothing is asked at Modal
 
 It starts nothing and changes nothing. At Modal it only reads lists: what runs, the bill of the month, and the names and sizes of the files on the Volumes.
@@ -29,6 +30,8 @@ KINDS = {"button": tuple(k for kinds in card.TAKES.values() for k in kinds), "pi
          "voice": ("voice.make", "voice.read", "voice.train", "voice.prove"), "film": ("face.film",), "lesson": ("lesson.make",)}
 STEPS = {"a": ("jobs", "live"), "b": ("jobs",), "c": ("measure",), "d": ("jobs", "measure"), "e": ("live",), "f": ("voices",)}
 LIVE = ("live-face", "live-face-ear", "voice", "small", "speech", "answers")  # what the live lesson needs on the Volume
+TRIALS = {"call": ("voice",), "clip": (), "class": ("live-face", "live-face-ear"), "load": ("live-face", "live-face-ear"), "beside": ("live-face", "live-face-ear", "voice"),
+          "tongues": ("voice", "speech", "ear-he", "ear-ar")}  # the trials of step t (cloud.TESTS), each with a limit of its own; clip: as clip.make; call: VoxCPM2 for Hebrew; its other models lie on the Volume of the calls
 # What each kind of work opens: the models of trainer/store.py, and the two sets of small files. The whole video model, because only that one is on the Volume
 NEEDS = {"picture.make": ("pictures", "small"), "pose.make": ("pictures", "cutout", "small"), "clip.make": ("clips-full", "pictures", "cutout", "between", "tip", "small"),
          "voice.make": ("voice", "speech"), "voice.read": ("voice", "speech"), "voice.train": ("voice", "speech"), "voice.prove": ("voice", "speech"), "lesson.make": ("voice", "speech"),
@@ -36,6 +39,8 @@ NEEDS = {"picture.make": ("pictures", "small"), "pose.make": ("pictures", "cutou
 FREE = ("apache-2.0", "mit")  # the licences with which a model may be used for money
 SAID = {"live-face": "its page says “other”; its note says Apache 2.0 for the part that is used"}  # read by a person, and written down in trainer/store.py
 DISK_GB = 10
+LIMIT_OF_A_TRIAL = "The limit of this trial"
+NOTHING = "Nothing of ours runs at Modal"
 
 
 @dataclass
@@ -50,8 +55,9 @@ def images() -> dict[str, set[str]]:
     tree = ast.parse(cloud.APP.read_text("utf-8"))
     pythons, of = {}, {}
     for node in tree.body:
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and getattr(node.value.func, "id", "") == "_image":
-            pythons[node.targets[0].id] = {a.value for a in node.value.args}
+        made = node.value.body if isinstance(node, ast.Assign) and isinstance(node.value, ast.IfExp) else getattr(node, "value", None)  # FAST: as the words of cloud.FASTER build it
+        if isinstance(node, ast.Assign) and isinstance(made, ast.Call) and getattr(made.func, "id", "") == "_image":
+            pythons[node.targets[0].id] = {a.value for a in made.args}
         if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
             for call in (d for d in node.decorator_list if isinstance(d, ast.Call)):
                 if image := next((k.value.id for k in call.keywords if k.arg == "image" and isinstance(k.value, ast.Name)), ""):
@@ -90,7 +96,7 @@ def here(job: str) -> list[Line]:
     try:
         there = bool(keys.get("modal-token-id") and keys.get("modal-token-secret"))
         out.append(Line("The key of Modal", there, "in the key store" if there else "missing: python -m trainer gpu key modal"))
-        if job in ("a", "e"):
+        if job in ("a", "e", "call", "class", "load"):
             there = bool(keys.get("modal-proxy-key") and keys.get("modal-proxy-secret"))
             out.append(Line("The key of the live bridge", there, "in the key store" if there else "missing: python -m trainer gpu key proxy"))
     except keys.NoKeyStore as e:
@@ -101,6 +107,8 @@ def here(job: str) -> list[Line]:
         out.append(Line("The limits in dollars", True, f"given for {walls.get('FOR', cloud.this_month())}"))
         if job in STEPS and job != "d" and not walls["STEPS"].get(job):
             out.append(Line(f"The limit of step {job}", False, "it is 0: python -m trainer gpu limits"))
+        if job in TRIALS and not walls["STEPS"].get(f"t_{job}"):
+            out.append(Line(LIMIT_OF_A_TRIAL, False, f"none was given: python -m trainer gpu limits --step t_{job}=<dollars>"))
     except cloud.Refused as e:
         out.append(Line("The limits in dollars", False, str(e)))
     if job in KINDS:
@@ -110,6 +118,10 @@ def here(job: str) -> list[Line]:
     if kinds:
         wrong = right_image(kinds)
         out.append(Line("The right image for each job", not wrong, wrong or "every job has its Python"))
+    from .trials import LANGUAGES, ear_missing
+    for code in LANGUAGES if job == "tongues" else ():
+        missing = ear_missing(code)
+        out.append(Line(f"The yes for the ear {code}", not missing, missing or "given"))
     models = needed(job)
     bad = [m for m in models if m in store.MODELS and store.MODELS[m].licence not in FREE and m not in SAID]
     out.append(Line("The licences", not bad, f"not free for this use: {', '.join(bad)}" if bad else "free for this use" + "".join(f"; {m}: {say}" for m, say in SAID.items() if m in models)))
@@ -123,6 +135,8 @@ def needed(job: str) -> tuple[str, ...]:
         from ..service import leads
         led = ("clips-led",) if "clip.make" in KINDS[job] and leads.in_use() else ()
         return (*dict.fromkeys(m for kind in KINDS[job] for m in NEEDS[kind]), *led)
+    if job in TRIALS:
+        return NEEDS["clip.make"] if job == "clip" else TRIALS[job]
     clips, voice = NEEDS["clip.make"], NEEDS["voice.train"]
     return tuple(dict.fromkeys(m for word in STEPS[job] for m in {"jobs": clips, "voices": voice}.get(word, LIVE)))
 
@@ -132,6 +146,11 @@ def whose(job: str) -> list[Line]:
     from . import prompt14
     from .modal_place import Modal
 
+    if job == "call":  # not an avatar of the trainer: the three of the calls
+        from . import call_try
+
+        return [Line(f"The picture of {call_try.WHO[w].name}", None if why else True, why or "it may go to a rented card") for w in call_try.WHO for why in (call_try.consent(w),)] + [
+            Line("Expected", None, f"about {cloud.TESTS[job] / 60:.0f} minutes on the card, an estimate")]
     try:
         a, folder = prompt14.avatar()
     except cloud.Refused as e:
@@ -145,6 +164,10 @@ def whose(job: str) -> list[Line]:
         out.append(Line(f"The order of the steps: {job}", not why, why or "it is its turn"))
         seconds = cloud.ESTIMATE[job]
         out.append(Line("Expected", None, f"about {seconds / 60:.0f} minutes on the card, an estimate"))
+        return out
+    if job in TRIALS:
+        seconds = cloud.TESTS[job]
+        out.append(Line("Expected", None, f"about {seconds / 60:.0f} minutes on the card" + (", on each of them" if job == "load" else "") + ", an estimate"))
         return out
     phase = "checking" if a.state in ("draft", "checking") or a.before == "checking" and a.state in ("stopped", "failed", "first_yes") else "training"
     open_ = [j for j in planned.plan(a, phase, "modal", failed=True) if j.kind in KINDS[job]]
@@ -165,7 +188,7 @@ def there(job: str, line) -> list[Line]:
     out = []
     seen = cloud.proof(tries=1, volumes=False)
     mine = cloud.ours_run(seen)
-    out.append(Line("Nothing of ours runs at Modal", not mine, "it still runs: python -m trainer gpu stop-all" if mine else "nothing" + ("" if seen["nothing_runs"] else f"; somebody else does: {', '.join(seen['apps_running'])}")))
+    out.append(Line(NOTHING, not mine, "it still runs: python -m trainer gpu stop-all" if mine else "nothing" + ("" if seen["nothing_runs"] else f"; somebody else does: {', '.join(seen['apps_running'])}")))
     try:
         cloud.of_this_month()
         book = cloud.ledger()
@@ -178,6 +201,11 @@ def there(job: str, line) -> list[Line]:
     sizes: dict[str, int] = line.do("sizes", {"volume": "models", "path": "/"}, 120).get("sizes", {})
     for model in needed(job):
         out.append(weights(model, sizes, lambda file: line.ask("read", {"volume": "models", "file": file}).get("text", "")))
+    if job == "call":
+        from . import call_try
+
+        gone = call_try.missing_models()
+        out.append(Line("On the Volume of the calls", not gone, f"missing: {', '.join(gone)}. cd backend, then python -m uav_backend.modal_gpu fill --yes" if gone else "the face, the ears and the voice"))
     return out
 
 
@@ -190,6 +218,10 @@ def weights(model: str, sizes: dict[str, int], read) -> Line:
     if model == "speech":
         gone = [name for name in voice_models.FILES if not sizes.get(name)]
         return Line(what, not gone, f"missing: {', '.join(gone)}. {fill}" if gone else f"{len(voice_models.FILES)} files")
+    if model.startswith("ear-"):
+        folder, wanted = f"whisper-{model.removeprefix('ear-')}", ("config.json", "model.bin", "tokenizer.json")
+        gone = [name for name in wanted if not sizes.get(f"{folder}/{name}")]
+        return Line(what, not gone, f"missing: {', '.join(gone)}. {fill}" if gone else "there")
     if model == "answers":
         found = any(name.startswith("ollama/manifests/") and "qwen3.5" in name for name in sizes)
         return Line(what, found, "there" if found else f"missing. {fill}")
@@ -217,8 +249,8 @@ def check(job: str = "button", ask: bool = True) -> dict:
     """{"job", "may", "why", "lines", "begin", "at"}. Written beside the ledger too, so that a page can show when it was looked at last."""
     from .modal_place import Away, Line as Wire
 
-    if job not in KINDS and job not in STEPS:
-        raise cloud.Refused(f"There is no job “{job}”: {', '.join((*KINDS, *STEPS))}.")
+    if job not in KINDS and job not in STEPS and job not in TRIALS:
+        raise cloud.Refused(f"There is no job “{job}”: {', '.join((*KINDS, *STEPS, *TRIALS))}.")
     lines = here(job)
     if not ask:
         lines.append(Line("What lies at Modal", None, "not asked"))
@@ -233,7 +265,7 @@ def check(job: str = "button", ask: bool = True) -> dict:
     else:
         lines.append(Line("What lies at Modal", False, "it can be asked only with its program and its key"))
     bad = [x for x in lines if x.ok is False]
-    begin = f"python -m trainer gpu step {job}" if job in STEPS else "the button “Train” or “Start the check” in the trainer, or the admin's yes in the school"
+    begin = f"python -m trainer gpu step {job}" if job in STEPS else f"python -m trainer gpu {job}" if job in TRIALS else "the button “Train” or “Start the check” in the trainer, or the admin's yes in the school"
     said = {"job": job, "may": not bad, "why": f"{bad[0].what}: {bad[0].say}" if bad else "", "begin": begin, "at": f"{datetime.now():%Y-%m-%d %H:%M}", "lines": [asdict(x) for x in lines]}
     write(cloud.folder() / "ready.json", said)
     return said
@@ -268,6 +300,8 @@ def limits(words: list[str], ask=input) -> str:
         except ValueError:
             raise cloud.Refused(f"“{said}” is not a number. Nothing was changed.") from None
 
+    if given and "month" not in given and old and _month_of() != cloud.this_month():  # one number for a new month would bring back every other limit of the old one
+        raise cloud.Refused(f"The limits were given for {_month_of()}. Say what this month may cost first: python -m trainer gpu limits. Nothing was changed.")
     month = number("month", "Dollars for everything at Modal in this month", float(old.get("month", 0)))
     practice = number("practice", "Dollars of it for practice without a card", float(old.get("practice", min(1.0, month))))
     steps = {s: float(old.get("steps", {}).get(s, 0)) for s in cloud.ESTIMATE} | {k: v for k, v in old.get("steps", {}).items() if k not in cloud.ESTIMATE}
@@ -284,6 +318,14 @@ def limits(words: list[str], ask=input) -> str:
     cloud.walls()
     _rupees(rupees)
     return f"The limits hold for {cloud.this_month()}: {month:g} dollars for everything at Modal, ₹{rupees:,.0f} for one run with the button. They lie only in the private folder."
+
+
+def _month_of() -> str:
+    """For which month the limits hold; one that cannot be read holds for none."""
+    try:
+        return cloud.walls()["FOR"]
+    except cloud.Refused:
+        return "another month"
 
 
 def _rupees(most: float) -> None:

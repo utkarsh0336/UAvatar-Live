@@ -3,7 +3,8 @@
     python measure.py <folder of live-face> <folder of live-face-ear> <start.png> <heard.wav, 16 bit, 16 kHz, one channel> <the same sound for the film.wav> <film.mp4> <seconds left>
 
 TRAINER_FACE_STAND_IN=1: the drawn pictures of the tests instead of FlashHead, for practice without a card. TRAINER_FACE_FAST=all or no-fp8: the faster way of the makers (engine.py).
-TRAINER_MEASURE_PACED=1: a step waits until its sound would be there, as in a lesson, and everything is compiled before the first one. The last line is JSON:
+TRAINER_MEASURE_PACED=1: a step waits until its sound would be there, as in a lesson, and everything is compiled before the first one. TRAINER_FACE_KEPT: the folder in which the
+face server keeps what was compiled (ways.py), so that this start is short too. The last line is JSON:
 {"pictures", "sound_seconds", "work", "per_second", "slowest", "late_steps", "load", "warm", "card_gb", "first", "last", "stand_in", "fast"} or {"problem": one sentence}.
 """
 from __future__ import annotations
@@ -18,11 +19,9 @@ from pathlib import Path
 
 import imageio_ffmpeg
 import numpy as np
-from engine import PER_SECOND, SIDE, STEP, Drawn, FlashHead
+import ways
+from engine import PER_SECOND, SIDE, STEP, WARM, Drawn, FlashHead
 from PIL import Image
-
-
-WARM = 3  # steps before the film: the first two are compiled
 
 
 def measure(model: Path, ear: Path, start: Path, heard: Path, voice: Path, out: Path, left: float) -> dict:
@@ -33,6 +32,9 @@ def measure(model: Path, ear: Path, start: Path, heard: Path, voice: Path, out: 
     quick = os.environ.get("TRAINER_MEASURE_QUICK") == "1"  # step a: only whether it works, so not compiled; its pictures a second are lower than live
     compiled = os.environ.get("TRAINER_MEASURE_COMPILED") == "1"  # step a with everything: compiled as live, only shorter
     fast, paced = os.environ.get("TRAINER_FACE_FAST", ""), os.environ.get("TRAINER_MEASURE_PACED") == "1"
+    pack = ways.Pack(Path(kept), ways.belongs_to(model, fast)) if not stand_in and (kept := os.environ.get("TRAINER_FACE_KEPT", "")) else None
+    if pack:
+        pack.unpack()
     engine = Drawn() if stand_in else FlashHead(model, ear, live=True, compile=False if quick and not compiled else None, fast=fast)  # live: compiled for the card, as in the face server
     load = round(time.time() - began, 1)
     engine.take("neutral", Image.open(start))
@@ -44,6 +46,8 @@ def measure(model: Path, ear: Path, start: Path, heard: Path, voice: Path, out: 
         if not stand_in:
             engine.anew("neutral", Image.open(start))
         warm = round(time.perf_counter() - one, 1)
+        if pack:
+            pack.keep()
     print("ready", flush=True)
     program = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIDE}x{SIDE}", "-r", str(PER_SECOND), "-i", "-",
                                 "-i", str(voice), "-map", "0:v", "-map", "1:a", "-shortest", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",

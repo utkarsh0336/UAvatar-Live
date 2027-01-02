@@ -34,6 +34,7 @@ export interface Pose {
   glad: number; // 0 to 1
   serious: number; // 0 to 1
   brows: number; // 0 to 1, up
+  lower?: number; // 0 to 1: brows a little together and down, of somebody who thinks along (only "focused")
   hands: { roll: number; x: number; y: number }[];
 }
 
@@ -56,6 +57,7 @@ const EYE_DEG = 17; // so far do the eyes turn at 1
 const WAITS = 0.5; // so much of the head's movement is left while he waits
 
 const ease = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * u * (10 + u * (6 * u - 15))); // starts and ends without a jerk
+const soon = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : 1 - (1 - u ** 1.25) ** 3); // seen at once, and it ends without a jerk: as brows go up when somebody is spoken to
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const RAD = Math.PI / 180;
 
@@ -66,15 +68,17 @@ class Settle {
   private from = 0;
   private start = 0;
   private time = 1;
-  go(to: number, t: number, time: number): void {
+  private curve = ease;
+  go(to: number, t: number, time: number, curve = ease): void {
     this.step(t);
+    this.curve = curve;
     this.from = this.at;
     this.to = to;
     this.start = t;
     this.time = time;
   }
   step(t: number): number {
-    return (this.at = this.from + (this.to - this.from) * ease((t - this.start) / this.time));
+    return (this.at = this.from + (this.to - this.from) * this.curve((t - this.start) / this.time));
   }
 }
 
@@ -109,7 +113,9 @@ const BY_HIMSELF: Record<ReactionMessage["emotion"], [Gesture, number][]> = {
 const HIS_WAIT_S = 0.6; // after a pause: so long the words may take. If nothing comes of them, he nods by himself
 const REST_S = 1.2; // after a chosen reaction he does nothing by himself for so long
 const MANNER_S = 20; // so long after the last words he keeps their manner
-interface Dip { start: number; time: number; down: number; size: number }
+interface Dip { start: number; time: number; down: number; size: number; clause?: number; gone?: number }
+const OFF_S = 0.3; // so long it takes to take something back
+const WOKEN_S = 1.5; // the caller began just before his own turn was over: then he does not rest first
 
 /** Does less where the computer is too slow, so that lips and voice come first. It hears of every picture that the screen shows. */
 export class Pace {
@@ -172,6 +178,18 @@ export class Life {
   private paused: number | null = null; // the caller paused then, and nothing was done about it yet
   private goes: { glad?: number; serious?: number; brows?: number } = {}; // so long the chosen look takes to go
 
+  // Only when he listens while the caller speaks (the cue "listens"). Without it nothing of this is used.
+  private listens = false;
+  private attends = { on: false, since: -1e9, ends: Infinity, rests: false, way: -1, size: 0, brows: new Settle(), down: new Settle(), turn: new Settle(), tilt: new Settle() };
+  private woken = -1e9; // the caller was heard while he could not show it
+  private narrow = new Settle(); // the eyes of somebody who thinks along,
+  private lower = new Settle(); // and his brows
+  private still = -1e9; // until then he does nothing by himself
+  private line = { is: -1, clause: -1 }; // what was chosen last while the caller speaks
+  private marks: { what: string; from: number[] }[] = [];
+  private news: string[] = [];
+  private done = [0, 0, 0, 0, 0, 0, 0, 0];
+
   private mood: Mood = "neutral";
   private glad = new Settle();
   private serious = new Settle();
@@ -191,9 +209,12 @@ export class Life {
   private nextBlink = 0;
   private hands = [0, 1].map(() => ({ roll: new Settle(), x: new Settle(), y: new Settle(), next: 0 }));
   private readonly random: () => number;
+  private readonly bare: boolean;
 
-  constructor(random: () => number = Math.random) {
+  /** `bare`: only what is done on purpose, for a film that breathes and blinks by itself (session/steer.ts). */
+  constructor(random: () => number = Math.random, bare = false) {
     this.random = random;
+    this.bare = bare;
     this.phase = random();
     this.drift = { down: new Wander(random, 0.9), turn: new Wander(random, 1.1), tilt: new Wander(random, 1.4), sway: new Wander(random, 2.3), face: new Wander(random, 2.9) };
   }
@@ -201,6 +222,7 @@ export class Life {
   /** Taken at the next picture. */
   take(cue: Cue): void {
     if (cue.type === "reacts") this.chosen = true; // also while he waits for the start of the call
+    else if (cue.type === "listens") this.listens = true;
     else this.heard.push(cue);
   }
 
@@ -209,16 +231,75 @@ export class Life {
     return this.free.at;
   }
 
+  /** What can be seen since the last picture, for the first time: "attentive" or line/clause/reaction. To measure (session/times.ts), and only when he listens while the caller speaks. */
+  shown(): string[] {
+    return this.news.splice(0);
+  }
+  /** Something is on its way or waits to be taken. */
+  get busy(): boolean {
+    return this.heard.length > 0 || this.attends.on || this.moodEnds !== Infinity || this.browEnds !== Infinity || this.dips.length > 0 || this.back !== null;
+  }
+  private mark(what: string): void {
+    this.marks = [...this.marks.filter((m) => m.what !== what).slice(-5), { what, from: this.done }];
+  }
+
+  /** Somebody begins to speak: brows, eyes and a little of the head turn to him at once. Never twice in the same way. */
+  private attend(t: number): void {
+    const a = this.attends, { between } = this, again = a.on;
+    a.ends = Infinity;
+    if (again && t - a.since < 0.8) return;
+    a.on = true;
+    a.rests = false;
+    a.since = t;
+    a.way = (a.way + 1 + Math.floor(this.random() * 3)) % 4;
+    a.size = (again ? 0.6 : 1) * between(0.85, 1.15);
+    const sad = this.mood === "serious" || this.narrow.to > 0, k = a.size, side = this.random() < 0.5 ? -1 : 1, time = between(0.26, 0.36);
+    const [brows, down, turn, tilt] = [[0.7, -1.5, 0.3, 0.2], [0.55, 0.3, 1.2, 1.4], [0.6, 1.9, 0.3, -0.4], [0.78, 0.4, 1.5, -0.5]][a.way];
+    a.brows.go(sad ? 0.16 * k : k * brows, t, between(0.13, 0.18), soon); // raised brows after bad news would look cheerful
+    a.down.go(k * down * (sad ? 1.4 : 1), t, time, soon);
+    a.turn.go(k * turn * side, t, time, soon);
+    a.tilt.go(k * tilt * side, t, time, soon);
+    if (this.away || Math.hypot(this.look.x, this.look.y) > 0.1) this.lookTo(0, 0, t, true);
+    this.nextBlink = Math.max(this.nextBlink, t + between(0.5, 1.6)); // open eyes look at somebody
+    this.away = false;
+    this.nextLook = t + this.gap(6, 0.4, 2.5, 20);
+    this.calm = Math.min(this.calm, t + 0.15);
+    this.nextHead = Math.max(this.nextHead, t + between(0.9, 1.8));
+    this.mark("attentive");
+  }
+  private attention(to: number, t: number, time: number, head = to): void {
+    const a = this.attends;
+    a.brows.go(a.brows.to * to, t, time);
+    for (const part of [a.down, a.turn, a.tilt]) part.go(part.to * head, t, time);
+  }
+
+  /** The words were corrected, or count no more: what was shown of them goes. */
+  private takesBack(t: number): void {
+    this.glad.go(0, t, OFF_S);
+    this.serious.go(0, t, OFF_S);
+    this.narrow.go(0, t, OFF_S);
+    this.lower.go(0, t, OFF_S);
+    if (this.browEnds !== Infinity || this.brows.to) this.brows.go(0, t, OFF_S);
+    this.browEnds = this.moodEnds = Infinity;
+    this.mood = "neutral";
+    this.goes = {};
+    this.still = -1e9;
+    for (const d of this.dips) d.gone ??= t;
+    if (this.back) this.back = { at: t, time: OFF_S + 0.1 };
+    this.line = { is: -1, clause: -1 };
+    this.marks = this.marks.filter((m) => m.what === "attentive");
+  }
+
   private lidsDown(t: number, slow = 1, apart = 0): void {
     if (t < this.blink.start + Math.max(apart, this.blink.close + this.blink.shut + this.blink.open)) return;
     this.blink = { start: t, close: this.between(0.07, 0.1) * slow, shut: this.between(0.025, 0.05) * slow, open: this.between(0.16, 0.26) * slow, size: this.random() < 0.15 ? this.between(0.75, 0.9) : 1 };
     this.nextBlink = t + this.gap(6.0, 0.45, 1.4, 14);
   }
 
-  private lookTo(x: number, y: number, t: number): void {
+  private lookTo(x: number, y: number, t: number, awake = false): void {
     const l = this.look, far = Math.hypot(x - l.x, y - l.y);
     this.look = { x, y, fromX: this.lookNow(t).x, fromY: this.lookNow(t).y, start: t, time: clamp(0.04 + 0.045 * far, 0.04, 0.08) };
-    if (far > 0.3 && this.random() < 0.45) this.lidsDown(t, 1, 2);
+    if (!awake && far > 0.3 && this.random() < 0.45) this.lidsDown(t, 1, 2);
   }
   private lookNow(t: number): { x: number; y: number } {
     const l = this.look, u = ease((t - l.start) / l.time);
@@ -251,7 +332,7 @@ export class Life {
 
   private byHimself(t: number): void {
     const { between } = this;
-    if (t < this.act.ends + REST_S || t < this.large) return;
+    if (t < this.act.ends + REST_S || t < this.large || t < this.still) return;
     const all = BY_HIMSELF[t < this.manner.until ? this.manner.is : "neutral"], late = t - this.lastNod < NOD_GAP_S, [a, b] = this.gestures.slice(-2);
     const open = all.filter(([g]) => (g === "lids" || !late) && !(g === b && (g !== "nod" || g === a)));
     if (!open.length) return;
@@ -279,11 +360,16 @@ export class Life {
     this.paused = null; // the words are answered
     this.manner = { is: m.emotion, until: t + MANNER_S };
     if (large && (t < this.large || (m.reaction.endsWith("nod") && t - this.lastNod < NOD_GAP_S))) return;
-    this.act = { turn: m.turn_id, speaking: talks, ends: t + (large ? all : comes + Math.min(stays, 1)) };
+    this.act = { turn: m.line === undefined ? m.turn_id : -1, speaking: talks, ends: t + (large ? all : comes + Math.min(stays, 1)) }; // what belongs to the caller's line does not end with an answer that nobody heard
+    const curve = this.listens && !talks ? soon : ease;
+    if (m.line !== undefined) this.line = { is: m.line, clause: m.clause_id };
+    if (this.listens) this.mark(`${m.line ?? m.turn_id}/${m.clause_id}/${m.reaction}`);
     const look = (of: "glad" | "serious", much: number) => {
       const other = of === "glad" ? "serious" : "glad";
-      this[of].go(much, t, comes);
+      this[of].go(much, t, comes, curve);
       this[other].go(0, t, Math.min(comes, 0.4));
+      if (this.narrow.to) this.narrow.go(0, t, Math.min(comes, 0.4)), this.lower.go(0, t, Math.min(comes, 0.4));
+      if (of === "serious" && this.attends.on) this.attention(0.2, t, comes, 1);
       this.goes[of] = goes;
       this.moodEnds = t + comes + stays;
       this.mood = of;
@@ -314,6 +400,17 @@ export class Life {
         head.down.go(between(0.3, 1.1), t, 1.1);
         this.nextHead = this.moodEnds + between(0, 1);
         break;
+      case "focused":
+        look("serious", clamp(0.2 + 0.4 * k, 0, 0.5)); // what the serious key has of sad brows is taken away by the next line
+        this.lower.go(clamp(0.3 + 0.9 * k, 0, 1), t, comes, curve);
+        this.narrow.go(clamp(0.09 + 0.13 * k, 0, 0.18), t, comes, curve);
+        if (this.brows.to) this.brows.go(0, t, Math.min(comes, 0.4));
+        this.browEnds = Infinity;
+        if (t < this.large) break;
+        head.down.go(clamp(head.down.at + between(0.5, 1), 0.8, 2.6), t, 0.5); // and nearer: see `near`
+        this.softly(head.tilt, 0.5 * head.tilt.at, t, slow);
+        this.nextHead = Math.max(this.nextHead, t + comes + stays * between(0.5, 1));
+        break;
       case "brief_surprise":
         this.lift(t, clamp(0.45 + 0.6 * k, 0, 1), comes, stays, goes);
         head.down.go(-between(1, 1.8) * (0.5 + k), t, Math.max(comes * 1.4, 0.25)); // a little back
@@ -333,8 +430,9 @@ export class Life {
         break;
       case "still":
         this.nextHead = Math.max(this.nextHead, t + all);
+        if (this.listens) this.still = t + all;
     }
-    if (serious && m.reaction !== "soft_concern" && m.reaction !== "firm" && this.mood !== "serious") {
+    if (serious && m.reaction !== "soft_concern" && m.reaction !== "firm" && m.reaction !== "focused" && this.mood !== "serious") {
       look("serious", 0.45); // a small nod to bad news is no cheerful one
       this.goes.serious = 2.4;
       this.moodEnds = Math.max(this.moodEnds, t + 2.5);
@@ -342,7 +440,7 @@ export class Life {
   }
 
   private lift(t: number, size: number, comes: number, stays: number, goes: number): void {
-    this.brows.go(size, t, comes);
+    this.brows.go(size, t, comes, this.listens && !this.act.speaking ? soon : ease);
     this.browEnds = t + comes + stays;
     this.goes.brows = goes;
   }
@@ -428,9 +526,16 @@ export class Life {
         this.dips = [];
         this.large = -1e9;
         this.back = this.paused = null;
+        if (this.attends.on) this.attention(0, t, COMES_S);
+        this.attends.on = false;
+        this.narrow.go(0, t, COMES_S);
+        this.lower.go(0, t, COMES_S);
+        this.still = -1e9;
+        this.marks = [];
       } else {
-        this.free.go(1, t, 1.5);
-        this.calm = t + 1;
+        const woken = this.listens && t - this.woken < WOKEN_S;
+        this.free.go(1, t, woken ? 0.5 : 1.5);
+        this.calm = t + (woken ? 0.15 : 1);
         this.nextHead = t + between(0.9, 1.6);
         this.nextLook = t + between(1.8, 4);
         Object.values(head).forEach((h) => h.go(0, t, 0.6));
@@ -444,6 +549,7 @@ export class Life {
         this.large = -1e9;
         this.back = null;
         this.goes = {};
+        if (woken) this.attend(t);
       }
     }
     if (talks && !now.covered && this.free.to === 0 && this.free.at === 0) this.free.go(0.45, t, 2); // his voice alone, no live face: he is not a photo meanwhile
@@ -452,13 +558,26 @@ export class Life {
     if (now.waits) {
       this.heard = [];
       this.hearing = false;
+      if (this.attends.on && this.attends.ends === Infinity) this.attends.ends = t;
     }
     const quiet = this.quiet.step(t);
 
     for (const cue of this.heard.splice(0)) {
-      if (cue.type === "speech") this.hearing = true;
+      if (this.listens && (cue.type === "onset" || cue.type === "speech" || cue.type === "stopped")) {
+        if (now.covered || talks) this.woken = t;
+        else if (cue.type !== "stopped" || t - this.attends.since > 0.3) this.attend(t);
+        if (cue.type === "speech") this.hearing = true;
+      } else if (cue.type === "calm") this.attends.ends = Math.min(this.attends.ends, t);
+      else if (cue.type === "off") {
+        if (cue.line === this.line.is && this.line.clause >= cue.from) this.takesBack(t);
+      } else if (cue.type === "over") {
+        this.takesBack(t);
+        this.hearing = false;
+        this.attends.ends = t;
+      } else if (cue.type === "speech") this.hearing = true;
       else if (cue.type === "pause") {
         this.hearing = false;
+        if (this.attends.on) this.attends.ends = t + between(1.4, 2.2);
         if (cue.spokeS >= 1.2 && t >= this.calm && now.state !== "thinking") {
           if (this.chosen) this.paused = t;
           else this.react(t);
@@ -476,7 +595,7 @@ export class Life {
           if (!this.chosen) this.feel(cue.mood, t); // else the chosen reaction says it, which knows more than the one word
           this.kept.go(cue.keeps && cue.mood === "serious" ? KEPT : 0, t, 0.3);
         }
-      } else if (cue.type === "loud" && cue.level > 0.75 && t >= this.calm && this.browEnds === Infinity && t - this.lastNod > 4 && this.random() < 0.15) this.raise(t, between(0.25, 0.5), between(0.2, 0.5));
+      } else if (cue.type === "loud" && cue.level > 0.75 && t >= this.calm && t >= this.still && this.browEnds === Infinity && t - this.lastNod > 4 && this.random() < 0.15) this.raise(t, between(0.25, 0.5), between(0.2, 0.5));
     }
     if (this.paused !== null && t >= this.paused + HIS_WAIT_S) {
       this.paused = null;
@@ -487,9 +606,24 @@ export class Life {
       this.softly(head.down, 0, t, this.back.time);
       this.back = null;
     }
-    const near = this.hearing && !now.covered && !talks ? 1 : 0;
+    if (this.attends.on) {
+      const a = this.attends;
+      if (now.state === "thinking" && a.ends === Infinity && t - a.since > 0.5) a.ends = t + 0.2;
+      if (t >= a.ends) {
+        this.attention(0, t, 0.6);
+        a.on = false;
+      } else if (!a.rests && t > a.since + 0.6) {
+        a.rests = true;
+        this.attention(0.38, t, 0.9, 0.55);
+      }
+    }
+    const near = (this.hearing || this.lower.to > 0) && !now.covered && !talks ? 1 : 0;
     if (near !== this.lean.to) this.lean.go(near, t, near ? between(1.1, 1.7) : between(1.8, 2.8));
 
+    if (this.bare) {
+      this.nextHead = this.nextLook = this.nextBlink = Infinity;
+      this.paused = null;
+    }
     const thinks = now.state === "thinking" && !now.covered && !talks;
     if (thinks && !this.thinks) {
       this.hearing = false; // also when the pause was never told
@@ -517,12 +651,13 @@ export class Life {
       if (this.random() < 0.25) this.lidsDown(t + 0.1, 1, 2);
     }
     this.dips = this.dips.filter((d) => t < d.start + d.time);
-    const nod = this.dips.reduce((sum, d) => sum + d.size * nodAt((t - d.start) / d.time, d.down), 0);
+    const nod = this.dips.reduce((sum, d) => sum + d.size * nodAt((t - d.start) / d.time, d.down) * (d.gone === undefined ? 1 : 1 - ease((t - d.gone) / OFF_S)), 0);
 
     // Feelings come soon and go slowly.
     if (t >= this.moodEnds) {
       this.glad.go(0, t, this.goes.glad ?? between(2.4, 3.6));
       this.serious.go(0, t, this.goes.serious ?? between(2.2, 3.2));
+      if (this.narrow.to) this.narrow.go(0, t, this.goes.serious ?? 1), this.lower.go(0, t, this.goes.serious ?? 1);
       this.goes = { brows: this.goes.brows };
       this.mood = "neutral";
       this.moodEnds = Infinity;
@@ -534,7 +669,7 @@ export class Life {
     }
 
     // Eyes: on the caller, now and then a quick look aside, and always tiny jumps.
-    if (t >= this.nextLook && t >= this.calm) {
+    if (t >= this.nextLook && t >= this.calm && t >= this.still) {
       if (this.away) {
         this.lookTo(0, 0, t);
         this.away = false;
@@ -567,26 +702,38 @@ export class Life {
       h.next = talks ? t + time + between(0.2, 1.4) : Infinity;
     }
 
-    const f = this.free.step(t), still = this.chosen ? this.calmer(t) : this.mood === "serious" ? 0.5 : 1, { drift } = this, look = this.lookNow(t);
+    const f = this.free.step(t), still = this.bare ? 0 : this.chosen ? this.calmer(t) : this.mood === "serious" ? 0.5 : 1, { drift } = this, look = this.lookNow(t);
     const moves = f * (1 - (1 - WAITS) * quiet), slow = dt * (1 - 0.5 * quiet);
-    const down = moves * (head.down.step(t) + 0.55 * still * drift.down.step(slow) + nod);
-    const turn = moves * (head.turn.step(t) + 0.7 * still * drift.turn.step(slow));
+    const a = this.attends, at = { brows: a.brows.step(t), down: a.down.step(t), turn: a.turn.step(t), tilt: a.tilt.step(t) }, narrow = this.narrow.step(t), lower = f * this.lower.step(t);
+    const down = at.down + moves * (head.down.step(t) + 0.55 * still * drift.down.step(slow) + nod);
+    const turn = at.turn + moves * (head.turn.step(t) + 0.7 * still * drift.turn.step(slow));
     // The smile of a portrait does not stand still for minutes: at rest it is mostly a little less.
-    const face = drift.face.step(dt), glad = this.glad.step(t), rest = clamp(0.16 + 0.3 * face, 0, 0.36) * (1 - glad);
+    const face = drift.face.step(dt), glad = this.glad.step(t), rest = this.bare ? 0 : clamp(0.16 + 0.3 * face, 0, 0.36) * (1 - glad);
+    const brows = f * this.brows.step(t) + at.brows;
+    if (this.marks.length) {
+      // only what is done on purpose: breath, the restless head and a glance aside say nothing
+      this.done = [glad, this.serious.at, brows, lower, (nod + head.down.at) / 5, head.tilt.at / 5, (Math.abs(at.down) + Math.abs(at.turn) + Math.abs(at.tilt)) / 6, this.marks.some((m) => m.what.endsWith("slow_lids")) ? lids : 0];
+      this.marks = this.marks.filter((m) => {
+        const sees = this.done.some((v, i) => Math.abs(v - m.from[i]) >= 0.08);
+        if (sees) this.news.push(m.what);
+        return !sees;
+      });
+    } else this.done = [glad, this.serious.at, brows, lower, (nod + head.down.at) / 5, head.tilt.at / 5, (Math.abs(at.down) + Math.abs(at.turn) + Math.abs(at.tilt)) / 6, 0];
     return {
       breath: breath * (0.25 + 0.75 * f),
       sway: moves * (head.sway.step(t) + 1.6 * drift.sway.step(slow)),
       lean: f * this.lean.step(t),
       down,
       turn,
-      tilt: moves * (head.tilt.step(t) + 0.4 * still * drift.tilt.step(slow)),
-      lids,
+      tilt: at.tilt + moves * (head.tilt.step(t) + 0.4 * still * drift.tilt.step(slow)),
+      lids: Math.max(lids, f * narrow),
       // The eyes hold the caller while the head moves.
       lookX: clamp(f * (look.x + this.tiny.x) + turn / EYE_DEG, -1, 1),
       lookY: clamp(f * (look.y + this.tiny.y) + down / EYE_DEG, -1, 1),
       glad: f * glad,
       serious: Math.max(f * Math.max(this.serious.step(t), rest), (1 - f) * this.kept.step(t)),
-      brows: f * this.brows.step(t),
+      brows: brows > 1 ? 1 : brows,
+      ...(lower > 0 && { lower }),
       hands: this.hands.map((h) => ({ roll: h.roll.step(t), x: h.x.step(t), y: h.y.step(t) })),
     };
   }

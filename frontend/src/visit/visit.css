@@ -330,7 +330,20 @@
   line-height: 1.4;
 }
 .vs-caption b {
-  margin-right: 0.25rem;
+  margin-inline-end: 0.25rem;
+}
+.vs-caption--written {
+  max-height: 40vh;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+.vs-caption__mark {
+  margin-inline-end: 0.25rem;
+  border: 1px solid currentcolor;
+  border-radius: 4px;
+  padding: 0 0.375rem;
+  color: #a8c7fa;
+  font-size: 0.875rem;
 }
 .vs-caption--you {
   color: #d2d5d3;
@@ -467,6 +480,10 @@
   .vs-caption {
     background: none;
     padding: 0;
+  }
+  .vs-caption[dir="rtl"] {
+    justify-self: end;
+    text-align: right;
   }
   .vs-call__bar {
     grid-template-columns: 1fr auto;

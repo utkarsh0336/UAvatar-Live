@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -32,13 +33,23 @@ def main() -> None:
                       TMPDIR=str(room), TEMP=str(room), TMP=str(room))
     for name in [n for n in os.environ if n.startswith("MODAL_TOKEN")]:
         del os.environ[name]
-    spec = importlib.util.spec_from_file_location("modal_app", call["file"])
+    name = Path(call["file"]).stem
+    if call.get("cls"):
+        os.environ["UAV_CLASS_PORT"] = str(_free_pair())
+    spec = importlib.util.spec_from_file_location(name, call["file"])
     app = importlib.util.module_from_spec(spec)
-    sys.modules["modal_app"] = app
+    sys.modules[name] = app
     spec.loader.exec_module(app)
+    if name == "live_app":  # the call of Nancy and Jarvis: its Volume is named otherwise, and its three programs have stand-ins
+        app.work, app.BIG, app.HOME = app.volume, room / "work", room
+        for n, port in enumerate(app.PORTS):
+            app.PORTS[port] = _free_port()
+        app.programs = lambda: {part: ([sys.executable, "-X", "utf8", str(Path(call["file"]).parents[2] / "trainer/tests/drawn_call.py"), part, str(port)], "READY") for part, port in app.PORTS.items()}
     app.work.mount = room / "work"
     app.work.mount.mkdir()
     app.work.reload()
+    if call.get("cls"):
+        _serve(app.app.classes[call["function"]].kind())
     try:
         result = app.app.functions[call["function"]].run(*call["args"])
         app.work.commit()
@@ -48,6 +59,67 @@ def main() -> None:
         traceback.print_exc()
         modal._change(FILE, state="failed", problem=f"{type(e).__name__}: {e}", ended=time.time())
     os._exit(0)
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _free_pair() -> int:
+    """A free port with a free one behind it: the face, and the voice beside it."""
+    while True:
+        first = _free_port()
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", first + 1))
+                return first
+            except OSError:
+                pass
+
+
+def _serve(thing) -> None:
+    """A class with an address: what begins, begins; then its address answers, only with the proxy token. It ends with its app, with the program that asked for it, or two
+    seconds after the last connection (scaledown_window)."""
+    import uvicorn
+
+    def all_(word: str) -> None:
+        for f in [getattr(thing, n) for n in dir(type(thing)) if getattr(getattr(type(thing), n), "at_modal", "") == word]:
+            f()
+
+    now = {"open": 0, "since": time.monotonic()}
+    answers, port = thing.address(), _free_port()
+
+    async def door(scope, receive, send) -> None:
+        if scope["type"] == "lifespan":
+            return await answers(scope, receive, send)
+        said = {k.decode().lower(): v.decode() for k, v in scope["headers"]}
+        now["open"] += 1
+        try:
+            if (said.get("modal-key"), said.get("modal-secret")) != ("made-up modal-proxy-key", "made-up modal-proxy-secret"):
+                await receive()
+                return await send({"type": "websocket.close", "code": 1008} if scope["type"] == "websocket" else {"type": "http.response.start", "status": 401})
+            await answers(scope, receive, send)
+        finally:
+            now["open"] -= 1
+            now["since"] = time.monotonic()
+
+    def watches() -> None:
+        while True:
+            time.sleep(0.1)
+            said = modal._read(FILE)
+            if said.get("state") != "stopped" and modal.alive(said.get("driver", 0)) and (now["open"] or time.monotonic() - now["since"] < 2):
+                continue
+            all_("exit")
+            if said.get("state") != "stopped":
+                modal._change(FILE, state="done", ended=time.time())
+            os._exit(0)
+
+    all_("enter")
+    modal._change(FILE, port=port, children=[p.pid for p in getattr(thing, "running", [])])
+    threading.Thread(target=watches, daemon=True).start()
+    uvicorn.run(door, host="127.0.0.1", port=port, ws="wsproto", log_level="warning")
 
 
 def start() -> None:

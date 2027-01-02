@@ -266,7 +266,7 @@ class TheWall(WithFilms):
     def test_the_function_at_modal_ends_by_itself(self) -> None:
         call = next(n for n in ast.parse(APP.read_text("utf-8")).body if isinstance(n, ast.FunctionDef) and n.name == "_call")
         on_the_card = mock.Mock()
-        parts = dict.fromkeys(("jobs", "speaking", "measure", "fast", "voices", "card", "voice_card"), mock.Mock()) | {
+        parts = dict.fromkeys(("jobs", "speaking", "measure", "fast", "beside", "voices", "card", "voice_card"), mock.Mock()) | {
             "late": on_the_card, "GPU": "g", "CPU": 4, "MEMORY": 32, "SAFE": 60, "os": os}
         exec(compile(ast.Module([call], []), "modal_app", "exec"), parts)
         for word, gpu in (("late", True), ("late_try", True), ("late_try", False)):

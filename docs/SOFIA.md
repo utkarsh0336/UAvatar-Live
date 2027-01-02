@@ -1,5 +1,58 @@
 # Sofia
 
+## 2 January 2027, dopahar - Chaar bhasha: English, Hindi, Hebrew, Spanish
+
+- Wahi switch, hissa `languages`. Band: sab pehle jaisa (`off.test.ts`). Chalu: baatcheet ki khidki mein bhasha ka chhota chunav, ya bolkar ("habla en español", "בעברית בבקשה", "Hindi mein boliye"). Ek saaf vaakya bhi bhasha badalta hai, "gracias" jaisa ek shabd nahi.
+- **Browser ek waqt mein ek hi bhasha sunta hai.** English sunte hue wo Hebrew ya Spanish theek nahi likhta: isliye pehli baar chunav ka button ya ek saaf wish chahiye.
+- **Kaise:** `ask.js` uske sawaal ko us saadi English mein badalta hai jo uska dimaag (`v3/brain.js`) jaanta hai, dimaag wahi faisla karta hai, `say.js` us line ko uski bhasha mein deta hai. To tathya har bhasha mein wahi hain. Jo line sirf English mein hai, uske pehle wo yeh kehti hai.
+- **Spanish aur Hindi bolkar,** usi awaaz B mein (Supertonic 3, wahi insaan jaisi awaaz): 172 recording, `v4/v`, 9 MB. Honth ka samay likhawat ke niyam se (`backend/uav_backend/sofia_tongues.py`). Likhwa kar jaancha (24 vaakya, chhota kaan): Spanish 98% shabd, Hindi 61% shabd aur 87% akshar. Hindi mein galti kaan ki bhi ho sakti hai; kaisi lagti hai kisi ne nahi suna.
+- **Hebrew sirf likhkar.** Is awaaz ko Hebrew nahi aati, aur doosri bhasha ki awaaz se nahi padhwate. Wo ek baar likhti hai ki abhi bolti nahi, munh band rehta hai, caption daayein se baayein.
+- Website ke hisse naam se ("muéstrame los módulos", "תראי לי את השאלות הנפוצות", "faq dikhao").
+- `language.js` server ki `language.py` se banta hai (`scripts/sofia/share_language.py`), haath se nahi likhte. Test laal hota hai jab dono alag hon.
+- **"Haan" par ab chup nahi hoti:** pehle dheemi, poori chup tab jab awaaz 420 ms se lambi ho (`NOD`, `v4/near.js`) ya shabd aa jaayein jo "haan" nahi hain. Keemat: asli rokne par poori chup ab der se aati hai, neeche ki soochi. `NOD = 0` purana niyam hai.
+- Caption chup hone ke baad dobara nahi likha jaata. Server shuru mein der kare to hisse agle sawaal par chalu ho jaate hain.
+- **"I am so sad today":** wo nahi jaanti ki bachcha hai ya bada, aur andaaza nahi lagati. Sabko wahi shabd: kisi bharose ke insaan se baat kijiye.
+- Hebrew, Spanish aur Hindi ke shabd AI ne likhe hain, kisi jaanne wale ne nahi padhe. Asli insaan aur asli recognition ke saath nahi dekha.
+
+| 20 baar, asli Chrome, nakli awaaz aur nakli recognition | subah | ab | seema | |
+| --- | ---: | ---: | ---: | --- |
+| "haan", khansi, pankha par thodi der poori chup | 12 / 19 | 4 / 20 | 0 | behtar; baaki chaar 420 ms se lambi "mm-hmm" jaisi awaazein |
+| "haan", khansi, pankha se galat rukna | 0 / 19 | 0 / 20 | 0 | theek |
+| awaaz se dheemi, p95 | 71 ms | 62 ms | 60 | **nahi**, zara sa |
+| awaaz se poori chup, beech / p95 | 125 / 224 ms | 424 / 757 ms | 250 | **nahi**: yeh "haan" wale sudhaar ki keemat hai |
+| pehli awaaz se pehli badli tasveer, p95 | 196 ms | 135 ms | 200 | theek |
+| chup hone ke baad caption | 2 / 20 | 0 / 20 | 0 | theek |
+
+- "Turant chup" aur "haan par chup nahi" ek saath nahi ho sakte jab tak shabd na aayein: awaaz ke pehle 250 ms mein "haan" aur "ruko" ek jaise hain. Kaunsa zyada zaroori hai, yeh malik tay karein: `NOD` ek hi number hai.
+- Uske do vaakyon ke beech aap bolein to ab wo agla vaakya shuru nahi karti, aur der se likha "haan" uske naye sawaal ka jawab nahi maana jaata.
+
+## 2 January 2027 - Sofia sunti hai jab aap bol rahe hote hain, Hindi aur English
+
+- Switch: `SOFIA_INTERACTION` (`listen`, `stop`, `pause`, `languages`, `manner` ya `all`). Khaali: sab pehle jaisa, test `off.test.ts` dikhata hai. Server ke bina: build mein `VITE_SOFIA_INTERACTION=all`. Live site nahi badli.
+- Naya folder `assets/sofia/v4`: sirf badle hue scripts aur teen nayi recording. Baaki sab, recordings bhi, `v3` se hi padha jaata hai. `v3` mein kuch nahi badla, koi file nahi hili. Kaise aage badhein: `frontend/scripts/sofia/README.md`.
+- **Sunna:** pehli awaaz par aankh, palak aur bhaunh turant. Browser ke andaaze waale shabd `clauses.js` padhta hai (Nancy aur Jarvis waala hi, copy barabar rakhi jaati hai), `listen.js` chehra hilata hai. Andaaza sirf chehre ke liye hai: na jawab, na memory, na log.
+- **Rokna:** aapki awaaz par wo turant dheemi, phir chup, honth aur caption bhi. Apni goonj, pankha, khansi, "haan", "mm-hmm" par jawab nahi chhoot-ta. `near.js` alag audio thread mein sunta hai.
+- **Rukna soch mein:** "I want to know about ...", "order mil gaya lekin ..." par wo intezaar karti hai. Poore sawaal par pehle jitna hi.
+- **Bhasha:** browser ek waqt mein ek hi bhasha likhta hai. Shuru `en-IN` ya `en-US`; Hindi dikhe to agli baar `hi-IN`, do poore English vaakya ke baad wapas. Devanagari `tongue.js` mein Latin banti hai, wahi niyam jo `language.py` mein.
+- **Apne baare mein bolne par** (`manner`): panna server se poochhta hai ki baat visitor ki apni hai ya nahi (`own`), server `manner.py` se jawab deta hai. Kuch nahi rakha jaata: pichhle aath turn panna har baar bhejta hai. Is switch ke saath zyada vaakya hamare server tak jaate hain.
+- **Khatra:** Hindi aur Hinglish ke khatre waale vaakya bhi ab madad waali line turant chalate hain (panna aur server dono).
+- **Teen module:** "show me the modules" wahan le jaata hai, "what modules are there?" par ek sach vaakya. Yeh akeli cheez hai jo switch band hone par bhi chalti hai.
+- **Hindi awaaz nahi bani.** Awaaz B Hindi sirf Devanagari se bol sakti hai: dobara likhwane par 92% akshar aur 75% shabd sahi (10 vaakya, galti kaan ki bhi ho sakti hai). Kaisi lagti hai, koi insaan sune. Honth ka samay abhi sirf English jaanta hai.
+- **Live site ke liye recordings baaki:** `sofia_manner.lines(("manner", "languages"))` ki soochi, `python -m uav_backend.sofia_live speak` se English. Tab tak server "yours" kehta hai aur panna apni line bolta hai.
+- Maap aur kya baaki: neeche ke nateeje asli Chrome, processor se bani tasveer, file se mic, nakli speech recognition ke hain. Asli insaan aur asli recognition ke saath nahi dekha.
+
+| 20 baar, v4 | beech | p95 | seema | |
+| --- | ---: | ---: | ---: | --- |
+| pehli awaaz se pehli badli tasveer | 103 ms | 196 ms | 200 | theek |
+| samajh se sochti nazar ("... but delivery") | 208 ms | 333 ms | 800 | 20 mein 19 baar |
+| awaaz se dheemi | 44 ms | 71 ms | 60 | **nahi** |
+| awaaz se poori chup | 125 ms | 224 ms | 250 | theek |
+| "haan", khansi, pankha se galat rukna | 0 / 19 | | 0 | theek, par 12 baar 0.4 se 0.8 s chup hokar aage boli |
+| tasveer prati second (processor se) | 11.8 | | 25 | **nahi**, graphics card par naapa nahi |
+
+- Switch ke bina, bhari hui machine par, 12 baar: poori chup beech mein 872 ms, p95 1325 ms.
+- Goonj ke saath (speaker se mic tak) maap nahi hua: pehli koshish mein processor 100% tha, wo gina nahi.
+
 ## 31 December 2026 - Server par company ke jawab, sirf recording se
 
 - Server par uski awaaz ka program nahi hai. `SOFIA_VOICE_DIR` khaali aur `SOFIA_SPOKEN_DIR` bhara ho to wo sirf recorded jawab bolti hai: poora jawab ya bilkul nahi. GPU, language model aur Ollama nahi lagte. Chalu karne ka tareeka: `deploy/hostinger/DEPLOY.md`.

@@ -43,6 +43,18 @@ PATIENCE = 8.0  # seconds for one sentence of an answer. Then Kokoro speaks it
 LIVE_GB = 3.2  # what the own voice took of the graphics card in a lesson (its smaller form, measured beside the answer model, which left 3.4 free)
 
 
+def many_languages() -> Path | None:
+    """The ear for students who speak Hindi, Hebrew or Spanish (two_ears.py): Systran/faster-whisper-small, MIT, 0.5 GB, one for both parts of this project. TRAINER_EAR_MIXED: another folder, or off."""
+    said = os.environ.get("TRAINER_EAR_MIXED", "").strip()
+    folders = [] if said == "off" else [Path(said)] if said else [big("models") / "whisper-small", Path.home() / ".cache/uavatar-live/models/whisper/small"]
+    return next((f for f in folders if (f / "model.bin").is_file()), None)
+
+
+def threads() -> int:
+    """So many of the processor the ear gets that only guesses for his face: never so many that the last ear and his voice wait for it."""
+    return max(1, min(4, (os.cpu_count() or 2) // 4))
+
+
 @dataclass(frozen=True)
 class Spoken:
     sound: bytes  # WAV; empty: there is no voice here, only the text
@@ -97,7 +109,7 @@ class Speech:
     def __init__(self) -> None:
         # Three programs: he can hear one question while the answer to another is being spoken.
         self._programs: dict[str, subprocess.Popen] = {}
-        self._locks = {"speak": threading.Lock(), "hear": threading.Lock(), "own": threading.Lock()}
+        self._locks = {"speak": threading.Lock(), "hear": threading.Lock(), "own": threading.Lock(), "guess": threading.Lock(), "mixed": threading.Lock()}
         self._made: dict[tuple[str, str], Spoken] = {}  # laid ready before the first question, in the voice that was there
         self._stood_in: dict[tuple[str, str], Spoken] = {}  # what the stand-in said in this lesson. What the own voice said lies in its store
         self.own: Own | None = None
@@ -147,7 +159,7 @@ class Speech:
     def _start(self, kind: str) -> None:
         tool = TOOLS["voxcpm"]
         command = [store.python("voxcpm"), "-X", "utf8", REPO / tool.program, store.folder(tool.models[0]), "small"] if kind == "own" else [
-            self.python(), "-X", "utf8", REPO / "trainer/live/speech_program.py", big("models"), STAND_IN]
+            self.python(), "-X", "utf8", REPO / "trainer/live/speech_program.py", big("models"), STAND_IN, *([kind, str(threads()), *([str(many_languages())] if many_languages() else [])] if kind in ("guess", "mixed") else [])]
         p = subprocess.Popen(command, cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", creationflags=no_window())
         if "ready" not in p.stdout.readline():
             p.kill()
@@ -293,8 +305,8 @@ class Speech:
         try:
             if windows.on() and not self.kokoro():
                 made = Spoken(*windows.shared().speak(text, rate=WINDOWS_RATE.get(base, 0) + WINDOWS_STEPS.get(manner, 0)), stand_in=True)
-            elif self.there() and tongue(text) == "en":  # Kokoro reads only English
-                out = self._ask("speak", {"speak": spoken(text), "speed": SPEED.get(base, 1.0) * QUICKER.get(manner, 1.0), "shown": text})
+            elif self.there() and ((of := tongue(text)) == "en" or (other := languages.only_talk(of))):  # Kokoro reads no Hebrew and no Arabic
+                out = self._ask("speak", {"speak": spoken(text), "speed": SPEED.get(base, 1.0) * QUICKER.get(manner, 1.0), "shown": text, **({} if of == "en" else {"voice": other["kokoro"], "reads": other["reads"]})})
                 made = Spoken(base64.b64decode(out["wav"]), out["seconds"], tuple(tuple(w) for w in out["words"]), stand_in=True)
             else:
                 return None
@@ -333,6 +345,35 @@ class Speech:
             return self._ask("hear", {"hear": base64.b64encode(sound[:MOST_SOUND]).decode(), "hint": hint, "language": language}).get("text", ""), 1.0
         except (OSError, ValueError):
             return None, 0.0
+
+    def hear_how(self, sound: bytes, hint: str = "") -> tuple[str | None, float, float]:
+        """As hear_sure, and how much the English ear trusts its own words (two_ears.UNSURE)."""
+        if not self.kokoro() or "en" not in self.hears():
+            return (*self.hear_sure(sound, hint), 0.0)
+        try:
+            heard = self._ask("hear", {"hear": base64.b64encode(sound[:MOST_SOUND]).decode(), "hint": hint, "language": "en"})
+            return heard.get("text", ""), 1.0, float(heard.get("trusts", 0.0))
+        except (OSError, ValueError):
+            return None, 0.0, 0.0
+
+    def mixed(self, sound: bytes) -> tuple[str, str] | None:
+        """One of the four languages, and what was said, Hindi in Latin letters; for English without the words. ("", ""): none of them. None: this device has no ear for it."""
+        if not self.kokoro() or many_languages() is None:
+            return None
+        try:
+            heard = self._ask("mixed", {"mixed": base64.b64encode(sound[:MOST_SOUND]).decode()})
+            return (heard["language"], heard["text"]) if "language" in heard else None
+        except (OSError, ValueError):
+            return None
+
+    def guess(self, sound: bytes, language: str = "en") -> str | None:
+        """What a student has said so far, for the face only (listening.py). None: there is no quick ear here. It has a program of its own, so that the last ear never waits for it."""
+        if not self.kokoro() or "en" not in self.hears():
+            return None
+        try:
+            return self._ask("guess", {"guess": base64.b64encode(sound[-MOST_SOUND:]).decode(), **({"language": language} if language != "en" else {})}).get("text", "")
+        except (OSError, ValueError):
+            return None
 
     def close(self) -> None:
         for p in self._programs.values():

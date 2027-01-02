@@ -65,12 +65,35 @@ export class Room {
 
 /** Softly to nothing, then `over`. Where the volume cannot be set (a telephone of Apple) he is silent after the same time. */
 export function fadeOut(voice: { volume: number }, over: () => void, clock: () => number = () => performance.now()) {
-  const began = clock();
+  const began = clock(), from = voice.volume; // he may be softer already, because somebody began to speak
   const step = () => {
     const left = 1 - (clock() - began) / FADE;
     if (left <= 0) return over();
-    voice.volume = Math.sin((left * Math.PI) / 2) ** 2;
+    voice.volume = from * Math.sin((left * Math.PI) / 2) ** 2;
     setTimeout(step, 8);
   };
   step();
 }
+
+/** Softer or louder in so many milliseconds, without a click. What is asked last counts. */
+export class Loudness {
+  private timer = 0;
+  private readonly voice: { volume: number };
+  constructor(voice: { volume: number }) {
+    this.voice = voice;
+  }
+
+  to(volume: number, ms: number, then: () => void = () => undefined) {
+    clearTimeout(this.timer);
+    const from = this.voice.volume, began = performance.now();
+    const step = () => {
+      const k = ms ? Math.min(1, (performance.now() - began) / ms) : 1;
+      this.voice.volume = from + (volume - from) * k;
+      if (k >= 1) return then();
+      this.timer = setTimeout(step, 8) as unknown as number;
+    };
+    step();
+  }
+}
+/** What is left of his voice when somebody may be speaking; and the milliseconds to there, to silence, and back. */
+export const SOFTER = 0.25, SOFT_IN = 30, SILENT_IN = 25, BACK_IN = 80;

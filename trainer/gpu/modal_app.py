@@ -71,7 +71,7 @@ def _image(*pythons: str, ollama: bool = False) -> modal.Image:
 FILL = _image(ollama=True)
 CLIPS = _image("clips", "finish", "pictures")  # the turns and the looks back get a picture of their middle (steps/look_back.py)
 LIVE = _image("face", "voxcpm", "voice", ollama=True)
-# Only for the test of the faster live face (trainer/gpu/fast.py): vLLM makes it 11 GB larger, so no other step builds it
+# The faster live face (trainer/gpu/face_server/ways.py): vLLM makes it 11 GB larger, so only the words that draw him live build it (cloud.FASTER)
 FAST = _image("face", "face-fast", "voxcpm", "voice", ollama=True) if os.environ.get("UAVATAR_FAST") else LIVE
 VOLUMES = {"/big/models": models, "/work": work}
 LIMITS = dict(max_containers=1, scaledown_window=2, retries=0)
@@ -159,6 +159,11 @@ def fill(ids: list[str]) -> list[str]:
                 said.append(f"answers: {ANSWERS} pulled")
             finally:
                 server.terminate()
+        elif id in ("ear-he", "ear-ar"):  # only with the owner's yes and its checksums in trainer/data/languages.json
+            wrong, words = voice_models.ear(id.removeprefix("ear-"))
+            if wrong:
+                raise RuntimeError(words)
+            said.append(f"{id}: there")
         else:
             store.get(id)
             said.append(f"{id}: there" if (store.folder(id) / store.LIST).is_file() else f"{id}: MISSING")
@@ -320,6 +325,12 @@ def fast(run: str, deadline: float, minutes: float = 10.0) -> dict:
     return _measured("trainer.gpu.fast", run, deadline, minutes)
 
 
+@app.function(image=FAST, cpu=CPU, memory=SMALL_MEMORY, timeout=1800, volumes=VOLUMES, **LIMITS)
+def beside(run: str, deadline: float, minutes: float = 6.0) -> dict:
+    """The expressive voice beside the live face, measured: trainer/gpu/beside.py does the work."""
+    return _measured("trainer.gpu.beside", run, deadline, minutes)
+
+
 def _measured(module: str, run: str, deadline: float, minutes: float) -> dict:
     import subprocess
 
@@ -328,7 +339,7 @@ def _measured(module: str, run: str, deadline: float, minutes: float) -> dict:
     watch = Watch(root, deadline, lambda: [p.kill() for p in program])
     _say(root, f"start {watch.starts}, {watch.before:.0f} s used before, wall {deadline:.0f} s")
     left = max(60.0, deadline - SAFE - watch.used())
-    program.append(subprocess.Popen([sys.executable, "-m", module, str(root), str(minutes), str(left)], cwd="/repo"))
+    program.append(subprocess.Popen([sys.executable, "-m", module, str(root), str(minutes), str(left)], cwd=REPO))
     try:
         program[0].wait()
     finally:
@@ -343,7 +354,7 @@ LIVE_GPU = os.environ.get("UAVATAR_LIVE_GPU", GPU) or None  # set by the driver 
 LIVE_TIMEOUT = int(os.environ.get("UAVATAR_LIVE_TIMEOUT", "1800"))  # the longest one connection may last; the watch ends the container at its wall before
 
 
-@app.cls(image=LIVE, gpu=LIVE_GPU, cpu=CPU, memory=MEMORY if LIVE_GPU else SMALL_MEMORY, timeout=LIVE_TIMEOUT, volumes=VOLUMES, **LIMITS)
+@app.cls(image=FAST, gpu=LIVE_GPU, cpu=CPU, memory=MEMORY if LIVE_GPU else SMALL_MEMORY, timeout=LIVE_TIMEOUT, volumes=VOLUMES, **LIMITS)
 @modal.concurrent(max_inputs=48)  # each TCP connection of the tunnel is one input: a browser opens several
 class Live:
     """Lives while a connection holds it (the tunnel keeps one open), and 2 seconds after the last one. Its wall stands in /work/live.json, written by the driver."""
@@ -362,13 +373,13 @@ class Live:
         if (first := order.get("measure")) and self.watch.starts == 1:  # step a: in this one container first the short measure (face, answers, film), then the bridge
             flags = {"TRAINER_MEASURE_QUICK": "1"} | ({"TRAINER_MEASURE_COMPILED": "1"} if first.get("compiled") else {})
             left = max(60.0, self.watch.deadline - SAFE - self.watch.used() - 90)  # a minute and a half stays for one call through the bridge
-            measured = subprocess.Popen([sys.executable, "-m", "trainer.gpu.live_measure", str(self.root), str(first.get("minutes", 0.5)), str(left)], cwd="/repo",
+            measured = subprocess.Popen([sys.executable, "-m", "trainer.gpu.live_measure", str(self.root), str(first.get("minutes", 0.5)), str(left)], cwd=REPO,
                                         env=os.environ | flags)
             self.programs.append(measured)
             measured.wait()
             commit()
         left = max(60.0, self.watch.deadline - SAFE - self.watch.used())
-        self.programs.append(subprocess.Popen([sys.executable, "-m", "trainer.gpu.live_measure", str(self.root), "0", str(left), "serve"], cwd="/repo"))
+        self.programs.append(subprocess.Popen([sys.executable, "-m", "trainer.gpu.live_measure", str(self.root), "0", str(left), "serve"], cwd=REPO))
 
     def _end_all(self) -> None:
         for p in self.programs:
@@ -546,8 +557,8 @@ def _call(word: str, order: dict):
     if real:
         options |= dict(gpu=GPU, cpu=CPU, memory=MEMORY)
     function = {"jobs": jobs, "measure": measure, "speaking": speaking, "speaking_try": speaking, "late": late, "late_try": late, "pictures": jobs, "talk": measure,
-                "apt_try": speaking, "fast": fast, "voices": voices, "card": card, "voice_card": voice_card}[word].with_options(**options)  # d's pictures of the middle are jobs too, with their own wall
-    return function.spawn(order["run"], deadline, *([order.get("minutes", 10.0)] if word in ("measure", "talk", "fast") else
+                "apt_try": speaking, "fast": fast, "beside": beside, "tongues": voices, "clip": jobs, "voices": voices, "card": card, "voice_card": voice_card}[word].with_options(**options)  # d's pictures of the middle are jobs too, with their own wall
+    return function.spawn(order["run"], deadline, *([order.get("minutes", 10.0)] if word in ("measure", "talk", "fast", "beside") else
                                                        [float(order.get("idle", 300))] if word in ("card", "voice_card") else []))
 
 

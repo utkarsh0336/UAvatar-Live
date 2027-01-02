@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 import unittest
 from datetime import datetime as real
 from pathlib import Path
@@ -35,6 +36,42 @@ def december() -> dict:
         "practice": [{"id": "practice-fill-1", "word": "fill", "what": "fill clips-full, pictures", "began": "2026-12-27 01:00:00", "dollars": 0.4, "open": False},
                      {"id": "practice-jobs-1", "word": "jobs", "began": "2026-12-27 02:00:00", "dollars": 0.1, "open": False}],
         "judged": {"b": "good", "c": "bad"}, "chosen": {"up_2": "d1-again as try-04"}, "chosen_from_b": True, "deleted": {"apt": "2026-12-29 10:00:00"}}
+
+
+class SomebodyReads(unittest.TestCase):
+    def test_the_book_of_the_money_is_written_also_while_a_page_reads_it(self) -> None:
+        """Windows lets nobody replace a file that is open. Another copy of the service looks at the book all the time, and no cost may get lost by that."""
+        with tempfile.TemporaryDirectory() as place, mock.patch.object(cloud, "folder", return_value=Path(place)):
+            cloud._save({"start": 1.0})
+            reader = open(Path(place) / "ledger.json", encoding="utf-8")
+            threading.Timer(0.3, reader.close).start()
+            cloud._save({"start": 2.0})
+            self.assertEqual(json.loads((Path(place) / "ledger.json").read_text("utf-8")), {"start": 2.0})
+
+
+    def test_two_copies_of_the_service_write_the_book_in_the_same_moment(self) -> None:
+        with tempfile.TemporaryDirectory() as place, mock.patch.object(cloud, "folder", return_value=Path(place)):
+            wrong: list[str] = []
+
+            def many(n: int) -> None:
+                try:
+                    for _ in range(25):
+                        cloud._save({"start": float(n)})
+                except OSError as e:
+                    wrong.append(str(e))
+
+            both = [threading.Thread(target=many, args=(n,)) for n in (1, 2)]
+            [t.start() for t in both], [t.join() for t in both]
+            self.assertEqual(wrong, [])
+            self.assertEqual([f.name for f in Path(place).iterdir()], ["ledger.json"])
+
+    def test_what_another_copy_began_while_the_bill_was_asked_is_not_written_over(self) -> None:
+        """The first day of a month: both open the new book, and one of them has a card running in it already."""
+        with tempfile.TemporaryDirectory() as place, mock.patch.object(cloud, "folder", return_value=Path(place)):
+            other = {"month": cloud.this_month(), "start": 0.0, "steps": [{"step": "x", "open": True}], "practice": []}
+            with mock.patch.object(cloud, "bill", side_effect=lambda: cloud._save(other) or 0.0):
+                self.assertEqual(cloud.ledger(), other)
+            self.assertEqual(json.loads((Path(place) / "ledger.json").read_text("utf-8")), other)
 
 
 class TheMonthChanges(unittest.TestCase):

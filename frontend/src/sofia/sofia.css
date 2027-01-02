@@ -74,6 +74,32 @@
   text-wrap: pretty;
   text-shadow: 0 1px 6px rgba(26, 11, 61, 0.9);
 }
+.sofia__caption[dir="rtl"] {
+  text-align: right;
+}
+.sofia__tongue {
+  position: absolute;
+  z-index: 2;
+  top: 52px;
+  left: 12px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(26, 11, 61, 0.72);
+  color: #fff;
+  font: inherit;
+  font-size: var(--uav-fs-xs, 0.8rem);
+  cursor: pointer;
+}
+.sofia__tongue:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.sofia__tongue option {
+  color: #1a0b3d;
+  background: #fff;
+}
 .sofia__caption b {
   color: var(--uav-violet-300);
 }
@@ -528,6 +554,13 @@ html:has(.sofia-window[open]) {
   padding: 0 5px;
   max-height: 2.8em;
   overflow: hidden;
+}
+/* An answer in writing is read, not heard: all of it at once. On a phone the bar grows for it, and the choice of the language stays off her face. */
+.sofia[data-place] .sofia__caption[data-written] { max-height: 13em; overflow-y: auto; }
+@media (max-width: 820px) {
+  .sofia-corner:has(.sofia__caption[data-written]) { height: 262px; }
+  .sofia[data-place="corner"] .sofia__caption[data-written] { max-height: 150px; }
+  .sofia[data-place="corner"] .sofia__tongue { top: auto; bottom: 8px; left: 8px; max-width: 102px; }
 }
 .sofia[data-place="corner"] .sofia__bar { gap: 4px; }
 .sofia[data-place="corner"] .sofia__button { width: 36px; height: 36px; flex: none; }

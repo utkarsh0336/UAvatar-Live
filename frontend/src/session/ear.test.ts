@@ -121,3 +121,44 @@ test("while he speaks himself nothing is heard, and afterwards a phrase begins a
   assert.deepEqual(hear(silence(1), ear), []);
   assert.equal(kinds(hear(voice(1.5, -25), ear), "speech").length, 1);
 });
+
+// ---------- quick (docs/STRICT_INTERACTION.md): the face shall look up with the first loud sample, before anybody knows that it is a voice
+const quick = () => Object.assign(new Ear(), { quick: true });
+const first = (x: Float32Array, more = -66) => hear(join(hiss(1, more), mix(x, hiss(x.length / RATE, more)), hiss(1.5, more)), quick());
+
+test("quick: the first loud sound is told within 60 ms at every loudness, and the same phrase begins and ends as before", () => {
+  const late: number[] = [], off: number[] = [];
+  for (const rms of [-12, -22, -32, -42]) for (const pitch of [95, 125, 210, 290]) for (const shift of [0, 5, 10, 15]) {
+    const x = join(silence(shift / 1000), voice(2.1, rms, 60, pitch)), cues = first(x), on = cues.find((c) => c.type === "onset") as (Cue & { t: number; ago: number }) | undefined;
+    assert.ok(on, `${rms} dB, ${pitch} Hz`);
+    late.push(on.t - 1 - shift / 1000);
+    off.push(Math.abs(on.t - on.ago / RATE - 1 - shift / 1000));
+    assert.deepEqual(kinds(cues, "speech", "pause", "calm").map((c) => c.type), ["speech", "pause"]);
+  }
+  late.sort((a, b) => a - b), off.sort((a, b) => a - b);
+  assert.ok(late[Math.floor(late.length * 0.95)] <= 0.06, `p95 ${late[Math.floor(late.length * 0.95)]}`);
+  assert.ok(off[Math.floor(off.length * 0.95)] <= 0.012, `the first loud sample is wrong by ${off[Math.floor(off.length * 0.95)]} s`);
+});
+
+test("quick: a word that begins with s", () => {
+  const on = first(join(hiss(0.12, -38), voice(1, -25))).find((c) => c.type === "onset")!;
+  assert.ok(on.t - 1 <= 0.065, String(on.t - 1));
+});
+
+test("quick: a sound after which nothing comes is taken back, and then he is harder to startle", () => {
+  const thud = join(hiss(0.08, -20), silence(0.9)), cues = hear(join(hiss(1, -66), thud, thud, hiss(1, -66)), quick());
+  assert.deepEqual(cues.map((c) => c.type), ["onset", "calm"]);
+  assert.ok(cues[1].t - cues[0].t < 0.7);
+});
+
+test("quick: a fan, a rumble, keys, the room sound: seldom or never a look up, and always calm again", () => {
+  for (const [what, x, most] of [["fan", hiss(6, -30, 0.9), 0], ["a fan is switched on", join(silence(1), hiss(6, -28, 0.8)), 1], ["rumble", hiss(6, -25, 0.995), 0], ["room sound", hiss(6, -60, 0.95), 0], ["keys", mix(hiss(6, -62), keys(6, -8)), 2]] as [string, Float32Array, number][]) {
+    const cues = hear(x, quick()), up = kinds(cues, "onset").length;
+    assert.ok(up <= most && kinds(cues, "calm").length === up && !kinds(cues, "speech").length, `${what}: ${cues.map((c) => c.type)}`);
+  }
+});
+
+test("quick: after a pause in the middle of a story he looks up again, but not at each gap between words", () => {
+  assert.equal(kinds(hear(join(silence(0.5), voice(4, -25, 180)), quick()), "onset").length, 1);
+  assert.equal(kinds(hear(join(silence(0.5), voice(1.02, -25), silence(0.6), voice(1, -25), silence(0.6)), quick()), "onset").length, 2);
+});

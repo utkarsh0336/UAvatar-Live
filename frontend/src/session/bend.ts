@@ -27,6 +27,9 @@ function look(a: Float32Array, n: number, x: number, y: number): number {
   return (a[at] * (1 - p) + a[at + 1] * p) * (1 - q) + (a[at + n] * (1 - p) + a[at + n + 1] * p) * q;
 }
 
+/** As `flow`, from pictures of half the size: a quarter of the work, for a moment in which nobody may wait. */
+export const quickFlow = (from: Float32Array, to: Float32Array): Float32Array => flow(half(from, FLOW), half(to, FLOW), FLOW / 2);
+
 /** For every place of `to`: where in `from` it was, as a way (x and y in turn) in points. Both FLOW x FLOW, light only. */
 export function flow(from: Float32Array, to: Float32Array, size = FLOW): Float32Array {
   const steps: [Float32Array, Float32Array, number][] = [[from, to, size]];

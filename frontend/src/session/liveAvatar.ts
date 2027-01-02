@@ -13,7 +13,9 @@
  * With LIVE_PICTURES=small on the server the pictures are one H.264 stream, if this browser can play it (playsH264).
  */
 import { FPS, Lips, Sound } from "./lips.ts";
+import type { Cues } from "./cues.ts";
 import type { Match } from "./match.ts";
+import { Steer, readPoints } from "./steer.ts";
 
 export const FRAME_MAGIC = 0xaf00af00;
 /** So many first frames of a reply the face server mixes with its own listening picture (fh_stream_server.py, _speak). */
@@ -21,6 +23,8 @@ export const MIXED_FRAMES = 6;
 const STAYS_MS = 130;
 /** So long takes the way between the live face and the listening one. */
 const MELTS_MS = 260;
+/** And so long when he was interrupted: he is to be seen listening at once. */
+const QUICK_MS = 130;
 /** So near (parts of the width) must his head be to the one of the page's own resting picture: the first picture of an answer, and the first one that is not mixed. Then the mixed
  *  pictures are no two faces. FlashHead begins at the portrait (measured: 0.001, 0.006). `same`: two live pictures of one pose, which may be laid over each other. */
 const NEAR = { first: 0.004, begins: 0.01, same: 0.003 };
@@ -96,6 +100,16 @@ export class LiveAvatarPlayer {
   from = 0;
   /** Brings the pictures back to the colours and the sharpness of the photo around them. */
   match: Match | null = null;
+  /** An interruption is seen at once (docs/STRICT_INTERACTION.md, "stop"). */
+  quick = false;
+  /** The first picture after the lips of an interrupted answer is drawn. */
+  onLipsGone: (() => void) | null = null;
+  cues: Cues | null = null;
+  /** Moves the listening picture of the face server a little, where the page has none of its own. */
+  private steer: Steer | null = null;
+  private unsteer: (() => void) | null = null;
+  private steers = 0;
+  private cut = false; // he is being interrupted just now
   private holds = HOLD_MS;
   private soonAt = 0;
   /** The live face comes out of the photo: the way, and since when. */
@@ -134,6 +148,29 @@ export class LiveAvatarPlayer {
 
   private small: HTMLCanvasElement | null = null;
 
+  /** Where the face is in the square (parts of it), measured for these clips: then it can be moved. Without them it stays as it is sent. */
+  steerBy(raw: unknown): void {
+    const points = readPoints(raw), { cues } = this;
+    this.unsteer?.();
+    this.steer = this.unsteer = null;
+    if (!points || !cues) return;
+    const steer = (this.steer = new Steer(points, matchMedia("(prefers-reduced-motion: reduce)").matches));
+    const off = cues.on((cue) => {
+      steer.take(cue);
+      if (!this.steers && !this.from) this.steers = requestAnimationFrame(this.steered);
+    });
+    this.unsteer = () => (off(), steer.free());
+  }
+  /** Between two pictures of the server too: what he shows begins with the next picture of the screen, and moves smoothly. */
+  private steered = (): void => {
+    this.steers = 0;
+    if (!this.steer || !this.enabled || this.from) return;
+    if (this.face !== "on" && this.rest && !this.leaving && performance.now() >= this.restFrom) this.draw(this.rest, true);
+    else if (this.face === "on") this.steer.step(performance.now() / 1000, true);
+    if (this.steer.moves) this.steers = requestAnimationFrame(this.steered);
+  };
+  private leaving = false;
+
   /** Whole frame, never cropped: the frame is fitted inside the call window and the rest of the window is filled
    *  with a soft, blurred, darkened copy of the same frame (like a phone video call of a portrait video). The
    *  blur comes from drawing through a tiny canvas, so it works in every browser and costs almost nothing. */
@@ -144,6 +181,9 @@ export class LiveAvatarPlayer {
     const u = this.comes && !look ? (performance.now() - this.comes.at) / MELTS_MS : 1;
     if (u < 1) bmp = this.match!.between(bmp, this.comes!.way, u * u * (3 - 2 * u)) as ImageBitmap;
     else this.comes = null;
+    const steer = this.from ? null : this.steer;
+    if (steer && look && this.face === "off") steer.prepare(), this.match?.mayBend(); // now, and not in the moment in which it is needed
+    if (steer) bmp = steer.paint(bmp, performance.now() / 1000, this.face === "on") as ImageBitmap;
     const W = this.canvas.width, H = this.canvas.height;
     const fit = Math.min(W / bmp.width, H / bmp.height);
     const fw = Math.round(bmp.width * fit), fh = Math.round(bmp.height * fit);
@@ -164,6 +204,8 @@ export class LiveAvatarPlayer {
       }
     }
     g.drawImage(bmp, Math.round((W - fw) / 2), Math.round((H - fh) / 2), fw, fh);
+    if (steer) for (const what of steer.shown()) this.cues?.seen?.(what);
+    if (!this.from) this.cues?.drew?.();
   }
 
   private painted(bmp: ImageBitmap): void {
@@ -189,6 +231,8 @@ export class LiveAvatarPlayer {
     this.playing = null;
     this.closeDecoder();
     for (const s of this.turns.values()) this.empty(s);
+    this.unsteer?.();
+    this.steer = this.unsteer = null;
     this.show("off");
   }
 
@@ -198,16 +242,18 @@ export class LiveAvatarPlayer {
     this.face = face;
     this.canvas.dataset.lips = face === "on" ? "on" : "off";
     if (face === "soon") this.soonAt = performance.now();
-    const way = lost && this.from && this.enabled ? this.match?.way(this.canvas) : null;
+    const way = lost && this.from && this.enabled ? this.match?.way(this.canvas, this.cut && !!this.cues) : null;
     if (way) return this.bend(way); // the page hears of it when he is there
     this.onFace?.(face);
     if (!lost) return;
     if (!this.from && this.rest && this.match && this.match.apart(this.canvas, this.rest) < NEAR.same) return this.melt();
+    if (!this.from && this.cut && this.rest && this.steer && this.turnTo(this.rest)) return;
     // The page takes the canvas away behind his closed eyelids (visit.css): until then the last picture of the answer stays, else there would be two changes.
     const wait = this.from ? STAYS_MS : 0;
     this.restFrom = performance.now() + wait;
     if (wait) setTimeout(this.back, wait);
     else this.back();
+    if (this.cut) this.onLipsGone?.();
   }
 
   private back = (): void => {
@@ -221,16 +267,25 @@ export class LiveAvatarPlayer {
 
   /** What is on the canvas now, and a step for every picture of the screen, `u` from 0 to 1, until the lips are back. */
   private leave(step: (last: HTMLCanvasElement, u: number) => void, then: () => void): void {
+    const melts = this.cut ? QUICK_MS : MELTS_MS, gone = this.cut ? this.onLipsGone : null;
+    let told = false;
+    this.leaving = true;
     const last = Object.assign(document.createElement("canvas"), { width: this.canvas.width, height: this.canvas.height }), begins = performance.now();
     last.getContext("2d")?.drawImage(this.canvas, 0, 0);
     const go = () => {
-      const u = Math.min(1, (performance.now() - begins) / MELTS_MS);
-      if (this.face === "on" || !this.enabled) return void delete this.canvas.dataset.melts;
+      const u = Math.min(1, (performance.now() - begins) / melts);
+      if (this.face === "on" || !this.enabled) {
+        this.leaving = false;
+        if (this.cues) this.cues.under = null;
+        return void delete this.canvas.dataset.melts;
+      }
       step(last, u * u * (3 - 2 * u));
-      if (u < 1) requestAnimationFrame(go);
-      else then();
+      if (u > 0 && !told) told = true, gone?.();
+      if (u < 1) return void requestAnimationFrame(go);
+      this.leaving = false;
+      then();
     };
-    this.restFrom = begins + MELTS_MS + (this.from ? STAYS_MS : 0);
+    this.restFrom = begins + melts + (this.from ? STAYS_MS : 0);
     go();
   }
 
@@ -244,12 +299,32 @@ export class LiveAvatarPlayer {
     }, () => undefined);
   }
 
+  /** Interrupted, and the page has no picture of its own: from the middle of a word into the listening picture, which goes on meanwhile. False: he may not be bent. */
+  private turnTo(rest: ImageBitmap): boolean {
+    const { match } = this;
+    const way = Math.abs(this.canvas.width - this.canvas.height) < 3 ? match?.wayTo(this.canvas, rest) : null;
+    if (!match || !way) return false;
+    this.leave((last, u) => {
+      if (this.rest) this.draw(this.rest);
+      if (u >= 1) return;
+      match.ends(this.canvas, true);
+      this.g?.drawImage(match.between(last, way, 1 - u) as CanvasImageSource, 0, 0, this.canvas.width, this.canvas.height);
+    }, () => match.ends(null));
+    return true;
+  }
+
   /** From where he is, mouth open or in the middle of a word, back into the pose of the photo, where the page's own picture waits for him (visit.css, data-melts). One face all the way. */
   private bend(way: Float32Array): void {
     this.canvas.dataset.melts = "";
+    const quick = this.cut && !!this.cues;
+    if (quick) {
+      this.onFace?.(this.face); // the page's own face listens already while the lips go over into it
+      this.cues!.under = (picture) => this.match?.ends(picture);
+    }
     this.leave((last, u) => this.g?.drawImage(this.match!.between(last, way, 1 - u) as CanvasImageSource, 0, 0, this.canvas.width, this.canvas.height), () => {
       delete this.canvas.dataset.melts;
-      this.onFace?.(this.face);
+      if (quick) this.cues!.under = null, this.match?.ends(null);
+      else this.onFace?.(this.face);
       setTimeout(this.back, STAYS_MS);
     });
   }
@@ -464,7 +539,9 @@ export class LiveAvatarPlayer {
   stopTurn(turn: number): void {
     const s = this.st(turn);
     s.interruptPerf = performance.now();
+    this.cut = this.quick && this.playing === turn;
     this.finish(turn);
+    this.cut = false;
     s.stopPerf = performance.now();
   }
 
@@ -499,6 +576,8 @@ export class LiveAvatarPlayer {
     this.enabled = false; // a picture that is still being unpacked is closed when it is ready
     this.closeDecoder();
     this.match?.dispose();
+    this.unsteer?.();
+    this.steer = this.unsteer = null;
     if (this.raf) cancelAnimationFrame(this.raf);
     for (const s of this.turns.values()) this.empty(s);
     this.turns.clear();

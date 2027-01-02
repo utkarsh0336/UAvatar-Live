@@ -2,6 +2,7 @@
 loopback. No GPU, no network, no spend. Seconds on a real card are not measured here."""
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
 import re
@@ -348,8 +349,40 @@ class Settings(unittest.TestCase):
             self.assertEqual(tts.conn.first if voice else tts, ({"voice": "am_michael"} if part else None) if voice else "voice")
 
 
+def opened_on_the_card() -> set[str]:
+    """What the worker beside the card opens of this package: read out of the code, so that no list has to remember it. Of speech.py, language.py and interim.py also what they import or read
+    only when it is needed; of the others what they import at the start (brain.py and expressive.py are for the lanes of the server, not for the worker)."""
+    home, found = REPO / "backend/uav_backend", {"__init__.py"}
+    worker = (REPO / "benchmark/musetalk/pod/speech_worker.py").read_text("utf-8")
+    due = re.findall(r"from uav_backend\.(\w+) import", worker)
+    while due:
+        if (name := f"{due.pop()}.py") in found:
+            continue
+        found.add(name)
+        tree = ast.parse((home / name).read_text("utf-8"))
+        for node in ast.walk(tree) if name in ("speech.py", "language.py", "interim.py") else tree.body:
+            if isinstance(node, ast.ImportFrom) and node.level:
+                due += [node.module] if node.module else [a.name for a in node.names]
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str) and re.fullmatch(r"[\w-]+\.(json|txt|csv|bin)", node.value) and (home / node.value).is_file():
+                found.add(node.value)
+    return found
+
+
 class Image(unittest.TestCase):
     """No docker here: only that every file that the Dockerfile copies is there and not kept out by .dockerignore."""
+
+    def test_no_file_of_the_ear_and_the_voice_is_forgotten(self):
+        """Three lists copy single files for the worker beside the card: the run at Modal, the image of the website, and the bundle for a rented computer."""
+        docker, bundle = REPO / "deploy/hostinger/Dockerfile", REPO / "benchmark/musetalk/pod/build_bundle.sh"
+        if not docker.is_file():
+            self.skipTest("not in the image")
+        opened = opened_on_the_card()
+        self.assertLessEqual({"speech.py", "language.py", "language_words.json", "speakable.py", "interim.py"}, opened)
+        app = (REPO / "backend/modal_live/live_app.py").read_text("utf-8")
+        lists = {"live_app.py": set(re.findall(r'"([\w.]+\.(?:py|json))"', app[(at := app.index("    speech = [")):app.index("is_file()", at)])),
+                 "Dockerfile": set(re.findall(r"backend/uav_backend/([\w.]+)", next(x for x in docker.read_text("utf-8").splitlines() if x.startswith("COPY") and x.endswith("/opt/live/backend/uav_backend/")))),
+                 "build_bundle.sh": set(re.findall(r"\$R/uav_backend/([\w.]+)", bundle.read_text("utf-8")))}
+        self.assertEqual({name: sorted(opened - files) for name, files in lists.items()}, dict.fromkeys(lists, []), "opened by the worker and not copied")
 
     def test_what_modal_needs_is_in_the_image(self):
         file = REPO / "deploy/hostinger/Dockerfile"
@@ -364,7 +397,7 @@ class Image(unittest.TestCase):
                     if source.startswith("benchmark/"):
                         self.assertIn("!" + source, ignored)
         app = (REPO / "backend/modal_live/live_app.py").read_text("utf-8")
-        needed = {Path(n).name for n in re.findall(r'"((?:benchmark|trainer)/[^"]+)"', app)} | {"__init__.py", "speech.py", "voices.py", "voice_choice.py", "live_app.py"}
+        needed = {Path(n).name for n in re.findall(r'"((?:benchmark|trainer)/[^"]+)"', app)} | {"__init__.py", "speech.py", "voices.py", "voice_choice.py", "speakable.py", "interim.py", "language.py", "language_words.json", "live_app.py"}
         self.assertEqual(copied, needed)
         guide = (REPO / "deploy/hostinger/DEPLOY.md").read_text("utf-8").replace("\\\n", " ")
         packed = next(line for line in guide.splitlines() if line.startswith("tar ") and " -czf " in line).split(" -czf ")[1].split()[1:]

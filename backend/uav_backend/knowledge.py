@@ -12,6 +12,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+from .language import same_facts
+
 FIELDS = ("company", "contact", "certificate", "shelf_life", "storage", "sterile", "packing", "codes", "sizes", "intended_use", "feature")
 _ASKS = [(f, re.compile(p)) for f, p in (
     ("shelf_life", r"\bshelf ?life\b|\bhow long (?:it|they|this|that) (?:will |can )?(?:remain|stay|last|be good)|\bexpir\w*|\bbest before\b|\bhow long\b.*\b(?:keep|last|lasts|good|usable|shelf)\b|\bhow old\b.*\bget\b|(?<!since )(?<!last )\bhow many (?:years|months)\b(?!.*\b(?:business|company|working|experience|market)\b)|\bhow long\b.*\bvalid\b|\b(?:last|lasts|good|keep|keeps|valid|usable|stay|stays) (?:for |up to |about |more than |only )?\d+ (?:years?|months?)\b"),
@@ -156,6 +158,9 @@ class Card:
     names: tuple[str, ...] = ()
     only_by_name: str = ""  # set: not to be found by what it does ("something for the bed"), its prepared questions (talks.py) do that better
     also: str = ""  # the same fact in other words: for the second time it is asked
+    say_hi: str = ""  # the same fact for somebody who mixes Hindi and English, in Latin letters: only when `say_hi_status` is "approved" and no number, name or unit of it differs
+    say_he: str = ""  # in Hebrew, in the same way (`say_he_status`)
+    say_es: str = ""  # in Spanish (`say_es_status`)
 
     @property
     def code(self) -> str:
@@ -168,6 +173,7 @@ class Pack:
     def __init__(self, name: str, cards: list[dict], talks: list[dict] = ()):
         from .talks import Talks
         self.name = name
+        cards = [{**c, **{k: c[k] if str(c.get(f"{k}_status", "")).lower() == "approved" and same_facts(str(c.get("say", "")), c[k]) else "" for k in ("say_hi", "say_he", "say_es") if c.get(k)}} for c in cards]
         self.cards = [Card(**{k: tuple(c["names"]) if k == "names" else str(c.get(k, "") or "") for k in Card.__dataclass_fields__})
                       for c in cards if str(c.get("status", "")).lower() == "approved"]
         self.by: dict[str, dict[str, list[Card]]] = defaultdict(lambda: defaultdict(list))

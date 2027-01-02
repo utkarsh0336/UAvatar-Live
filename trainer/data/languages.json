@@ -10,5 +10,10 @@
    "ears": [{"folder": "whisper-he", "from": "ivrit-ai/whisper-large-v3-turbo-ct2", "gb": 1.6, "licence": "Apache 2.0", "yes": false}]},
   {"code": "ar", "name": "العربية", "called": "Arabic", "dir": "rtl", "voices": ["own", "windows"], "voice_heard": false,
    "ears": [{"folder": "whisper-ar", "from": "deepdml/faster-whisper-large-v3-turbo-ct2", "gb": 1.6, "licence": "MIT", "yes": false}]}
- ]
+ ],
+ "talk": {
+  "about": "Languages in which a student can only talk with him (TRAINER_INTERACTION with languages); no page and no lesson is in them. kokoro: the stand-in voice of a man, and how Kokoro is told the language. Nobody has heard his own voice in them.",
+  "hi": {"voices": ["own", "kokoro"], "kokoro": "hm_omega", "reads": "hi"},
+  "es": {"voices": ["own", "kokoro"], "kokoro": "em_alex", "reads": "es"}
+ }
 }

@@ -20,8 +20,12 @@ export function AlivePicture({ url, map, now, cues, onAlive }: { url: string; ma
     const el = canvas.current!;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let frame = 0, gone = false, painter: Painter | null = null, before = 0, shut = -1e9, was = state.current;
-    const life = new Life(), pace = new Pace(), off = cues?.on((cue) => life.take(cue));
+    const life = new Life(), pace = new Pace(), off = cues?.on((cue) => {
+      life.take(cue);
+      if (cue.type === "stopped" || (cue.type === "onset" && cues.listens)) before = 0; // seen with the next picture of the screen
+    });
     if (cues?.reacts) life.take({ type: "reacts" });
+    if (cues?.listens) life.take({ type: "listens" });
     const lost = (e: Event) => {
       e.preventDefault(); // else it never comes back
       cancelAnimationFrame(frame);
@@ -49,6 +53,10 @@ export function AlivePicture({ url, map, now, cues, onAlive }: { url: string; ma
         const drawn = pace.fine > 0 && drawer.draw({ ...x, lids: Math.max(x.lids, lids(ms - shut)) }, pace.fine);
         if (!drawn) cancelAnimationFrame(frame); // no room on the graphics card, or it is far too slow: the photo below is seen
         setOn(drawn);
+        if (!drawn || !cues?.listens) return;
+        cues.under?.(el);
+        for (const what of life.shown()) is.covered || cues.seen?.(what);
+        if (!is.covered) cues.drew?.();
       };
       frame = requestAnimationFrame(draw);
     })().catch(() => {}); // no picture: the page says so elsewhere

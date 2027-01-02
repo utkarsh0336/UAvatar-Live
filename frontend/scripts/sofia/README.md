@@ -71,7 +71,35 @@ Change or add a line:
 
 ## After a release
 
-The server tells browsers to keep files under `/assets/` for a year. If you change a file in `public/assets/sofia/v3/` after a release, rename the folder to `v3` with `git mv`, here and wherever `git grep sofia/v3` finds it.
+The server tells browsers to keep files under `/assets/` for a year, so a file that was released never changes.
+
+Since 2 January 2027 there are two folders, and the page loads both:
+
+- `public/assets/sofia/v3/`: the recordings, pictures, the model of her face, `brain.js`, `lines.js`, `lips.js`, `apply_motion.js`, the viewer. Released, so nothing in it changes.
+- `public/assets/sofia/v4/`: only the scripts that changed (`sofia.js`, `ears.js`, `live.js`, `face.js`), the new ones (`near.js`, `listen.js`, `patience.js`, `tongue.js`, `more.js`, `say.js`, `ask.js`, `language.js`, `clauses.js`) and the lines that were recorded later (`v4/v/`). They read everything else from `../v3/`, so no recording lies in Git twice.
+
+Before the first release of v4 its files may change. After that: a new folder v5 with the changed scripts alone, in the same way; the address is in `src/sofia/engine.ts`. Whoever wants to clean up one day puts v3 and v4 together into one new folder.
+
+`v4/clauses.js` is a copy of `src/session/clauses.js`, byte for byte; `src/sofia/listen.test.ts` is red when they differ.
+
+A new line in v4: put its text into `MORE` in `v4/more.js`, run `python scripts/sofia/more.py --model /path/to/extracted-model`, and say in `more.js` when she uses it.
+
+## Four languages
+
+Her brain thinks in English. `v4/ask.js` turns a question in Hindi, Hebrew or Spanish into the plain English that the brain knows, `v4/say.js` holds each of her lines in the three languages (`id: Hindi|Spanish|Hebrew`).
+
+- A line changed or added in `say.js`: delete its `v4/v/hi_<id>.*` and `es_<id>.*`, then run `more.py` as above: it records what is not there. Hebrew is not recorded, it stands in writing. No digits and no hyphens in Hindi and Spanish lines: each written word has to be one spoken word.
+- `v4/language.js` is made by `python scripts/sofia/share_language.py` from `backend/uav_backend/language.py`. Never by hand; `tests.test_sofia_interaction` is red when they differ.
+- Check: `node --test src/sofia/tongues.test.ts`, and in Chrome `BASE_URL=... node scripts/verify-sofia-tongues.mjs`.
+- All three languages are written by the AI. Somebody who speaks them should read `say.js` before visitors do.
+
+## She listens while somebody speaks
+
+The parts of `SOFIA_INTERACTION` (`listen`, `stop`, `pause`, `languages`, `manner`, or `all`) come from the server; without a server the page is built with `VITE_SOFIA_INTERACTION=all`. Empty: as before.
+
+- Logic, without a browser: `node --test "src/sofia/*.test.ts"` (`scripts/sofia/world.mjs` is the made-up world: clock, sound, recognition).
+- In Chrome, with a sound file as the microphone: `SOFIA_VOICE_DIR=/path/to/extracted-model python scripts/sofia/callers.py <folder>` once (ten made-up callers), then `VOICES=<folder> BASE_URL=... node scripts/verify-sofia-interaction.mjs listen | stop | nod`. `STRIPS=<folder>` keeps pictures to look at. The recognition is a stand-in there.
+- The server: `python -m unittest tests.test_sofia_interaction` in `backend`; `python -m tests.test_sofia_interaction` prints the talks.
 
 ## Where the parts come from
 

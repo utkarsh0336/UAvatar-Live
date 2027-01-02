@@ -811,7 +811,8 @@ class Reaction(Model):
     turn_id: int = Field(ge=0)
     clause_id: int = Field(ge=0)
     phase: Literal["listening", "thinking", "speaking"]
-    reaction: Literal["nod", "double_nod", "slow_lids", "brow_raise", "warm_smile", "soft_concern", "brief_surprise", "head_tilt", "still", "firm"]
+    reaction: Literal["nod", "double_nod", "slow_lids", "brow_raise", "warm_smile", "soft_concern", "brief_surprise", "head_tilt", "still", "firm", "focused"]
+    """focused: attentive, the brows a little together, for a difficulty with the matter. No sadness in it."""
     emotion: Literal["neutral", "glad", "serious", "surprised", "curious"]
     """His own manner. Never a statement about a student."""
     intensity: float = Field(ge=0, le=1)
@@ -831,6 +832,12 @@ class Reaction(Model):
     """The id of the expression that comes nearest to it."""
     movement: str = ""
     """The id of a movement from the present pose, or "": only the face."""
+    line: int | None = None
+    """Only while the student still speaks (TRAINER_INTERACTION=listen), else not sent: which line of his it belongs to, from 1. Then `clause_id` counts inside the line."""
+    rev: int | None = None
+    """The number of the guess of the ear, rising."""
+    stable: int | None = None
+    """The sample up to which the words are sure."""
 
 
 class ForTeacher(Model):

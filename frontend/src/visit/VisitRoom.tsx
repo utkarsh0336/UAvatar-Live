@@ -12,11 +12,12 @@ import { createSession } from "../session/createSession";
 import type { Cues } from "../session/cues";
 import { MIXED_FRAMES } from "../session/liveAvatar";
 import { Match } from "../session/match";
-import type { AvatarSession, CallState } from "../session/types";
+import type { AvatarSession, CallState, Tongue } from "../session/types";
 import { AlivePicture } from "./AlivePicture";
 import { asLines, device, Measure, measuring } from "./measure";
 import { askAccess, asksAgain, clock, joinsLine, MIC_GONE, noVideoLine, queueLine, readyLine, refusedText, VOICE_NOW, waitForPlace, type PublicCalls, type Refused } from "./visit";
 import { Contact } from "./VisitParts";
+import { looks, pieces, WORDS } from "./words";
 import "./visit.css";
 
 interface Props {
@@ -37,7 +38,6 @@ type Phase =
   | { at: "over"; reason: string }
   | { at: "refused"; why: Refused };
 
-const STATE: Record<CallState, string> = { idle: "Connecting…", connecting: "Connecting…", listening: "Listening", thinking: "Thinking…", speaking: "Speaking", reconnecting: "Connecting…", ended: "Call ended", failed: "Call ended" };
 
 /** The caller's choice for the room sound, kept in this browser: on until he turns it off. */
 const ROOM_KEY = "uav-room-sound";
@@ -213,7 +213,8 @@ function Call({ avatar, video, stream, micGone, onMic, callS, sees, onConnected,
   const [picture, setPicture] = useState(false);
   const [preparing, setPreparing] = useState<{ until: number | null; cold?: boolean; joins?: boolean } | null>(video ? { until: null } : null);
   const [failed, setFailed] = useState<{ code?: string } | null>(null);
-  const [lines, setLines] = useState({ you: "", avatar: "" });
+  const [lines, setLines] = useState<{ you: string; avatar: string; yours?: Tongue; his?: Tongue; written?: boolean }>({ you: "", avatar: "" });
+  const [tongue, setTongue] = useState<Tongue>("en"); // of his last answer: the small words of the page follow it
   const [captions, setCaptions] = useState(true);
   const [micOn, setMicOn] = useState(true);
   const [room, setRoom] = useState(roomSoundWanted);
@@ -249,7 +250,10 @@ function Call({ avatar, video, stream, micGone, onMic, callS, sees, onConnected,
       else if (e.type === "goodbye") setBye(true);
       else if (e.type === "table") setTable(e);
       else if (e.type === "notice") (e.stays || !e.text ? setStopped : setNotice)(e.text);
-      else if (e.type === "caption") setLines((l) => (e.speaker === "user" ? { you: e.text, avatar: "" } : { ...l, avatar: e.text }));
+      else if (e.type === "caption") {
+        setLines((l) => (e.speaker === "user" ? { you: e.text, avatar: "", yours: e.lang } : { ...l, avatar: e.text, his: e.lang, written: e.written }));
+        if (e.speaker === "avatar" && e.lang) setTongue(e.lang);
+      }
       else if (e.type === "live-avatar" && !e.on) setPicture(false);
       else if (e.type === "live-status") {
         setFailed(e.state === "failed" ? { code: e.code } : null);
@@ -311,8 +315,9 @@ function Call({ avatar, video, stream, micGone, onMic, callS, sees, onConnected,
     keepRoomSound(!room);
     setRoom(!room);
   };
+  const words = WORDS[tongue], of = (text: string) => (tongue === "en" ? {} : looks(tongue, text)), say = (text: string) => (tongue === "en" ? text : <span {...of(text)}>{text}</span>);
   return (
-    <main className="vs vs-call" aria-label={`Call with ${avatar.name}`} data-state={state} data-picture={picture ? "live" : "still"} data-words={captions || line ? "on" : "off"} data-hands={avatar.alive?.hands ? "on" : "off"}
+    <main className="vs vs-call" aria-label={`Call with ${avatar.name}`} data-state={state} data-picture={picture ? "live" : "still"} data-words={captions || line || lines.written ? "on" : "off"} data-hands={avatar.alive?.hands ? "on" : "off"}
       style={{ "--photo": avatar.ratio ?? 1, "--shape": Math.max(avatar.ratio ?? 1, 4 / 3), "--from-top": parseFloat(avatar.portraitPosition.split(" ")[1]) / 100 } as CSSProperties}>
       <div className="vs-call__stage">
         <div className="vs-call__frame">
@@ -337,33 +342,42 @@ function Call({ avatar, video, stream, micGone, onMic, callS, sees, onConnected,
           <SeeingPart name={avatar.name} seeing={seeing} />
           <div className="vs-call__you" data-camera={camera.stream ? "on" : "off"}>
             {camera.stream ? <SelfPicture stream={camera.stream} /> : <Icon name="user" size={32} />}
-            <p className="vs-call__me">{!hears && <Icon name="micOff" size={14} />}<b>You</b>{camera.stream && <small>Only you see this</small>}</p>
+            <p className="vs-call__me">{!hears && <Icon name="micOff" size={14} />}<b {...of(words.you)}>{words.you}</b>{camera.stream && <small {...of(words.onlyYou)}>{words.onlyYou}</small>}</p>
           </div>
         </div>
       </div>
       <div className="vs-call__words" aria-live="polite">
         {line && <p className="vs-caption vs-caption--notice">{line}</p>}
-        {captions && lines.you && <p className="vs-caption vs-caption--you"><b>You</b> {captionTail(lines.you)}</p>}
-        {captions && lines.avatar && <p className="vs-caption"><b>{avatar.name}</b> {captionTail(lines.avatar)}</p>}
+        {captions && lines.you && <p className="vs-caption vs-caption--you" {...looks(lines.yours, lines.you)}><b>{words.you}</b> <Said text={captionTail(lines.you)} lang={lines.yours} /></p>}
+        {(captions || lines.written) && lines.avatar && (
+          <p className={`vs-caption${lines.written ? " vs-caption--written" : ""}`} {...looks(lines.his, lines.avatar)}>
+            <b>{avatar.name}</b> {lines.written && <><small className="vs-caption__mark">{words.written}</small>{" "}</>}<Said text={lines.written ? lines.avatar : captionTail(lines.avatar)} lang={lines.his} />
+          </p>
+        )}
       </div>
       <footer className="vs-call__bar">
         <p className="vs-call__info">
-          <span><span className="vs-clock" role="timer" aria-label="Time left">{clock(left)}</span> left</span>
-          <span role="status"><b>{avatar.name}</b>{!waiting && <> · {bye ? "Goodbye" : STATE[state]}</>}</span>
+          <span {...of(words.left[0])}>{words.left[0]}<span className="vs-clock" role="timer" aria-label="Time left">{clock(left)}</span>{words.left[1]}</span>
+          <span role="status"><b>{avatar.name}</b>{!waiting && <> · {say(bye ? words.goodbye : words.state[state])}</>}</span>
           <span className="vs-call__voice" aria-hidden="true"><i /><i /><i /></span>
         </p>
-        <nav className="vs-call__buttons" aria-label="Call controls">
-          <RoundButton name={hears ? "Mute" : "Unmute"} icon={hears ? "mic" : "micOff"} pressed={!hears} look={hears ? "" : "off"} onClick={mute} />
-          <RoundButton name={camera.stream ? "Turn camera off" : "Turn camera on"} icon={camera.stream ? "camera" : "cameraOff"} pressed={!!camera.stream} look={camera.stream ? "" : "off"} onClick={camera.toggle} />
-          <RoundButton name="End" icon="phoneEnd" look="end" onClick={() => session.current?.end("You ended the call")} />
+        <nav className="vs-call__buttons" {...(tongue !== "en" && { lang: looks(tongue, words.end).lang })} aria-label="Call controls">
+          <RoundButton name={hears ? words.mute : words.unmute} icon={hears ? "mic" : "micOff"} pressed={!hears} look={hears ? "" : "off"} onClick={mute} />
+          <RoundButton name={camera.stream ? words.cameraOff : words.cameraOn} icon={camera.stream ? "camera" : "cameraOff"} pressed={!!camera.stream} look={camera.stream ? "" : "off"} onClick={camera.toggle} />
+          <RoundButton name={words.end} icon="phoneEnd" look="end" onClick={() => session.current?.end("You ended the call")} />
         </nav>
-        <div className="vs-call__more">
-          <RoundButton name="Room sound" icon="room" pressed={room} look={room ? "plain-on" : "plain"} onClick={toggleRoom} />
-          <RoundButton name="Captions" icon="captions" pressed={captions} look={captions ? "plain-on" : "plain"} onClick={() => setCaptions((c) => !c)} />
+        <div className="vs-call__more" {...(tongue !== "en" && { lang: looks(tongue, words.end).lang })}>
+          <RoundButton name={words.room} icon="room" pressed={room} look={room ? "plain-on" : "plain"} onClick={toggleRoom} />
+          <RoundButton name={words.captions} icon="captions" pressed={captions} look={captions ? "plain-on" : "plain"} onClick={() => setCaptions((c) => !c)} />
         </div>
       </footer>
     </main>
   );
+}
+
+/** In a line from right to left a name, a price or a telephone number keeps its own order. */
+function Said({ text, lang }: { text: string; lang?: Tongue }) {
+  return looks(lang, text).dir !== "rtl" ? <>{text}</> : <>{pieces(text).map((piece, i) => (i % 2 ? <bdi key={i} dir="ltr">{piece}</bdi> : piece))}</>;
 }
 
 function RoundButton({ name, icon, pressed, look = "", onClick }: { name: string; icon: ComponentProps<typeof Icon>["name"]; pressed?: boolean; look?: "" | "off" | "end" | "plain" | "plain-on"; onClick: () => void }) {

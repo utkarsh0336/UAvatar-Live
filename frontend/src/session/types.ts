@@ -75,11 +75,14 @@ export interface TurnMetrics {
   };
 }
 
+/** The languages to talk in (backend/uav_backend/language.py, LANGUAGES). */
+export type Tongue = "en" | "hi" | "he" | "es";
+
 export type SalesSource = "UCXO" | "UCXO modules" | "UAvatar AI" | "UBOSS AI" | "UBOSS contact";
 
 export type SessionEvent =
   | { type: "state"; state: CallState; reason?: string }
-  | { type: "caption"; speaker: "avatar" | "user"; text: string; final: boolean; salesSource?: SalesSource }
+  | { type: "caption"; speaker: "avatar" | "user"; text: string; final: boolean; salesSource?: SalesSource; lang?: Tongue; /** Nobody can say it in this language: it is only read. */ written?: boolean }
   /** Shown beside the spoken answer until the next table or until the caller closes it. */
   | ({ type: "table" } & AnswerTable)
   | { type: "remote-media"; stream: MediaStream | null }

@@ -491,7 +491,7 @@ class Service(LeadingFilms):
 
     def _run(self, a: Avatar, tell: Callable, phase: Phase, place: str, gpus: int, limit_inr: float | None) -> None:
         """Everything that has to be true before a run may begin."""
-        to, most = PLACES[place], self.limits
+        to, most = PLACES[place], settings().limits  # read anew: a limit of money that was typed in or lowered just now counts at once
         if why := to.closed():
             raise Refused(409, f"{to.name}: {why}", "places", "Choose another place")
         if gpus > to.most_gpus:

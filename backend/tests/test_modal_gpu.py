@@ -612,6 +612,15 @@ class Cloud(Case):
         words, env = given[0]
         self.assertEqual((words[1:], env["UAV_LIVE_FAST"], env["UAV_LIVE_APP"], env["UAV_LIVE_END_AT"]), ([str(modal_gpu.APP_FILE), "build", "--yes"], "no-fp8", "mine", "0.0"))
         self.assertEqual((env["UAV_LIVE_WIRE"], env["UAV_LIVE_ROUTE"]), ("h264", "us-east"))
+        self.assertEqual(env["UAV_LIVE_LANGUAGES"], "", "the ear for four languages is off until it is chosen")
+        c.cfg.ear_languages = "large-v3-turbo"
+        c.app(["build", "--yes"])
+        self.assertEqual(given[1][1]["UAV_LIVE_LANGUAGES"], "large-v3-turbo")
+
+    def test_the_ear_for_four_languages_is_one_that_is_known(self):
+        self.assertEqual([modal_gpu.ModalConfig.from_env({"LIVE_GPU_EAR_LANGUAGES": v}.get).ear_languages for v in (" Large-v3-Turbo ", "small", "")], ["large-v3-turbo", "small", ""])
+        with self.assertRaisesRegex(ValueError, "LIVE_GPU_EAR_LANGUAGES"):
+            modal_gpu.ModalConfig.from_env({"LIVE_GPU_EAR_LANGUAGES": "base.en"}.get)  # it knows English only
 
     def test_the_parts_come_through(self):
         lines = ['{"live": "loading", "parts": {"container": 9.0}}', '{"live": "ready", "parts": {"container": 9.0, "loading": 7.3}}']

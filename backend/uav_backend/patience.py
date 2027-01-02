@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 
+from . import language
+
 WHOLE = 0.0  # nothing more is to come: the usual endpoint
 MAYBE = 1.4  # it could stand like this, and often goes on: "I have a question.", "Which certificates"
 OPEN = 2.4  # it stops in the air: "What is the shelf life of the", "um", "my question is"
@@ -77,3 +79,79 @@ def patience(text: str, names=lambda t: t) -> float:
     if core.startswith("if ") and len(core.split()) < 9 and not _ASKS.search(core[3:]):
         return OPEN
     return no_mark if _ASKS.search(core) else MAYBE  # he tells something: often there is more, or a question after it
+
+
+# ---------- with UAV_INTERACTION, part `pause`: also by his voice, by how he speaks in this call, by what he was asked, and in Hindi and English mixed
+LONGEST = 3.2  # nobody waits for more than this, whatever speaks for it
+ANSWER = 0.9  # a few words after a question of the avatar: that is his answer, and seldom only its beginning
+USUAL_PAUSE_S = 0.7  # most people think so long inside a line, hardly ever longer
+# Words after which something must come, and words with which a Hindi or mixed line ends (language.plain writes each of them in one way)
+_HI_HANGS = re.compile(r"(?:^|\b)(?:aur|lekin|magar|kyunki|agar|jab|toh|ya|ki|ka|ke|ko|se|mein|par|tak|ke baare|ke liye|matlab|woh|yeh|iss|uss|ek|koi|kuch|bahut|thoda|mera|meri|mere|aapka|aapki|aapke|hamara|hamari|hamare|jaise|phir|"
+                       r"main|mujhe|hum|humein|aap|aapko|um+|uh+|hmm+|actually|basically|i mean|you know|toh main|woh kya|kya hai ki|and|but|so|because|the|a|of|for|to|with|about)$")
+_HI_ASKS = re.compile(r"\b(?:kya|kaun|kaunsa|kaunsi|kaunse|kab|kitna|kitni|kitne|kaise|kaisa|kaisi|kahan|kyun|kisko|kisne|kiska)\b")
+_HI_VERB = re.compile(r"\b(?:hai|hain|hoon|tha|thi|hoga|hogi|honge|chahiye|sakta|sakti|sakte|milega|milegi|aayega|aayegi|karna|karein|karun|lena|dena)(?: (?:kya|na|sir|madam|ji|please))?$")
+_HI_WISH = re.compile(r"\b(?:batao|bataiye|bata do|bata dijiye|dikhao|dikhaiye|samjhao|samjhaiye|karo|kijiye|kar do|kar dijiye|do|dijiye|de do|bolo|boliye|bhejo|bhejiye|sunaiye|chahiye)(?: (?:na|please|sir|ji))?$")
+_HI_ALL = re.compile(r"^(?:(?:haan|ji|nahi|accha|theek hai|theek|sahi hai|sahi|bilkul|bas|shukriya|dhanyavaad|namaste|ok|okay|sir|madam|please|thank you|thanks|itna hi|yahi|bas itna hi) ?)+$")
+
+
+class Habit:
+    """How long this person is silent inside his lines, in this call only. He is never told, and nothing of it is kept."""
+
+    def __init__(self):
+        self.pauses: list[float] = []
+
+    def paused(self, seconds: float) -> None:
+        """He was silent for so long and went on. Shorter than a quarter of a second is only how people speak."""
+        if .25 <= seconds <= 4:
+            self.pauses = [*self.pauses[-11:], seconds]
+
+    def cut(self, seconds: float) -> None:
+        """...and his answer was already on its way then: that counts twice."""
+        self.paused(seconds)
+        self.paused(seconds)
+
+    @property
+    def factor(self) -> float:
+        if len(self.pauses) < 3:
+            return 1.0
+        long = sorted(self.pauses)[round(.8 * (len(self.pauses) - 1))]
+        return min(1.5, max(.8, long / USUAL_PAUSE_S))
+
+
+def hindi(text: str) -> float | None:
+    """The same as patience() for a line in Hindi or mixed. None: it is neither."""
+    if not language.kind(text).startswith("hi"):
+        return None
+    t = language.plain(text)
+    if re.search(r"(?:\.\.\.|…|[,;:\-–—])\s*$", text):
+        return OPEN
+    if _HI_ALL.match(t):
+        return WHOLE
+    if _HI_HANGS.search(t) and not _HI_WISH.search(t):
+        return OPEN
+    if text.rstrip().endswith("?") or _HI_WISH.search(t) or _HI_ASKS.search(t) and _HI_VERB.search(t):
+        return WHOLE
+    return MAYBE
+
+
+def other(text: str, tongue: str) -> float:
+    """The same for a Hebrew or Spanish line (clauses.talk)."""
+    from .clauses import talk
+    of = talk(text, tongue)
+    return OPEN if "open" in of else WHOLE if "whole" in of else MAYBE
+
+
+def wait(text: str, usual: float, *, rising: float | None = None, habit: Habit | None = None, asked: str = "") -> float:
+    """Seconds of silence in all, like patience(). `usual`: what patience() says, with the names of the products. A whole question never waits longer than without this.
+    `rising`: his voice at the end (prosody.Tone): down says that the thought is over, up or level that it goes on. `asked`: what the avatar said last."""
+    seconds = usual if (h := hindi(text)) is None else h
+    if seconds == WHOLE:
+        return WHOLE
+    factor = habit.factor if habit else 1.0
+    if seconds > MAYBE:
+        return min(LONGEST, seconds * max(1.0, factor))
+    if asked.rstrip().endswith("?") and len(language.words(text)) <= 4:
+        return ANSWER * max(1.0, factor)
+    if rising is not None:
+        seconds *= .75 if rising < -.3 else 1.3 if rising > .2 else 1.0
+    return min(OPEN, max(1.0, seconds * factor))

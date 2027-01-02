@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FLOW, flow } from "./bend.ts";
+import { FLOW, flow, quickFlow } from "./bend.ts";
 
 const N = FLOW;
 /** A made-up face before a wall with a line in it: hair, two eyes, a mouth that is open or shut. `dx`, `dy`: where the head is. */
@@ -27,4 +27,13 @@ test("a head that is elsewhere is found and brought back, with its mouth open to
 
 test("the same picture goes nowhere", () => {
   assert.ok(flow(face(0, 0), face(0, 0)).every((v) => Math.abs(v) < 1e-3));
+});
+
+test("the quick way, of half the size, finds the head as well", () => {
+  const n = N / 2, photo = face(0, 0);
+  for (const [dx, dy, open] of [[3, 0, 0], [-4, 2, 0], [5, 4, 1], [0, -5, 1]]) {
+    const way = quickFlow(face(dx, dy, open), photo), middle = 2 * (25 * n + 32);
+    assert.equal(way.length, 2 * n * n);
+    assert.ok(Math.hypot(2 * way[middle] - dx, 2 * way[middle + 1] - dy) < 1.5, `${dx}, ${dy}: found ${2 * way[middle]}, ${2 * way[middle + 1]}`);
+  }
 });

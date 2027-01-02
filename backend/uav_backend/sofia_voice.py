@@ -24,9 +24,10 @@ class Voice:
         self.settings.speed = .93
         self.settings.extra = {"lang": "en"}
 
-    def render(self, text):
+    def render(self, text, tongue="en"):
         # Leave AI intact. With dots this speaker pronounces the second
         # letter like a Y. Keep quiet fricatives before and after vowels.
+        self.settings.extra = {"lang": tongue}
         audio = self.engine.generate(text, self.settings)
         x, rate = np.asarray(audio.samples, dtype=np.float32), audio.sample_rate
         active = np.flatnonzero(abs(x) > .003)
@@ -43,7 +44,7 @@ class Voice:
         # Keep the speaker's pitch while matching the selected listening sample.
         count = len(text.replace("You Avatar", "UAvatar").split())
         tempo = .9294
-        if count >= 5:
+        if count >= 5 and tongue == "en":  # the words of a minute are counted for English only
             wpm = 60 * count * rate / len(samples)
             tempo = float(np.clip(np.clip(tempo, 170 / wpm, 181 / wpm), .84, 1.18))
         raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-threads", "1",

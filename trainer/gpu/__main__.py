@@ -1,5 +1,20 @@
-"""python -m trainer gpu <word>: the rented card of Modal, for prompt 14. No key ever appears on the screen or in a log.
+"""python -m trainer gpu <word>: the rented card of Modal. No key ever appears on the screen or in a log.
 
+    all                  THE ONE COMMAND: every stage in its order, what is done and what is due (trainer/gpu/all_runs.py; docs/GPU-RUNBOOK.md)
+    all --next           the one stage that is due: it checks everything, asks for your limit and your yes, and goes on where it stopped
+    all --good|--bad|--again|--skip <stage>    your word on a stage
+    all --practise       the whole way with a made-up Modal on this PC; nothing is rented
+
+Single trials, each only inside a limit of its own (limits --step t_<word>=<dollars>); `all --next` starts the same ones. --cost: only the estimate:
+    call [--who nancy,jarvis,eitan] [--cost] [--again]    the live call as it really is, measured: the face alone, then face, ear and voice at once, 20 tries each (trainer/gpu/call_try.py)
+    call --table         its table for docs/STRICT_INTERACTION.md. Only numbers of a real card
+    clip [--cost]        one short movement with the real models
+    class [--cost|--practise]    one live class of ten minutes, measured from this PC. Only when it was good can the school give a class a card
+    load [2|3|4] [--cost]        so many live classes at the same time, one card each
+    beside [--cost|--practise]   the expressive voice on one card beside the face: pictures a second, first sound, memory. Until it fits, the voice stays off
+    tongues [he] [ar] [--cost]   the test sentences in Hebrew and Arabic; names the missing ears before anything is paid
+
+The first test (prompt 14), and the keys, limits and books:
     key modal            types in the Modal token (hidden) and keeps it in the key store of the system
     key modal --move     moves it from ~/.modal.toml into the key store, and out of the file only after a call with the stored key has worked
     key proxy            makes the proxy token of the live bridge and keeps it in the key store
@@ -190,6 +205,17 @@ def main(words: list[str]) -> int:
             return 0 if said["nothing_runs"] else 3
         elif word == "stop-all":
             _say({"stopped": cloud.stop_all(), "proof": cloud.proof()})
+        elif word == "all":
+            from . import all_runs
+            _say(all_runs.main(rest))
+        elif word == "call":
+            from . import call_try
+            who = next((rest[i + 1] for i, w in enumerate(rest[:-1]) if w == "--who"), ",".join(call_try.WHO))
+            if set(rest) - {"--who", who, "--cost", "--again", "--table"}:
+                raise cloud.Refused("call [--who nancy,jarvis,eitan] [--cost] [--again] [--table]")
+            _say(call_try.table() if "--table" in rest else call_try.step(who=tuple(who.split(",")), only_cost="--cost" in rest, again="--again" in rest))
+        elif word in ("clip", "class", "load", "beside", "tongues"):
+            _say(trial(word, rest))
         elif word == "ready":
             from . import ready
             jobs = [w for w in rest if not w.startswith("--")]
@@ -276,6 +302,23 @@ def main(words: list[str]) -> int:
         print(keys.hide(str(e)), file=sys.stderr)
         return 1
     return 0
+
+
+def trial(word: str, words: list[str]) -> list[dict] | dict:
+    """One trial of step t. Each asks for its own limit in the private file, and starts nothing without it."""
+    from . import beside, class_try, trials
+
+    cost, practice, more = "--cost" in words, "--practise" in words, [w for w in words if w not in ("--cost", "--practise")]
+    allowed = {"load": ("2", "3", "4"), "tongues": trials.LANGUAGES}.get(word, ())
+    if set(more) - set(allowed) or word == "load" and len(more) > 1 or cost and practice or practice and word not in ("class", "beside"):
+        raise cloud.Refused(f"{word} is not understood like this. Look: python -m trainer gpu help")
+    if practice:
+        return (class_try if word == "class" else beside).practise()
+    if word == "tongues":
+        return trials.tongues(more, only_cost=cost)
+    if word == "load":
+        return class_try.step(cards=int(more[0]) if more else 2, only_cost=cost)
+    return {"clip": trials.clip, "class": class_try.step, "beside": beside.step}[word](only_cost=cost)
 
 
 def late_words(words: list[str]) -> dict:

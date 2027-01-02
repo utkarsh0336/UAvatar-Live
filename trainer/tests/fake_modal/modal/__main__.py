@@ -22,6 +22,9 @@ def apps() -> list[dict]:
 
 def stop(call: dict) -> None:
     modal._change(modal.HOME / f"calls/{call['id']}.json", state="stopped", ended=time.time())
+    end = time.monotonic() + 3
+    while call.get("cls") and modal.alive(call["pid"]) and time.monotonic() < end:  # it ends what it started, as the real one does with everything in a container
+        time.sleep(0.05)
     if call["state"] == "running":
         try:
             os.kill(call["pid"], getattr(signal, "SIGKILL", signal.SIGTERM))

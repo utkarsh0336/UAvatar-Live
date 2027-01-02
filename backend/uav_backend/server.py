@@ -36,6 +36,9 @@ LINES = 160         # in all; each one is a thread, and the container may have 2
 ALLOWED_ORIGINS = {"http://127.0.0.1:5173", "http://localhost:5173"}
 
 
+SPANISH = {"f": "ef_dora", "m": "em_alex"}  # voices of Kokoro, for the women and the men among the avatars; until the owner chooses (2 January 2027)
+
+
 def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
@@ -53,6 +56,9 @@ class App:
                 raise ValueError("sales-pilot-local needs installed Kokoro model and voice files")
         t0 = time.perf_counter()
         self.stt = stt or WhisperSTT(settings.whisper_model_dir, settings.whisper_device, settings.whisper_compute_type)
+        if stt is None and "languages" in settings.interaction:
+            from .speech import both_languages
+            self.stt = both_languages(self.stt, settings.whisper_languages_dir, log)
         self.tts = tts or KokoroTTS(settings.kokoro_model, settings.kokoro_voices, settings.kokoro_voice,
                                     settings.kokoro_speed)
         for m in (self.stt, self.tts):
@@ -127,8 +133,13 @@ class App:
             log("costs: no log is kept (COSTS_FILE)")
         if settings.sales_nancy:
             log("sales: Sales Nancy instructions ON (SALES_NANCY=1)")
+        self.hms: dict[str, bytes] = {}  # UAV_INTERACTION with `pause`: the small "hmm" of each avatar, in his own voice
         for avatar in self.profiles if self.packs else ():  # their voices lay the first sentences ready before anybody calls
             self.brain_for(avatar)
+        if settings.interaction:
+            log(f"interaction: {', '.join(settings.interaction)}" + ("" if self.packs else ", but OFF: it needs KNOWLEDGE"))
+        if "pause" in settings.interaction and self.packs:
+            threading.Thread(target=self._make_hms, daemon=True, name="hm").start()
 
     def brain_for(self, avatar):
         """The core and the voice of the avatar that the page named; None while KNOWLEDGE is off. An unknown name gets the first avatar of the page, Nancy."""
@@ -138,7 +149,7 @@ class App:
         from .speech import clean_for_speech
         from .voice_choice import choose
         profile = self.profiles.get(avatar if isinstance(avatar, str) else "") or self.profiles.get("nancy") or next(iter(self.profiles.values()))
-        brain = Brain(profile, [self.packs[n] for n in profile.knowledge if n in self.packs], topics=self.settings.brain_topics, learned=self.learned)
+        brain = Brain(profile, [self.packs[n] for n in profile.knowledge if n in self.packs], topics=self.settings.brain_topics, learned=self.learned, parts=self.settings.interaction)
         with self.lock:
             of = profile.id if profile.id in self.settings.voices else profile.voice
             voice = self.voices.get(of)
@@ -146,6 +157,32 @@ class App:
                 voice = self.voices[of] = choose(self.settings, profile, getattr(self.tts, "tts", self.tts), frozenset(clean_for_speech(spoken(s)) for p in self.packs.values() for s in p.lines()), log)
         voice.lay_ready(brain.fixed_lines(), brain.likely)
         return brain, voice
+
+    def voice_in(self, avatar: str, tongue: str):
+        """Who speaks Hebrew or Spanish for this avatar. Kokoro has Spanish voices and no Hebrew one; a voice of many languages (expressive.py) says itself what it can. None: nobody here."""
+        profile = self.profiles.get(avatar)
+        own = self.voices.get(avatar if avatar in self.settings.voices else getattr(profile, "voice", ""))
+        if tongue in getattr(getattr(own, "program", None), "languages", ()):
+            return own
+        tts = getattr(self.tts, "tts", self.tts)
+        name = SPANISH.get(profile.voice[1:2]) if profile and tongue == "es" else None
+        if name is None or not hasattr(tts, "k") or name not in tts.k.get_voices():
+            return None
+        with self.lock:
+            if name not in self.voices:
+                from .voices import Voiced
+                self.voices[name] = Voiced(tts, name)
+        return self.voices[name]
+
+    def _make_hms(self) -> None:
+        """Before the first call, and only then: in a call it would be too late."""
+        from .interaction import hm_sound
+        for avatar in self.profiles:
+            try:
+                for name, body in hm_sound(avatar, self.brain_for(avatar)[1]):
+                    self.hms[name] = body
+            except Exception as exc:  # noqa: BLE001  without it he is only silent
+                log(f"interaction: no hmm for {avatar} ({type(exc).__name__})")
 
     def _sweep_visitors(self) -> None:
         """At midnight the hashes of the day go, also when nobody visits."""
@@ -449,6 +486,15 @@ def make_handler(app: App, extra_origins: set[str]):
                     self.send_header(key, value)
                 self.end_headers()
                 return self._body(body)
+            if path.startswith("/api/hm/") and self._allowed() and (body := app.hms.get(path[len("/api/hm/"):].removesuffix(".wav"))):
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "private, max-age=3600")
+                for key, value in SECURITY_HEADERS.items():
+                    self.send_header(key, value)
+                self.end_headers()
+                return self._body(body)
             if path.startswith("/api/"):
                 return self._json(404, {"error": "not found"})
             if media_root and path.startswith("/local-media/") and not path.startswith("/local-media/sofia/"):  # her face is part of the built website
@@ -621,12 +667,13 @@ def make_handler(app: App, extra_origins: set[str]):
                 timer = threading.Timer(settings.max_call_s, _limit)
                 timer.daemon = True
                 timer.start()
-                conv = Conversation(ws, app.stt, app.tts, app.llm, app.settings, log=log,
+                conv = Conversation(ws, app.stt.call() if hasattr(app.stt, "call") else app.stt, app.tts, app.llm, app.settings, log=log,
                                     video_renderer=app.video_renderer, clips=app.clips,
                                     presenter=Path(app.settings.presenter_image),
                                     video_dir=Path(app.settings.video_out_dir),
                                     owner=app.gate.session_id(self.headers.get("Cookie")),
-                                    live_provider=app.live_provider, sales_store=app.sales_store, brain_for=app.brain_for, visit=visit)
+                                    live_provider=app.live_provider, sales_store=app.sales_store, brain_for=app.brain_for, visit=visit,
+                                    hms={name: f"/api/hm/{name}.wav" for name in list(app.hms)}, voice_in=app.voice_in)
                 if visit:
                     visit.run(conv, conn)
                 conv.run()

@@ -61,9 +61,10 @@ class ModalHere:
 
     def kill(self, call: dict) -> None:
         """The container dies, as if Modal's machine had lost its power."""
-        if call.get("pid"):
+        for pid in (call.get("pid"), *call.get("children", ())):
             try:
-                os.kill(call["pid"], KILL)
+                if pid:
+                    os.kill(pid, KILL)
             except OSError:
                 pass
 

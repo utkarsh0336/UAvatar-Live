@@ -21,7 +21,7 @@ from .speech import PLAIN, Style
 
 # ---------- the message, in the same words as frontend/src/session/reactions.ts and the classroom
 V = 1
-REACTIONS = ("nod", "double_nod", "slow_lids", "brow_raise", "warm_smile", "soft_concern", "brief_surprise", "head_tilt", "still", "firm")
+REACTIONS = ("nod", "double_nod", "slow_lids", "brow_raise", "warm_smile", "soft_concern", "brief_surprise", "head_tilt", "still", "firm", "focused")  # focused: only from clauses.py
 EMOTIONS = ("neutral", "glad", "serious", "surprised", "curious")
 PHASES = ("listening", "thinking", "speaking")
 SOURCES = ("words", "pause", "opt_in_sign", "lesson", "answer_text")
@@ -234,6 +234,7 @@ class Reactions:
 
     def __init__(self, session_id: str, seed: int | str | None = None):
         self.session_id, self.random, self.lock = session_id[:64], random.Random(session_id if seed is None else seed), threading.Lock()
+        self.seed, self.line = session_id if seed is None else seed, None  # line: with UAV_INTERACTION=listen, see listen()
         self.lines: list[str] = []  # what he said, the last few lines; only in memory, and never in a message
         self.now = Heard("silence")  # of the line that is being answered
         self.calm = 0  # so many lines are still calmer
@@ -243,6 +244,12 @@ class Reactions:
         self.half: tuple | None = None  # a reaction of his own sentence that waits for the rest of its sound
 
     # ---------- he listens
+    def listen(self, languages: tuple[str, ...] | None = None):
+        """He answers each part of a sentence while the person still speaks (clauses.py), in all languages of a talk when none are named. From now on `hears` asks the same chooser, so nothing is shown twice."""
+        from .clauses import LANGUAGES, Line
+        self.line = Line(self.seed, languages or LANGUAGES, session_id=self.session_id)
+        return self.line
+
     def hears(self, text: str, turn_id: int, at_sample: int, rate: int = 16000, *, goes_on: bool = False, thinking: bool = False) -> list[dict]:
         """He has said this much, and was last heard at `at_sample` of his sound. `goes_on`: it is the line of the last call with more words at its end, because he had only paused."""
         with self.lock:
@@ -262,9 +269,21 @@ class Reactions:
             if calm and kind in ("thanks", "greeting", "statement", "denied", "story", "surprise"):
                 kind, found = "after_serious", Heard(kind, "neutral")
             self.now = found
+            if self.line:
+                return self._line(text, turn_id, at_sample, goes_on)
             if goes_on and (found.kind, found.of) == (last.kind, last.of) and kind in NEWS | {"thanks", "greeting", "repeated"}:
                 return []  # the same words, which he has shown already
             return self._plan(kind, found, turn_id, at_sample, rate, "pause" if kind in ("silence", "unfinished") else "words", calm, thinking)
+
+    def _line(self, text: str, turn_id: int, at_sample: int, goes_on: bool) -> list[dict]:
+        line = self.line
+        if line.settled and not goes_on:  # a line that nobody had begun
+            line.begins(line.line + 1, turn_id, at_sample)
+        line.turn_id = turn_id
+        out = line.settles(text, at_sample)
+        if self.now.mood != "serious" and any(c.kind in ("grave", "trouble", "feels") for c in line.parts):  # it knows words that mood.py does not, Hindi for example
+            self.now, self.calm = Heard("trouble", "serious"), CALM_LINES + 1
+        return out
 
     def _plan(self, kind: str, found: Heard, turn_id: int, at_sample: int, rate: int, source: str, calm: bool, thinking: bool) -> list[dict]:
         t = at_sample / rate + AFTER_S
@@ -303,7 +322,8 @@ class Reactions:
         """A smile or a nod of the visitor is answered, as people do it. `has`: Sight.has, so only after his yes. Never after serious words, and seldom."""
         with self.lock:
             t = at_sample / rate
-            if has("gone") or self.calm or self.now.mood == "serious" or t < max(self.free_at, self.sign_at + SIGN_REST_S):
+            line = self.line
+            if has("gone") or self.calm or self.now.mood == "serious" or t < max(self.free_at, self.sign_at + SIGN_REST_S) or line and (line.grave or line.bad or t < line.free_at):
                 return []
             reaction = "warm_smile" if has("smile") else "nod" if has("nod") and t >= self.large_until else ""
             if not reaction:
@@ -311,6 +331,8 @@ class Reactions:
             self.sign_at = t
             one = self._message(turn_id, 0, "listening", reaction, "glad" if reaction == "warm_smile" else "neutral", .35, t + .25, rate, "input", 1200, .5, "opt_in_sign")
             self.free_at = t + .25 + (one["attack_ms"] + one["hold_ms"] + one["release_ms"]) / 1000 + REST_S
+            if line:
+                line.free_at, line.shown = self.free_at, [*line.shown[-5:], (reaction, t + .25)]
             return [one]
 
     # ---------- he speaks

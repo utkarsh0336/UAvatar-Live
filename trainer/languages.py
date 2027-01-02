@@ -76,10 +76,17 @@ def missing_ear(code: str, models: Path | None = None) -> EarModel | None:
     return None if ear_folders(code, models) else next(iter(ears(code)), None)
 
 
+def only_talk(code: str) -> dict:
+    """Of Hindi and Spanish, which a student can only talk in: {"voices", "kokoro", "reads"}. Empty for every other."""
+    return load("languages")["talk"].get(code, {}) if code != "about" else {}
+
+
 def voices(code: str) -> tuple[str, ...]:
-    if code not in CODES:
+    if code not in CODES and not only_talk(code):
         return ()
     chosen = _chosen("VOICE", code)
+    if chosen is None and code not in CODES:
+        return tuple(only_talk(code)["voices"])
     return of(code).voices if chosen is None else tuple(chosen)
 
 

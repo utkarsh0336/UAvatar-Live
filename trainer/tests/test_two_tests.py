@@ -100,7 +100,9 @@ class NothingWithoutTheOwner(Driver):
         self.assertEqual(self.jobs.call_args.args[0], "fast-2")
 
     def test_a_lost_driver_is_followed_and_nothing_is_sent_again(self) -> None:
-        self.go(lambda: fast.step(lambda _: None), BOOK | {"steps": [{"step": "t", "word": "fast", "dollars": 2.5, "open": True}]}, walls(fast=2.5))
+        with mock.patch.object(cloud, "settle") as settled:  # it asks Modal whether the lost one still runs; tried in test_call_try.py, test_this_pc_dies_in_the_middle
+            self.go(lambda: fast.step(lambda _: None), BOOK | {"steps": [{"step": "t", "word": "fast", "dollars": 2.5, "open": True}]}, walls(fast=2.5))
+        settled.assert_called_once_with("t", "fast")
         self.avatar.assert_not_called()
 
     def test_only_the_estimate_costs_nothing_and_needs_no_wall(self) -> None:
@@ -189,7 +191,7 @@ class WhatHisHandsDo(unittest.TestCase):
 class ThePartsInModal(unittest.TestCase):
     def test_every_word_reaches_its_function_with_its_options(self) -> None:
         call = next(n for n in ast.parse(Path(cloud.APP).read_text("utf-8")).body if isinstance(n, ast.FunctionDef) and n.name == "_call")
-        made = {k: mock.Mock() for k in ("jobs", "measure", "speaking", "late", "fast", "voices", "card", "voice_card")}
+        made = {k: mock.Mock() for k in ("jobs", "measure", "speaking", "late", "fast", "voices", "card", "voice_card", "beside")}  # beside: the trial of 2 January 2027
         room = made | {"os": os, "GPU": "g", "CPU": 4, "MEMORY": 32, "SAFE": 60}
         exec(compile(ast.Module([call], []), "modal_app", "exec"), room)
         room["_call"]("fast", {"run": "fast-1", "deadline": 900, "gpu": True, "minutes": 10.0})

@@ -25,12 +25,16 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from ..files import move, write
 from ..settings import REPO, big, data, no_window
 from . import keys
 
 NAME = "uavatar-m01"  # our app at Modal; every other one is not ours
 GPU = "RTX-PRO-6000"
 APP = REPO / "trainer/gpu/modal_app.py"
+CLASS_APP = REPO / "backend/modal_live/class_app.py"  # the card of a live class, for its trial and the load test: an app of its own, whose name also begins with NAME
+OTHER_APPS = {"class": CLASS_APP, "load": CLASS_APP, "call": REPO / "backend/modal_live/live_app.py"}
+FASTER = ("fast", "live", "beside")  # these words of modal_app.py need the Python of the faster live face
 GPU_RATE = "gpu_hour_cost_rtx6000"
 CPU, MEMORY_GIB, SMALL_MEMORY_GIB = 4.0, 48.0, 12.0  # as in modal_app.py, where they are limits too: the walls count the most that a container may take
 FILL_CPU, FILL_MEMORY_GIB = 2.0, 4.0
@@ -52,7 +56,9 @@ A_MONTH_DAYS = 28  # a month of storage counted as 28 days: never less than Moda
 LIVE_MINUTES = 20  # "Talk with Eitan" ends by itself after so many minutes
 D_ROUNDS = 2
 ESTIMATE = {"a": 760, "b": 4000, "c": 1450, "d": 2400, "e": 1440, "f": 900}  # seconds on the card of each step (the plan); not money
-TESTS = {"apt_try": 700, "fast": 2300}  # the tests of 29 December 2026 (step "t"): seconds on the card of each, an estimate; nothing of them was measured
+# Step "t": seconds on the card of each test, an estimate. class and beside: a first start compiles for 557 s (measured on 29 December 2026), then ten and six minutes at the pace of
+# a lesson. load: the same for each card, and its price counts for all of them. tongues: twenty sentences in two languages, never measured. clip: one short movement with the picture of its middle; a clip alone took 2.6 to 4.1 minutes
+TESTS = {"call": 2800, "clip": 600, "apt_try": 700, "fast": 2300, "class": 1350, "beside": 1100, "load": 1350, "tongues": 900}
 LONGEST = 2  # a step's function ends by itself after twice its estimate, long before a wall that is much larger than its job (f: what is left of the month)
 
 
@@ -350,6 +356,8 @@ def ledger(now: float | None = None) -> dict:
     if str(book.get("month", "")) > month:
         raise Refused(f"The clock of this PC says {month}, but the book of the card is already at {book['month']}. Nothing begins until the clock is right.")
     start = bill() if now is None else now  # asked before anything is written: without an answer the old book stays the book
+    if (again := _read()).get("month") == month:  # another copy of the service opened it while the bill was asked, and a card may run in it already
+        return again
     if book:
         _keep_old(book)
     book = {"month": month, "start": start} | carried(book)
@@ -383,7 +391,7 @@ def _keep_old(book: dict) -> Path:
             part.write_bytes(whole)
             if part.read_bytes() != whole:
                 raise Refused(f"The old book could not be kept as {file}. Nothing was changed.")
-            os.replace(part, file)
+            move(part, file)
             return file
     raise Refused(f"There are a hundred old books of {month} in {folder()}.")
 
@@ -401,7 +409,7 @@ def carried(old: dict) -> dict:
         | ({"storage_free": True} if old.get("storage_free") or (last and last["stored"] == 0) else {})
 
 
-OF_JOBS = ("jobs", "pictures", "voices")  # the words whose work is a list of job folders: what is done stays done, so a run that broke off goes on
+OF_JOBS = ("jobs", "pictures", "voices", "clip", "tongues")  # the words whose work is a list of job folders: what is done stays done, so a run that broke off goes on
 
 
 def who() -> str:
@@ -439,11 +447,12 @@ def run_name(base: str, step: str, word: str, clips: list[str] | None = None) ->
 
 
 def finished(e: dict) -> bool:
-    """Whether a run came to its end: nothing lost, no problem said, and with a list of jobs every one of them done."""
+    """Whether a run came to its end: nothing lost, no problem said, and with a list of jobs every one of them done. A picture of a middle that was not made before
+    the clips counts for nothing here: the clip makes it itself, or it says why not in its own line (modal_app._middles_first)."""
     answer = e.get("answer") or {}
     said = answer.get("result", {})
     return not e.get("open") and not e.get("lost") and not answer.get("problem") and isinstance(said, dict) and not said.get("problem") \
-        and all(str(v).startswith("done") for v in said.values() if e.get("word") in OF_JOBS)
+        and all(str(v).startswith("done") for job, v in said.items() if e.get("word") in OF_JOBS and not job.endswith(" middle"))
 
 
 def last_run(step: str, word: str = "jobs") -> str:
@@ -453,9 +462,7 @@ def last_run(step: str, word: str = "jobs") -> str:
 
 def _save(book: dict) -> None:
     folder().mkdir(parents=True, exist_ok=True)
-    part = folder() / "ledger.json.part"
-    part.write_text(json.dumps(book, indent=1), "utf-8")
-    os.replace(part, folder() / "ledger.json")
+    write(folder() / "ledger.json", json.dumps(book, indent=1).encode())  # all or nothing, each writer with a file of its own; it waits while a page or another copy of the service reads the book
 
 
 def counted(book: dict) -> float:
@@ -576,8 +583,12 @@ def run_app(word: str, order: dict, seconds: float, shown: Callable[[str], None]
     It ends at the latest `seconds` + 5 minutes after it began: the container ended long before by its own watch.
     `secret`: the answer holds a key; then nothing is logged or shown, and only the answer comes back."""
     order = {"call": f"{datetime.now():%m%d-%H%M%S}"} | order  # one start: the watch in the container counts it anew
-    env = environment() | ({"UAVATAR_FAST": "1"} if word == "fast" else {}) | {"UAVATAR_LIVE_GPU": GPU if order.get("gpu") else "", "UAVATAR_LIVE_TIMEOUT": str(int(order.get("deadline", 600)) + 60)}
-    program = subprocess.Popen([python(), "-X", "utf8", APP, word, json.dumps(order)], cwd=REPO, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    env = environment() | ({"UAVATAR_FAST": "1"} if word in FASTER else {}) | {"UAVATAR_LIVE_GPU": GPU if order.get("gpu") else "", "UAVATAR_LIVE_TIMEOUT": str(int(order.get("deadline", 600)) + 60)}
+    words = [word, json.dumps(order)]
+    if word == "call":  # the container of the calls of Nancy and Jarvis, with its own words and settings
+        from .call_try import as_live
+        words, env = as_live(order, env)
+    program = subprocess.Popen([python(), "-X", "utf8", OTHER_APPS.get(word, APP), *words], cwd=REPO, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", creationflags=no_window())
     RUNNING[word] = program
     timer = threading.Timer(seconds + 300, program.kill)
@@ -657,6 +668,12 @@ def _change(kind: str, ident: str, **fields) -> dict:
     raise Refused(f"The ledger has no line {ident}.")
 
 
+def measured(entry: dict, verdict: dict) -> dict:
+    """What a trial measured about itself: whole in the answer, and its one sentence in the book, so that `all` knows it tomorrow."""
+    _change("steps", entry["id"], verdict={k: verdict.get(k) for k in ("good", "why")})
+    return entry | {"verdict": verdict}
+
+
 def _heard(kind: str, ident: str, shown: Callable[[str], None]) -> Callable[[str], None]:
     """The lines of the run; the number of its call goes into the ledger at once, so that a lost driver can be followed."""
     def line(text: str) -> None:
@@ -682,8 +699,16 @@ def _before_a_start(book: dict, step: str = "", word: str = "") -> tuple[str, di
     return None
 
 
+def settle(step: str, word: str) -> None:
+    """Before what is left of a limit is counted: a run of this word whose program was lost and that has ended since is settled. One that still runs stays as it is."""
+    if any(e.get("open") and e.get("step") == step and e.get("word") == word for e in ledger()["steps"]):
+        with one_at_a_time():
+            _before_a_start(ledger(), step, word)
+
+
 def _settle_lost(kind: str, e: dict) -> dict:
-    """A run whose driver was lost, and that does not run any more: its seconds from the watch in the Volume, else its whole wall."""
+    """A run whose driver was lost, and that does not run any more: its seconds from the watch in the Volume, else the most that it can have been: from its start until now, and never
+    more than its whole wall."""
     seconds = None
     if e.get("run") and e.get("call"):
         said = run_app("read", {"file": f"runs/{e['run']}/ledger-{e['call']}.json"}, 120, lambda _: None)
@@ -692,8 +717,12 @@ def _settle_lost(kind: str, e: dict) -> dict:
         except (TypeError, ValueError):
             seconds = None
     reserved = float(e.get("reserved", e.get("dollars", 0)))
-    dollars = reserved if seconds is None else min(reserved, (seconds + 180) / 3600 * float(e["hourly"]))  # 3 minutes for starting and loading
-    log(f"settled after a lost driver: {e.get('id')}: {dollars:.3f} $ ({'watch' if seconds is not None else 'whole wall'})")
+    try:
+        most = max(0.0, (datetime.now() - datetime.strptime(e["began"], "%Y-%m-%d %H:%M:%S")).total_seconds())
+    except (KeyError, ValueError):
+        most = math.inf
+    dollars = min(reserved, (most if seconds is None else seconds + 180) / 3600 * float(e["hourly"]))  # 3 minutes for starting and loading
+    log(f"settled after a lost driver: {e.get('id')}: {dollars:.3f} $ ({'watch' if seconds is not None else 'from its start until now, at most its wall'})")
     return _change(kind, e["id"], open=False, lost=True, seconds=seconds, dollars=round(dollars, 3))
 
 
@@ -743,8 +772,9 @@ def _run(kind: str, entry: dict, word: str, order: dict, shown: Callable[[str], 
                    dollars=round(entry["reserved"] if runs else min(entry["reserved"], used / 3600 * entry["hourly"]), 4))
 
 
-def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = print, dollars: float | None = None) -> dict:
+def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = print, dollars: float | None = None, cards: int = 1) -> dict:
     """One piece of work on the card, within the wall of its step: one at a time, only when nothing runs at Modal, the whole wall in the ledger before the start.
+    `cards`: only the load test rents several at once; then an hour costs so many times as much.
     The same step again while it still runs (its driver was lost) follows it and never starts a second one."""
     with one_at_a_time():
         book = ledger()
@@ -754,7 +784,7 @@ def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = p
         book, parts, r = ledger(), bill_parts(), rates()
         stored = stored_dollars(book, r, parts)
         so_far = spent(book, parts["all"], parts["volumes"])
-        hourly = per_hour(r, gpu=True)
+        hourly = per_hour(r, gpu=True) * cards
         if why := in_order(book, step, word):
             raise Refused(why)
         most = min(wall(step, so_far, book, stored, word, order.get("run", "")), math.inf if dollars is None else dollars)

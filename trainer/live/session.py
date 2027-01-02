@@ -12,13 +12,13 @@ import json
 import os
 from collections.abc import Awaitable, Callable
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ..contract import Lesson
 from ..contract.models import (At, Back, Bye, Caption, Clear, Cue, FromBrowser, FromServer, GoOn, Hello, Line, LiveProblem, Pause, Plan, Question,
-                               Ready, Sound, Status, Stroke)
+                               Reaction, Ready, Sound, Status, Stroke)
 from ..contract.models import Problem
-from . import reactions, rules, timeline
+from . import interaction, reactions, rules, timeline
 from .chooser import chooser
 
 AHEAD = 2.0  # at least so far ahead the plan has to reach
@@ -114,6 +114,11 @@ class Session:
         return out
 
 
+def as_sent(m: BaseModel) -> str:
+    """A message as it goes over the line. The words that a reaction got for a student who still speaks are only there when they say something (docs/STRICT_INTERACTION.md)."""
+    return m.model_dump_json(exclude={"line", "rev", "stable"} if isinstance(m, Reaction) and m.line is None else None)
+
+
 def _problem(say: str) -> LiveProblem:
     return LiveProblem(type="problem", problem=Problem(say=say))
 
@@ -129,7 +134,7 @@ async def run(receive: Callable[[], Awaitable[str | bytes]], send: Callable[[str
     async def out(m: FromServer, sound: bytes = b"") -> None:
         if faces:
             faces.sees(m, sound)
-        line.put_nowait((clock() + delay, [m.model_dump_json(), *[sound] * bool(sound)]))  # a sound directly behind its message
+        line.put_nowait((clock() + delay, [as_sent(m), *[sound] * bool(sound)]))  # a sound directly behind its message
 
     async def sends() -> None:
         while True:
@@ -143,7 +148,10 @@ async def run(receive: Callable[[], Awaitable[str | bytes]], send: Callable[[str
     sender = asyncio.create_task(sends())
     faces = face(out) if face else None
     questions = talk(out) if talk else None
+    beside = {"call", *({"soft", "measured"} if interaction.parts() else ())}  # the talk as on a video call (call.py, interaction.py): not messages of the contract
     try:
+        if questions and interaction.parts():
+            await out(interaction.Offer(parts=sorted(interaction.parts())))
         while not sender.done():
             text = await receive()
             if delay:
@@ -152,12 +160,12 @@ async def run(receive: Callable[[], Awaitable[str | bytes]], send: Callable[[str
                 if questions:
                     questions.hears(text)
                 continue
-            if '"call"' in text[:40] and questions is not None and session.started:  # the talk as on a video call (call.py): not a message of the contract
+            if any(f'"{x}"' in text[:40] for x in beside) and questions is not None and session.started:
                 try:
                     talk_message = json.loads(text)
                 except ValueError:
                     talk_message = {}
-                if isinstance(talk_message, dict) and talk_message.get("type") == "call":
+                if isinstance(talk_message, dict) and talk_message.get("type") in beside:
                     if faces and talk_message.get("what") == "stopped":
                         faces.hears(Pause(type="pause", at=session.stroke or At(step=session.lesson.steps[0].id, part=0, stroke=0)))
                     await questions.talks(talk_message)

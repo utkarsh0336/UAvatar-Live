@@ -8,6 +8,7 @@ from ..contract import Avatar
 from ..gpu import PLACES
 from ..jobs.plan import plan, short, wanted
 from ..lists import load
+from ..settings import settings
 from .helper import WithService
 
 
@@ -85,7 +86,7 @@ class Short(WithService):
         self.assertTrue(wanted(a, a.movements[-1]) and not wanted(a, a.movements[-1], "modal"))
         service = self.ask.running.service
         with self.ask.store.edit(id) as (a, tell), mock.patch.object(service.runs, "start") as start, mock.patch.object(PLACES["modal"], "closed", return_value=""), \
-                mock.patch.object(service, "limits", replace(service.limits, rupees=1000)):
+                mock.patch("trainer.service.avatars.settings", return_value=replace(settings(), limits=replace(service.limits, rupees=1000))):
             for r in (*a.pictures, *a.voices):
                 r.practice = False
             service._run(a, tell, "training", "modal", 1, 500)

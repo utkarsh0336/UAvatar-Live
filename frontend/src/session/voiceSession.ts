@@ -1,10 +1,15 @@
 import { readTable } from "./answerTable.ts";
 import { Cues, type Mood } from "./cues.ts";
+import { Barge } from "./barge.ts";
 import { Ear } from "./ear.ts";
+import { Hm, hmPlayer } from "./hm.ts";
+import { readHearing, readHm, readOff, readOffer, readTongue, type Offer } from "./interaction.ts";
 import { FPS, HUNGRY_FIRST_S, HUNGRY_S, LOST_S, NO_PICTURE_S, REFILL_S, RESERVE_S, START_S, drawable, mayPlay } from "./lips.ts";
 import { FRAME_MAGIC, LiveAvatarPlayer, playsH264 } from "./liveAvatar.ts";
-import { Reactions } from "./reactions.ts";
+import { Reactions, type ReactionMessage } from "./reactions.ts";
 import { ROOM_ENDS_S, RoomSound } from "./roomSound.ts";
+import { Times } from "./times.ts";
+import { Volume } from "./volume.ts";
 import type { AvatarSession, CallState, ConnectOptions, LiveState, ReplyState, ReplyStatus, SessionEvent, TurnMetrics } from "./types";
 
 /**
@@ -127,6 +132,12 @@ export class VoiceSession implements AvatarSession {
   readonly cues = new Cues();
   private reactions: Reactions | null = null; // only when the server offers them
   private spoken = 0; // samples of the caller that went over the line
+  // He listens while the caller speaks, and is heard to stop (docs/STRICT_INTERACTION.md): only what the server offers, else null and everything is as before.
+  private offer: Offer | null = null;
+  private barge: Barge | null = null;
+  private volume: Volume | null = null;
+  private hm: Hm | null = null;
+  private times: Times | null = null;
   private readonly ear = new Ear();
   private soundedAt = -Infinity;              // audio clock: he himself was heard until then
   private words: { turn: number; line: SessionEvent & { type: "caption" } } | null = null; // of an answer that is not heard yet
@@ -153,6 +164,7 @@ export class VoiceSession implements AvatarSession {
         this.pictureAt = this.ctx?.currentTime ?? 0;
         this.pump(turn);
       });
+      this.live.cues = this.cues;
       this.live.onPainted = () => this.send({ type: "live_media", request_id: this.liveRequestId });
       this.live.onNoH264 = () => this.send({ type: "pictures", h264: false });
     }
@@ -208,6 +220,7 @@ export class VoiceSession implements AvatarSession {
           if (!this.micEnabled || this.ws?.readyState !== WebSocket.OPEN) return this.ear.rest();
           this.ws.send(e.data);
           this.spoken += e.data.byteLength / 2;
+          this.times?.mic(this.spoken);
           this.reactions?.hears(e.data.byteLength / 2);
           this.overhear(new Int16Array(e.data));
         };
@@ -257,22 +270,86 @@ export class VoiceSession implements AvatarSession {
   private mayReact(offer: unknown): void {
     const { v, session_id } = (offer ?? {}) as Record<string, unknown>;
     if (v !== 1 || typeof session_id !== "string" || this.reactions || this.mode === "video") return;
-    this.reactions = new Reactions(session_id, () => this.ctx?.currentTime ?? 0, (what) => this.cues.give({ type: "reaction", what }), () => this.ctx?.outputLatency || 0, this.spoken);
+    this.reactions = new Reactions(session_id, () => this.ctx?.currentTime ?? 0, this.reacts, () => this.ctx?.outputLatency || 0, this.spoken);
     this.cues.give({ type: "reacts" });
     this.send({ type: "reactions", v: 1 });
   }
 
+  private reacts = (what: ReactionMessage): void => {
+    if (what.line !== undefined) this.times?.reaction(what);
+    this.cues.give({ type: "reaction", what });
+  };
+
+  /** The server can hear the caller while he speaks. The page says which parts of it it can do. */
+  private mayListen(raw: unknown): void {
+    const offer = readOffer(raw), ctx = this.ctx;
+    if (!offer || !ctx || this.offer || this.mode === "video") return;
+    this.offer = offer;
+    const stop = offer.parts.includes("stop"), listen = offer.parts.includes("listen");
+    if (offer.measure) {
+      this.times = new Times((m) => this.send(m));
+      this.cues.seen = (what) => this.times?.seen(what);
+      this.cues.drew = () => this.times?.picture();
+    }
+    if (listen) {
+      this.ear.quick = true;
+      if (!this.reactions) {
+        this.reactions = new Reactions(offer.session, () => this.ctx?.currentTime ?? 0, this.reacts, () => this.ctx?.outputLatency || 0, this.spoken);
+        this.cues.give({ type: "reacts" });
+      }
+      this.cues.give({ type: "listens" });
+    }
+    if (stop) this.volume = new Volume(() => {
+      const gain = ctx.createGain();
+      gain.connect(ctx.destination);
+      return { node: gain, gain: gain.gain };
+    }, () => ctx.currentTime);
+    if (stop && this.live) {
+      this.live.quick = true;
+      this.live.onLipsGone = () => this.times?.lipsGone();
+    }
+    if (stop || offer.hm.length) this.barge = new Barge();
+    if (offer.hm.length) this.hm = new Hm(hmPlayer(ctx, offer.hm, (at, pcm, rate) => this.barge?.plays(at, pcm, rate, 1), (at) => this.barge?.silent(at)));
+    this.send({ type: "interaction", v: 2, session_id: offer.session, parts: offer.parts });
+  }
+
+  /** Somebody speaks over him, or over his "hm": a voice that is not his own from the loudspeaker. */
+  private overHim(pcm: Int16Array): void {
+    const { barge, volume, ctx, playTurn: turn } = this;
+    if (!barge || !ctx) return;
+    barge.usual = this.ear.usual;
+    const voice = barge.hear(pcm, ctx.currentTime);
+    if (turn !== null && volume?.waited(turn)) barge.wrong(); // the server found nothing in it
+    if (!voice) return;
+    this.hm?.stop();
+    if (turn === null) return void (this.offer?.parts.includes("listen") && this.cues.give({ type: "onset", ago: voice.ago }));
+    if (!volume || volume.isSoft(turn)) return;
+    volume.soft(turn);
+    this.times?.onset(this.spoken - voice.ago, this.times.heard(ctx.currentTime, ctx));
+    this.send({ type: "soft", turn_id: turn, at: this.spoken - voice.ago });
+  }
+
   /** For the face: what the page itself hears of the caller. His own voice from the loudspeaker does not count. */
   private overhear(pcm: Int16Array): void {
-    if (this.sounding()) return this.ear.rest();
-    for (const cue of this.ear.hear(pcm)) this.cues.give(cue);
+    const his = this.sounding();
+    if (his) {
+      this.ear.rest();
+      return this.overHim(pcm);
+    }
+    for (const cue of this.ear.hear(pcm)) {
+      if (cue.type === "onset") this.times?.onset(this.spoken - cue.ago);
+      else if (cue.type === "calm") this.times?.nothing();
+      if (cue.type === "onset" || cue.type === "speech") this.hm?.stop();
+      this.cues.give(cue);
+    }
+    if (this.hm && this.ctx) this.hm.tick(this.spoken, !this.ear.speaking && !this.ear.alert, this.reactions?.lineNow ?? 0, this.ctx.currentTime);
   }
 
   /** He is heard now, or was a moment ago. */
   private sounding(): boolean {
     const ctx = this.ctx;
     if (!ctx) return false;
-    if (this.playTurn !== null || this.sources.length || this.videoPlaying) this.soundedAt = ctx.currentTime;
+    if (this.playTurn !== null || this.sources.length || this.videoPlaying || this.hm?.sounds) this.soundedAt = ctx.currentTime;
     return ctx.currentTime - this.soundedAt < ECHO_S + (ctx.outputLatency || 0);
   }
 
@@ -352,6 +429,32 @@ export class VoiceSession implements AvatarSession {
     switch (msg.type) {
       case "ready":
         this.mayReact(msg.reactions);
+        this.mayListen(msg.interaction);
+        break;
+      case "hearing": {
+        const h = this.offer && readHearing(msg, this.offer.session);
+        if (!h || !this.micEnabled) break;
+        this.reactions?.begins(h.line);
+        if (h.state === "begins") this.times?.line(h.line);
+        if (h.state === "dropped") {
+          this.reactions?.off(h.line, 0);
+          this.hm?.stop();
+          this.cues.give({ type: "over" });
+        } else if ((h.state === "begins" || h.state === "goes_on") && !this.ear.speaking) this.cues.give({ type: "speech" }); // a voice that our own ear did not notice
+        break;
+      }
+      case "reaction_off": {
+        const off = this.offer && readOff(msg, this.offer.session);
+        if (!off) break;
+        this.reactions?.off(off.line, off.from);
+        this.cues.give({ type: "off", ...off });
+        break;
+      }
+      case "loud":
+        if (this.volume?.loud(Number(msg.turn_id))) this.barge?.wrong();
+        break;
+      case "hm":
+        if (this.micEnabled) this.hm?.take(readHm(msg), this.reactions?.lineNow ?? 0);
         break;
       case "reaction":
         this.reactions?.take(msg);
@@ -379,9 +482,9 @@ export class VoiceSession implements AvatarSession {
           : scoped && id === "UBOSS-OVERVIEW-01" ? "UBOSS AI"
           : scoped && id === "UAVATAR-OVERVIEW-01" ? "UAvatar AI"
           : scoped && id === "UBOSS-DEMO-01" ? "UBOSS contact" : undefined;
-        const line = { type: "caption", speaker: msg.speaker === "user" ? "user" : "avatar", text: String(msg.text ?? ""), final: Boolean(msg.final), salesSource } as const;
+        const line = { type: "caption", speaker: msg.speaker === "user" ? "user" : "avatar", text: String(msg.text ?? ""), final: Boolean(msg.final), salesSource, ...(this.offer?.parts.includes("languages") && readTongue(msg)) } as const;
         const turn = Number(msg.turn_id ?? NaN);
-        if (line.speaker === "user" || this.mode === "video" || Number.isNaN(turn) || this.playTurn === turn) {
+        if (line.speaker === "user" || line.written || this.mode === "video" || Number.isNaN(turn) || this.playTurn === turn) {
           if (line.speaker === "avatar") this.shown = turn;
           this.emit(line);
         } else if (!this.cutTurns.has(turn)) this.words = { turn, line };
@@ -453,6 +556,7 @@ export class VoiceSession implements AvatarSession {
         if (this.live && msg.live) {
           this.liveRequestId = String(msg.request_id ?? "");
           this.live.enable(String(msg.label ?? ""));
+          if (this.offer?.parts.includes("listen")) this.live.steerBy((msg.hello as { points?: unknown } | null)?.points);
           if ((msg.hello as { small_pictures?: boolean } | null)?.small_pictures === true) void playsH264().then((h264) => this.send({ type: "pictures", h264 }));
           this.emit({ type: "live-avatar", on: true, renderer: String(msg.renderer ?? ""), label: String(msg.label ?? "") });
         } else if (this.live && msg.live === false) {
@@ -593,7 +697,7 @@ export class VoiceSession implements AvatarSession {
     for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
     const node = ctx.createBufferSource();
     node.buffer = ab;
-    node.connect(ctx.destination);
+    node.connect(this.volume ? this.volume.of(turn) : ctx.destination);
     const now = ctx.currentTime;
     const first = this.playTurn !== turn;
     if (first) {
@@ -610,6 +714,7 @@ export class VoiceSession implements AvatarSession {
     node.start(startAt);
     if (this.live?.enabled) this.live.sounds(turn, startAt, ab.duration, first);
     this.reactions?.plays(turn, startAt, pcm.length);
+    this.barge?.plays(startAt, pcm);
     this.nextTime = startAt + ab.duration;
     const entry = { node, startAt, turn, seq: (this.playSeq = view.getUint32(4, true)) };
     this.sources.push(entry);
@@ -618,6 +723,7 @@ export class VoiceSession implements AvatarSession {
       this.maybeEnded();
     };
     if (first) {
+      if (this.offer) this.reactions?.over(), this.hm?.stop(); // his turn: nothing of the caller's words waits any more
       this.playStartAt = startAt;
       this.set("speaking");
       this.showWords(turn);
@@ -649,6 +755,7 @@ export class VoiceSession implements AvatarSession {
     }
     if (later.length) this.live?.silent(turn, later[0].startAt);
     if (later.length) this.reactions?.silent(turn, later[0].startAt);
+    if (later.length) this.barge?.silent(later[0].startAt);
     this.sources = this.sources.filter((s) => !later.includes(s));
     this.maybeEnded();
   }
@@ -671,6 +778,7 @@ export class VoiceSession implements AvatarSession {
       this.reactions?.ended(this.playTurn);
       this.audioDoneTurns.delete(this.playTurn);
       this.cutTurns.add(this.playTurn); // late packets do not reopen a completed utterance
+      this.volume?.done(this.playTurn);
       this.given.delete(this.playTurn);
       this.alone.delete(this.playTurn);
       this.reserve = this.stopped ? RESERVE_S : 0;
@@ -691,15 +799,20 @@ export class VoiceSession implements AvatarSession {
     const wasPlaying = this.playTurn === turn;
     // A line cut off before it was really heard must not stay on screen as if the avatar had said it.
     if (this.words?.turn === turn) this.words = null;
-    if (this.shown === turn && (!wasPlaying || now - this.playStartAt < 0.4)) {
+    if (this.shown === turn && (!wasPlaying || this.volume || now - this.playStartAt < 0.4)) {
       this.emit({ type: "caption", speaker: "avatar", text: "", final: true });
     }
     let discarded = 0;
+    const fades = this.volume?.silence(turn) ?? now; // softly, in less than 60 ms; without the switch at once
     for (const s of this.sources) {
       if (s.turn !== turn) continue;  // a late interrupt must not stop a newer reply
       if (s.startAt > now) discarded++;
       s.node.onended = null;
       try {
+        if (this.volume && s.startAt < fades) {
+          s.node.stop(fades);
+          continue;
+        }
         s.node.stop();
       } catch {
         /* already stopped */
@@ -707,6 +820,12 @@ export class VoiceSession implements AvatarSession {
       s.node.disconnect();
     }
     this.sources = this.sources.filter((s) => s.turn !== turn);
+    if (wasPlaying && this.offer) {
+      this.barge?.silent(fades);
+      this.barge?.right();
+      this.times?.stopped(turn, this.times.heard(fades, this.ctx!), 1000 * (this.ctx!.outputLatency || 0));
+      this.cues.give({ type: "stopped" });
+    }
     this.held.delete(turn);
     this.given.delete(turn);
     this.alone.delete(turn);
@@ -784,6 +903,12 @@ export class VoiceSession implements AvatarSession {
   setMicrophoneEnabled(enabled: boolean): void {
     this.micEnabled = enabled;
     this.send({ type: "mic", enabled });
+    if (!this.offer) return;
+    this.times?.muted();
+    if (enabled) return;
+    this.reactions?.over();
+    this.hm?.stop();
+    this.cues.give({ type: "over" });
   }
 
   setRoomSound(on: boolean): void {
@@ -834,6 +959,10 @@ export class VoiceSession implements AvatarSession {
     this.looks = null;
     this.held.clear();
     this.reactions?.close();
+    this.hm?.stop();
+    this.times?.flush();
+    this.cues.seen = this.cues.drew = null;
+    if (this.offer) this.cues.give({ type: "over" });
     this.audioDoneTurns.clear();
     try {
       if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: "bye", reason }));

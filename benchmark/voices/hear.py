@@ -14,7 +14,7 @@ from .sound import to_rate
 MODEL = Path(os.environ.get("VOICES_EAR", Path.home() / ".cache/uavatar-live/models/whisper/small.en"))
 _NUMBERS = {w: str(n) for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split())}
 _NUMBERS |= {w: str(10 * n) for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
-_SAME = [(r"\bwin(?=\d)", "win "), (r"\b(\d+) ?(?:ml|millilit(?:re|er)s?)\b", r"\1 ml"), (r"\b(\d+) ?(?:mm|millimet(?:re|er)s?)\b", r"\1 mm"), (r"\b(\d+) ?(?:g|gauge|gage)\b", r"\1 gauge"), (r"\bi m\b", "i am"),
+_SAME = [(r"\bwin(?=\d)", "win "), (r"\b(\d+) ?(?:ml|millilit(?:re|er)s?)\b", r"\1 ml"), (r"\b(\d+) ?(?:mm|millimet(?:re|er)s?)\b", r"\1 mm"), (r"\b(\d+) ?(?:g|gauge|gage)\b", r"\1 gauge"), (r"\b(\d+) ?(?:km|kilomet(?:re|er)s?)\b", r"\1 km"), (r"\bi m\b", "i am"),
          (r"\bthat s\b", "that is"), (r"\bit s\b", "it is"), (r"\bdon t\b", "do not"), (r"\bgood ?bye\b", "goodbye"), (r"\bok\b", "okay"), (r"\banytime\b", "any time"), (r"\bcolou?r\b", "color"),
          (r"\bpre filled\b", "prefilled"), (r"\bvenus\b", "venous"), (r"\bezy ?", "easy ")]  # these sound the same, only the ear writes them so; "Venice" and "vine" do not
 
@@ -56,7 +56,11 @@ class Ear:
     def __init__(self, folder: Path = MODEL, threads: int = 8) -> None:
         os.environ["HF_HUB_OFFLINE"] = "1"
         from faster_whisper import WhisperModel
-        self.model = WhisperModel(str(folder), device="cpu", compute_type="int8", cpu_threads=threads)
+        on = os.environ.get("VOICES_EAR_ON", "cpu")  # "cuda": quicker for hundreds of clips, and only when the card is free. Then in envs/voxcpm, whose torch brings what it needs
+        if on == "cuda":
+            import torch
+            os.environ["PATH"] = str(Path(torch.__file__).parent / "lib") + os.pathsep + os.environ["PATH"]
+        self.model = WhisperModel(str(folder), device=on, compute_type="int8" if on == "cpu" else "float16", cpu_threads=threads)
 
     def hear(self, sound: np.ndarray, rate: int) -> str:
         parts, _ = self.model.transcribe(to_rate(sound, rate, 16000), language="en", beam_size=5, vad_filter=False, condition_on_previous_text=False, temperature=0.0)

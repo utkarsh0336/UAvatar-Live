@@ -13,14 +13,15 @@ main { max-width: 940px; margin: 0 auto; padding: 24px 16px 56px; }
 h1 { font-size: 1.45rem; margin: 0 0 4px; }
 h2 { font-size: 1rem; font-weight: 600; margin: 0; color: var(--soft); }
 p { margin: 0; }
+a { color: var(--mark); }
 button, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--mark); outline-offset: 3px; }
 .soft { color: var(--soft); font-size: .92rem; }
 .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 20px 0; }
 .steps h2 { margin-bottom: 6px; }
-.steps div { display: flex; gap: 6px; }
-.steps button { flex: 1; min-width: 0; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); font-variant-numeric: tabular-nums; }
+.steps div { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; }
+.steps button { min-width: 0; height: 36px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); font-variant-numeric: tabular-nums; }
 .steps .done { background: var(--wash); border-color: var(--mark); }
 .steps [aria-current] { background: var(--mark); border-color: var(--mark); color: var(--on-mark); font-weight: 700; }
 .sheet { background: var(--sheet); border: 1px solid var(--line); border-radius: 16px; padding: 28px; }
@@ -58,15 +59,17 @@ td b { color: var(--mark); }
 </head>
 <body>
 <main>
-  <h1>Kaun si awaaz sabse asli lagti hai?</h1>
-  <p class="soft">Headphone lagao, sab suno, har sentence ke liye ek chuno. Volume sab ka barabar hai. A, B, C har sentence mein badal jaate hain. Sab AI awaazein hain, kisi asli insaan ki copy nahi.</p>
+  <h1 id="title">Kaun si awaaz sabse asli lagti hai?</h1>
+  <p class="soft" id="intro">Headphone lagao, sab suno, har sentence ke liye ek chuno. Volume sab ka barabar hai. A, B, C har sentence mein badal jaate hain. Sab AI awaazein hain, kisi asli insaan ki copy nahi.</p>
+  <p class="soft" id="more" hidden><a></a></p>
   <nav class="steps" aria-label="Sentences"></nav>
   <section class="sheet" id="listen">
     <h2 id="kind"></h2>
-    <p class="says" id="says" lang="en"></p>
+    <p class="says" id="says" dir="auto"></p>
     <fieldset>
-      <legend class="soft">Play dabao, phir sabse achhi awaaz chuno</legend>
+      <legend class="soft" id="ask">Play dabao, phir sabse achhi awaaz chuno</legend>
       <div class="voices" id="voices"></div>
+      <label class="pick none" id="equal" hidden><input type="radio" name="pick" value="="> Dono ek jaise</label>
       <label class="pick none"><input type="radio" name="pick" value="-"> Koi bhi theek nahi</label>
     </fieldset>
     <label class="note"><span class="soft">Kuch kehna hai? (zaroori nahi, jaise: "B ne naam galat bola")</span><textarea id="note" rows="2"></textarea></label>
@@ -88,7 +91,11 @@ td b { color: var(--mark); }
 <script>
 "use strict";
 const D = JSON.parse(document.getElementById("data").textContent), $ = (id) => document.getElementById(id);
-const steps = D.avatars.flatMap((a) => D.lines.map((l) => ({ a, l, id: `${a.id}/${l.id}`, clips: D.clips[`${a.id}/${l.id}`] })));
+// n: the number of a sentence on the list of its avatar. Not every avatar says every sentence.
+const steps = D.avatars.flatMap((a) => D.lines.filter((l) => D.clips[`${a.id}/${l.id}`]).map((l, i, all) => ({ a, l, n: i + 1, of: all.length, id: `${a.id}/${l.id}`, clips: D.clips[`${a.id}/${l.id}`] })));
+for (const [id, text] of Object.entries(D.words || {})) $(id).textContent = text;
+$("equal").hidden = !D.equal;
+if (D.more) { $("more").hidden = false; Object.assign($("more").firstChild, D.more); }  // another page to listen to
 const store = `awaaz-${D.build}`;
 let kept = {}, at = 0, last = 0, sound = null, row = false, shown = false;
 try { kept = JSON.parse(localStorage.getItem(store)) || {}; } catch { /* a browser that keeps nothing for a file: the choices stay until the page is closed */ }
@@ -120,7 +127,7 @@ function draw() {
   document.querySelectorAll(".steps button").forEach((b, n) => {
     b.classList.toggle("done", !!mine(steps[n]).pick);
     b.toggleAttribute("aria-current", n === at && !$("listen").hidden);
-    b.setAttribute("aria-label", `${steps[n].a.name}, sentence ${steps[n].l.id}${mine(steps[n]).pick ? ", ho gaya" : ""}`);
+    b.setAttribute("aria-label", `${steps[n].a.name}, sentence ${steps[n].n}${mine(steps[n]).pick ? ", ho gaya" : ""}`);
   });
   document.querySelectorAll("[name=pick]").forEach((r) => { r.checked = r.value === m.pick; });
 }
@@ -132,7 +139,7 @@ function open(n) {
   if (n >= steps.length) { finish(); return; }
   at = n;
   const s = steps[at];
-  $("kind").textContent = `${s.a.name}, ${at % D.lines.length + 1} / ${D.lines.length}: ${s.l.kind}`;
+  $("kind").textContent = `${s.a.name}, ${s.n} / ${s.of}: ${s.l.kind}`;
   $("says").textContent = s.l.text;
   $("voices").replaceChildren(...s.clips.map((c, i) => {
     const button = el("button", { className: "play", type: "button", onclick: () => { row = false; play(i); } });
@@ -141,7 +148,7 @@ function open(n) {
     button.setAttribute("aria-label", `Awaaz ${c.letter} suno`);
     new Audio(c.src).preload = "auto";
     return el("div", { className: "voice" }, button, el("div", { className: "bar" }, el("i")),
-      el("label", { className: "pick" }, el("input", { type: "radio", name: "pick", value: c.letter }), `${c.letter} sabse achhi`));
+      el("label", { className: "pick" }, el("input", { type: "radio", name: "pick", value: c.letter }), `${c.letter} ${s.clips.length < 2 ? "theek hai" : D.equal ? "zyada achhi" : "sabse achhi"}`));
   }));
   $("note").value = mine(s).note;
   $("back").disabled = !at;
@@ -151,9 +158,9 @@ function open(n) {
 function result() {
   const out = [`Awaaz ka result (page ${D.build})`];
   for (const s of steps) {
-    if (s.l === D.lines[0]) out.push("", s.a.name);
+    if (s.n === 1) out.push("", s.a.name);
     const m = mine(s);
-    out.push(`${s.l.id} ${s.l.kind}: ${m.pick === "-" ? "koi nahi" : m.pick || "baaki"}${m.note.trim() ? ` | ${m.note.trim().replace(/\s+/g, " ")}` : ""}`);
+    out.push(`${s.n} ${s.l.kind}: ${{ "-": "koi nahi", "=": "dono ek jaise" }[m.pick] || m.pick || "baaki"}${m.note.trim() ? ` | ${m.note.trim().replace(/\s+/g, " ")}` : ""}`);
   }
   return out.join("\n");
 }
@@ -164,13 +171,18 @@ function finish() {
   draw();
 }
 function solve() {
-  const K = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(D.key), (c) => c.charCodeAt(0))));
+  if (D.keyFile && !window.KEY) {  // the key lies in a file of its own and is read only now
+    const file = el("script", { src: D.keyFile, onload: solve, onerror: () => { $("status").textContent = `${D.keyFile} nahi mili. Woh isi folder mein honi chahiye.`; } });
+    document.head.append(file);
+    return;
+  }
+  const K = window.KEY || JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(D.key), (c) => c.charCodeAt(0))));
   $("key").replaceChildren(...D.avatars.flatMap((a) => {
     const own = steps.filter((s) => s.a === a), votes = {};
     for (const s of own) for (const c of s.clips) votes[K.solution[s.id][c.letter]] ??= [];
-    for (const s of own) { const v = K.solution[s.id][mine(s).pick]; if (v) votes[v].push(s.l.id); }
+    for (const s of own) { const v = K.solution[s.id][mine(s).pick]; if (v) votes[v].push(s.n); }
     const body = Object.entries(votes).sort((x, y) => y[1].length - x[1].length).map(([v, won]) => el("tr", {}, el("td", {}, K.names[v]), el("td", {}, el("b", { textContent: won.length })),
-      el("td", { textContent: won.join(", ") || "-" }), el("td", { textContent: own.map((s) => `${s.l.id}${Object.keys(K.solution[s.id]).find((c) => K.solution[s.id][c] === v) || "?"}`).join(" ") })));
+      el("td", { textContent: won.join(", ") || "-" }), el("td", { textContent: own.map((s) => `${s.n}${Object.keys(K.solution[s.id]).find((c) => K.solution[s.id][c] === v) || "?"}`).join(" ") })));
     return [el("h2", { textContent: a.name }), el("table", {}, el("thead", {}, el("tr", {}, ...["Awaaz", "Kitni baar chuni", "Kis sentence mein", "Kahan thi"].map((t) => el("th", { textContent: t, scope: "col" })))), el("tbody", {}, ...body))];
   }));
   $("key").hidden = false;
@@ -184,7 +196,7 @@ async function copy() {
 
 for (const a of D.avatars) {
   const own = steps.map((s, n) => [s, n]).filter(([s]) => s.a === a);
-  document.querySelector(".steps").append(el("section", {}, el("h2", { textContent: a.name }), el("div", {}, ...own.map(([s, n]) => el("button", { type: "button", textContent: s.l.id, onclick: () => open(n) })))));
+  document.querySelector(".steps").append(el("section", {}, el("h2", { textContent: a.name }), el("div", {}, ...own.map(([s, n]) => el("button", { type: "button", textContent: s.n, onclick: () => open(n) })))));
 }
 $("listen").addEventListener("change", (e) => { if (e.target.name === "pick") pick(e.target.value); });
 $("note").addEventListener("input", () => { mine(steps[at]).note = $("note").value; keep(); });

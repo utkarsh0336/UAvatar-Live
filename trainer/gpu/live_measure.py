@@ -38,10 +38,10 @@ FILM = ("Hello, class. I am {name}, your AI teacher for today. Look at the board
 def _avatar() -> Path:
     """The avatar as the driver brought it into the Volume, copied to the data folder of this container: TRAINER_WHO names it, else it is the one of the first test."""
     who = os.environ.get("TRAINER_WHO") or "eitan"
-    folder = data() / "avatars" / who
+    folder, work = data() / "avatars" / who, Path(os.environ.get("UAVATAR_WORK") or "/work")
     if not folder.is_dir():
-        shutil.copytree(f"/work/avatars/{who}", folder)
-    for sample in Path("/work/data").glob("*") if Path("/work/data").is_dir() else []:
+        shutil.copytree(work / "avatars" / who, folder)
+    for sample in (work / "data").glob("*") if (work / "data").is_dir() else []:
         if not (data() / sample.name).exists():
             shutil.copytree(sample, data() / sample.name)
     return folder
@@ -357,7 +357,10 @@ def serve(left: float) -> None:
         from ..live.knowledge import Local
 
         print(json.dumps({"answer_model": warm(Local().model, Local().address) | Local().warm()}), flush=True)  # loaded and tried before the first person asks
-    face_server = [store.python("face"), "-X", "utf8", REPO / "trainer/gpu/face_server/server.py", store.folder("live-face"), store.folder("live-face-ear"), "--port", "8803"]
+    # The Python with the parts of the faster way, when this image has it; the server says to every lesson which way it has (face_server/ways.py)
+    fast = store.python("face-fast")
+    face_server = [fast if fast.is_file() else store.python("face"), "-X", "utf8", REPO / "trainer/gpu/face_server/server.py", store.folder("live-face"), store.folder("live-face-ear"),
+                   "--port", "8803", "--kept", Path(os.environ.get("UAVATAR_WORK") or "/work") / "kept/face"]
     if STAND_IN:
         face_server = [store.python("face"), "-X", "utf8", REPO / "trainer/gpu/face_server/server.py", "--drawn", "--port", "8803"]
     programs.append(subprocess.Popen(face_server, cwd=REPO))

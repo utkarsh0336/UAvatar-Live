@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../components/Icon";
-import { loadSofia, SOFIA_BASE, type SofiaEngine, type SofiaPage, type SofiaState } from "./engine";
+import { loadSofia, SOFIA_BASE, SOFIA_INTERACTION, type SofiaEngine, type SofiaPage, type SofiaState } from "./engine";
+import { TONGUES, WORDS, wayOf, type Tongue } from "./words";
 import "./sofia.css";
 
 /**
@@ -67,7 +68,8 @@ export function Sofia({ page, can, go, show, children }: Props) {
   const [large, setLarge] = useState(false);
   const [face, setFace] = useState<"none" | "loading" | "ready">("none");
   const [done, setDone] = useState(0);
-  const [caption, setCaption] = useState({ who: "", text: "" });
+  const [caption, setCaption] = useState({ who: "", text: "", written: false });
+  const [tongue, setTongue] = useState<Tongue | null>(null); // null: she only has English, and no choice is shown
   const [captions, setCaptions] = useState(true);
   const [note, setNote] = useState("");
   const [text, setText] = useState("");
@@ -118,6 +120,7 @@ export function Sofia({ page, can, go, show, children }: Props) {
     engine.current ??= loadSofia()
       .then((sofia) => {
         const e = sofia.create({
+          interaction: SOFIA_INTERACTION,
           canvas: () => canvas.current!,
           audio: () => (audio.current ??= new AudioContext()),
           page: () => site.current.page ?? "home",
@@ -137,10 +140,12 @@ export function Sofia({ page, can, go, show, children }: Props) {
               setMuted(live.current?.muted ?? false);
               setHears(live.current?.hears ?? true);
             },
-            caption: (who, t) => {
-              if (live.current?.on) setCaption({ who, text: t });
+            tongue: (t) => setTongue(t as Tongue),
+            caption: (who, t, written = false) => {
+              if (live.current?.on) setCaption({ who, text: t, written });
               else {
-                setCaption({ who: "", text: "" });
+                setTongue(null);
+                setCaption({ who: "", text: "", written: false });
                 setNote(t); // a last word after the talk, for example why the microphone was closed
               }
             },
@@ -246,14 +251,17 @@ export function Sofia({ page, can, go, show, children }: Props) {
 
   const controls = useMemo(() => ({ talk, talking, quiet, setSlot, end }), [talk, talking, quiet, end]);
   const waiting = starting || state === "connecting";
-  const label = state === "listening" && muted ? "Microphone off" : state === "listening" && !hears ? "Type to me" : LABEL[state];
+  const words = WORDS[tongue ?? "en"];
+  const english = state === "listening" && muted ? "Microphone off" : state === "listening" && !hears ? "Type to me" : LABEL[state];
+  const label = !tongue || waiting ? english : state === "listening" ? (caption.written ? words.writing : muted ? words.micOff : hears ? words.listening : words.type) : state === "thinking" ? words.thinking : state === "speaking" ? words.speaking : english;
   const types = typing || (!waiting && (muted || !hears));
   const input = (
     <input
       className="sofia__input"
       value={text}
       onChange={(e) => setText(e.target.value)}
-      placeholder={hears && !muted ? "Or type here" : "Type here"}
+      placeholder={tongue && tongue !== "en" ? (hears && !muted ? words.typeOr : words.type) : hears && !muted ? "Or type here" : "Type here"}
+      dir={tongue ? "auto" : undefined}
       aria-label="Type to Sofia"
       autoComplete="off"
       maxLength={300}
@@ -360,6 +368,15 @@ export function Sofia({ page, can, go, show, children }: Props) {
               </button>
             </>
           )}
+          {place !== "card" && !waiting && tongue && (
+            <select className="sofia__tongue" value={tongue} aria-label={words.language} onChange={(e) => live.current?.speak(e.target.value)}>
+              {TONGUES.map(([id, name]) => (
+                <option key={id} value={id} lang={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
           {place !== "card" && waiting && (
             <div className="sofia__wait" role="status">
               <span className="sofia__spinner" aria-hidden="true" />
@@ -370,9 +387,9 @@ export function Sofia({ page, can, go, show, children }: Props) {
           {place !== "card" && (
             <div className="sofia__foot">
               {caption.text && !waiting && captions && (
-                <p className="sofia__caption" ref={(el) => { if (el) el.scrollTop = el.scrollHeight; }} aria-live="polite">
+                <p className="sofia__caption" data-written={caption.written || undefined} {...(tongue ? wayOf(caption.text, tongue) : {})} ref={(el) => { if (el) el.scrollTop = caption.written ? 0 : el.scrollHeight; }} aria-live="polite">
                   {caption.who && <b>{caption.who}: </b>}
-                  {caption.text}
+                  {tongue ? <bdi>{caption.text}</bdi> : caption.text}
                 </p>
               )}
               {place === "corner" && (

@@ -31,6 +31,8 @@ def _small(pcm: np.ndarray) -> np.ndarray:
 
 
 class Voiced:
+    hindi = False  # the part `languages` of UAV_INTERACTION (voice_choice.choose): Hindi words of an answer are said as Hindi
+
     def __init__(self, tts, voice: str, cards: frozenset[str] = frozenset()):
         self.cards, self.kept, self.lock = cards, OrderedDict(), threading.Lock()
         self.tts, self.voice, self.sample_rate = tts, voice, tts.sample_rate
@@ -41,7 +43,7 @@ class Voiced:
 
     def _file(self, text: str, pace: float = 1.0) -> Path | None:
         """`made_as`: everything that changes the sound of a sentence."""
-        said = getattr(self, "as_said", lambda t: t)(text)
+        said = self.as_said(text)
         return self.folder and self.folder / (hashlib.sha1(f"{getattr(self, 'made_as', self.voice)}|{said}{'' if pace == 1.0 else f'|{pace:g}'}".encode()).hexdigest() + ".npy")
 
     def _read(self, text: str, pace: float = 1.0) -> np.ndarray | None:
@@ -124,7 +126,15 @@ class Voiced:
                     return
         threading.Thread(target=make, daemon=True, name=f"voice-{self.voice}").start()
 
+    def as_said(self, text: str) -> str:
+        """The text for the voice: what the caption calls "delivery mein problem hai" has its Hindi words in Hindi letters here (speakable.py). An English sentence stays as it is."""
+        if not self.hindi:
+            return text
+        from .speakable import speakable
+        return speakable(text)
+
     def _say(self, text: str, cancel=None, rate_scale: float = 1.0):
+        text = self.as_said(text)
         styled = getattr(self.tts, "synthesize_styled", None)
         if styled is None:  # a stand-in of the tests
             return self.tts.synthesize(text), 0.0

@@ -5,6 +5,7 @@
  * (PDF 5.3): this is for one person in front of one screen. Nothing is stored; the sound goes only to the service of this lesson.
  */
 import type { Asking } from "./asking.ts";
+import { Ear } from "./hearing.ts";
 import type { Live } from "./live.ts";
 import { Microphone } from "./microphone.ts";
 import { Room } from "./room.ts";
@@ -15,10 +16,20 @@ const BEGIN = 5, FLOOR = 0.003, ABOVE = 3.2, LEAST = 0.008;
 const WHILE_HE_SPEAKS = 1.6;
 /** The service did not hear a student within this time: it was a noise, the lesson goes on. */
 const NO_STUDENT = 900;
+/** With the part "stop": nothing came from the service so long after he was made softer, so he goes on. */
+const ALONE = 2500;
+/** He looked up because of a sound, and the service heard no student. */
+const LOOKS = 1200;
+/** What this page can do of docs/STRICT_INTERACTION.md; the other parts are only the service. */
+const CAN = ["listen", "stop"];
 /** Every second the page asks whether the service is there; not a word of it for 3 s: the line is lost, also when a proxy still holds the socket. */
 const PING = 1000, GONE = 3000;
 
-export type CallFromPage = { type: "call"; what: "open" | "close" | "stopped" | "typed" | "ping"; lesson?: boolean; greet?: boolean; playing?: boolean; text?: string; reactions?: 1; session?: string };
+export type CallFromPage = { type: "call"; what: "open" | "close" | "stopped" | "typed" | "ping"; lesson?: boolean; greet?: boolean; playing?: boolean; text?: string; reactions?: 1; session?: string; interaction?: { v: 2; parts: string[] } }
+  | { type: "soft"; turn_id: number; at: number; silent: boolean; playing: boolean };
+/** Messages of trainer/live/interaction.py. */
+export type Beside = { type: "interaction"; v: number; parts: string[] } | { type: "loud"; turn_id: number }
+  | { type: "hearing"; session_id: string; line: number; state: "begins" | "goes_on" | "pause" | "ends" | "dropped"; at: number } | { type: "reaction_off"; session_id: string; line: number; from_clause: number };
 export type CallNews = {
   type: "call"; now: "open" | "listening" | "heard" | "thinking" | "speaking" | "waiting" | "ended"; hush?: boolean; heard?: string; lesson?: "" | "here" | "again" | "next";
   practice?: string; pong?: boolean; voice?: "own" | "kokoro" | "windows" | "none" | ""; door?: "school" | "stand-in" | "local" | "";
@@ -49,6 +60,13 @@ export class Calling {
   private waiting = 0;
   private pinging = 0;
   private heardFrom = 0;
+  /** The voice and the pen of the lesson, which Teacher.tsx holds. */
+  lesson: { soft: () => void; stands: () => void; goesOn: () => void } | null = null;
+  private ear = new Ear();
+  private judged = false; // a sound in his sentence waits for the word of the service
+  private samples = 0; // of the microphone since the talk was opened
+  /** performance.now() of what happened last: for the measurements only. */
+  times = { onset: 0, attentive: 0, soft: 0, silent: 0 };
 
   private readonly line: () => Live | null;
   private readonly asking: Asking;
@@ -100,7 +118,11 @@ export class Calling {
     // This page can show his small reactions (reactions.ts). A service that does not know them, or has them switched off, does not look at these two words.
     const session = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
     this.asking.reactions.begin(session);
-    live.send({ type: "call", what: "open", lesson: true, greet: false, reactions: 1, session });
+    const parts = CAN.filter((x) => live.offer.includes(x));
+    this.asking.parts = new Set(parts);
+    this.asking.writes = live.offer.includes("languages");
+    Object.assign(this, { ear: new Ear(), judged: false, samples: 0 });
+    live.send({ type: "call", what: "open", lesson: true, greet: false, reactions: 1, session, ...(live.offer.length && { interaction: { v: 2 as const, parts } }) });
     this.changed();
   }
 
@@ -144,6 +166,8 @@ export class Calling {
     this.line()?.sound(piece);
     const s = new Int16Array(piece);
     if (this.open) this.asking.reactions.hears(s.length);
+    if (this.asking.parts.size) this.hears(s);
+    if (this.asking.parts.has("stop")) return;
     let sum = 0;
     for (const x of s) sum += (x / 32768) ** 2;
     const level = Math.sqrt(sum / Math.max(1, s.length)), he = this.speaks();
@@ -152,6 +176,55 @@ export class Calling {
     this.voiced = voice ? Math.min(BEGIN + 1, this.voiced + 1) : Math.max(0, this.voiced - 1); // the "k" in "okay" is a short silence in a word
     this.level = Math.min(1, level * 12);
     if (this.voiced === BEGIN && (he || this.playing())) this.begins();
+  }
+
+  /** With docs/STRICT_INTERACTION.md: he looks up at the first loud sound; while he speaks he is softer at once and silent as soon as it is a voice. What it was says the service. */
+  private hears(s: Int16Array) {
+    const parts = this.asking.parts, he = this.judged || this.speaks(), heard = this.ear.piece(s, he), now = performance.now();
+    this.samples += s.length;
+    if (this.ear.begins) this.times.onset = now - 20; // the piece holds the last 20 ms
+    if (parts.has("stop")) this.level = Math.min(1, this.ear.level * 12);
+    if (parts.has("listen") && (heard === "attentive" || (heard === "soft" && !this.judged)) && this.now !== "listening") {
+      this.times.attentive = now;
+      const looks = (this.asking.attentive = { id: "listening", since: now });
+      setTimeout(() => this.asking.attentive === looks && this.now !== "listening" && (this.asking.attentive = null), LOOKS);
+    }
+    if (!parts.has("stop") || (heard !== "soft" && heard !== "silent") || !this.open) return;
+    const playing = this.playing(), silent = heard === "silent";
+    this.judged = true;
+    this.times[heard] = now;
+    if (silent) {
+      this.asking.stand();
+      if (playing) this.lesson?.stands();
+    } else {
+      this.asking.soften();
+      if (playing) this.lesson?.soft();
+      clearTimeout(this.waiting);
+      this.waiting = setTimeout(() => this.nobody(), ALONE) as unknown as number;
+    }
+    this.line()?.send({ type: "soft", turn_id: this.asking.turn, at: this.samples, silent, playing: playing && !this.asking.active });
+  }
+
+  /** It was a chair, he himself or "mm-hmm". */
+  private nobody() {
+    if (!this.judged) return;
+    this.judged = false;
+    clearTimeout(this.waiting);
+    this.ear.nobody();
+    this.asking.attentive = null;
+    this.asking.goOnSpeaking();
+    this.lesson?.goesOn();
+  }
+
+  /** A message of trainer/live/interaction.py. */
+  beside(m: Beside) {
+    if (!this.open) return;
+    if (m.type === "loud") this.nobody();
+    else if (m.type === "reaction_off") this.asking.takesBack(m.session_id, m.line, m.from_clause);
+    else if (m.type === "hearing" && m.state === "dropped" && m.session_id === this.asking.reactions.session) {
+      this.asking.takesBack(m.session_id, m.line, 0);
+      this.asking.attentive = null;
+    }
   }
 
   /** A voice began while he spoke or the lesson ran: silent now. If the service does not hear a student, it goes on. */
@@ -177,9 +250,12 @@ export class Calling {
     this.now = m.now;
     if (m.now === "open") Object.assign(this, { voice: m.voice ?? "", door: m.door ?? "" });
     if (m.heard) this.heard = m.heard;
+    if (m.now !== "listening" && m.now !== "open") this.asking.attentive = null;
     if (m.now === "listening") {
       clearTimeout(this.waiting);
-      const playing = this.playing();
+      const playing = this.playing() || this.asking.goesOnNext();
+      if (this.judged) this.ear.again();
+      this.judged = false;
       if (this.asking.interrupt()) this.line()?.send({ type: "call", what: "stopped", playing });
       if (m.hush) this.asking.hush();
     }

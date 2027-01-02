@@ -1,0 +1,45 @@
+# From “credit added” to “the teacher is live”
+
+One command leads through everything that needs a rented card. Credit alone starts nothing: each stage that costs asks for **your limit** and **your yes**.
+Written 2 January 2027. All of it was tried with a made-up Modal and stand-ins; **no stage of this list has run with this command on a real card**.
+
+**First:** open PowerShell in the folder of the repository.
+
+| | You type | What happens |
+|---|---|---|
+| 1 | `python -m trainer gpu all` | the list: what is done, what is next, how long, what it needs. Free, asks nobody |
+| 2 | `python -m trainer gpu all --next` | does the **one** stage that is due. It checks everything first, then asks for your limit and your yes |
+| 3 | the same again | until the list says “Everything is done” |
+
+For another teacher than Eitan: add `--avatar <id>`. Want to see it first without cost? `python -m trainer gpu all --practise` (about 2 minutes on this PC).
+
+## The stages
+
+| Stage | Card time | You do |
+|---|---|---|
+| setup, key, limits | none | say yes to Modal's program; type the key (hidden); type this month's limits. They count at once, also while the trainer is open |
+| call (can be left out) | about 46 min with Nancy, 34 without her, estimated; 9 more when the face compiles again. **Never more than 60** | type the limit: **4.30 dollars** is enough for the whole 60 minutes at December's price; with less it ends earlier, and the same command goes on later with what is missing. It measures the live call of Jarvis and Eitan, and of Nancy when her signed consent is there, also in a browser on this PC; then a talk in Spanish, in Hindi and in Hebrew with the better ear for all four languages, five computer voices that hum over his answer, and the ears side by side. VoxCPM2 has to lie on the Volume: `python -m trainer gpu fill voice`. Table: `python -m trainer gpu call --table` |
+| models | none; up to 3 h to load | say yes if something is missing |
+| clip | about 10 min, estimated | look at one movement: `all --good clip` or `all --bad clip "why"` |
+| class | about 23 min, estimated | nothing. Ten minutes of a live class are measured |
+| pictures | not measured | open the trainer before (`python -m trainer`). Then choose one of four voices on its page |
+| train | 2 to 8 h, calculated from December | mark each movement *good* or *again*; then your second yes |
+| lesson | one lesson | in the school: *Teaching machines*, place *Modal*, your limits. Start a lesson. Then `all --good lesson` |
+| beside, load, tongues (can be left out: `all --skip <stage>`) | 19, 2 × 23 and 15 min, estimated | listen to the Hebrew and Arabic sentences |
+
+**When a check says no, it stops there** and nothing dearer begins. After a repair: `all --again <stage>`. A stage that broke off goes on with the same command; finished parts are not paid again.
+
+## Stop
+
+- Everything, at once: `python -m trainer gpu stop-all`. Only a look: `python -m trainer gpu proof`.
+- It also stops by itself: at your limit, at the time of the stage, when this PC is silent, and when the work is done.
+- If nothing helps: modal.com, *Apps*, *Stop*. Set a budget there too; it is the last net.
+
+## What it cannot promise
+
+- **How good he looks.** In December the judges refused all nine speaking films and ten of the twelve movements. That is why one movement comes first.
+- **The exact time.** Measured are: one clip 2.6 to 6.3 min, compiling 9.3 min, the live face 29 pictures a second, a live call ready after about 3.5 min. Everything else is an estimate.
+- **Whether a caller is understood.** In the run `call` no person is heard. The Spanish and Hindi are spoken by Kokoro; **every Hebrew sound, of the caller and of the avatar, is made by VoxCPM2**. The sentences were written by an AI, and nobody who speaks these languages has read them.
+- Hebrew and Arabic: two models for listening are missing and need your yes. Online classes with LiveKit are not written.
+
+More detail: [avatar-trainer/FIRST-RUN.md](avatar-trainer/FIRST-RUN.md).

@@ -2,7 +2,7 @@
  * Reactions that the server chose from what was said (backend/uav_backend/reactions.py, docs/REACTIONS.md): what a message may hold, and when each one is due.
  * The time at which a message arrives says nothing: a reaction to the caller belongs to a moment of his own sound, one of an answer to a moment of the sound that is really heard.
  */
-export const REACTIONS = ["nod", "double_nod", "slow_lids", "brow_raise", "warm_smile", "soft_concern", "brief_surprise", "head_tilt", "still", "firm"] as const;
+export const REACTIONS = ["nod", "double_nod", "slow_lids", "brow_raise", "warm_smile", "soft_concern", "brief_surprise", "head_tilt", "still", "firm", "focused"] as const;
 export const EMOTIONS = ["neutral", "glad", "serious", "surprised", "curious"] as const;
 export const PHASES = ["listening", "thinking", "speaking"] as const;
 export const SOURCES = ["words", "pause", "opt_in_sign", "lesson", "answer_text"] as const;
@@ -31,6 +31,10 @@ export interface ReactionMessage {
   expires_ms: number;
   confidence: number;
   source: (typeof SOURCES)[number];
+  /** While the caller still speaks (docs/STRICT_INTERACTION.md): the number of his line, the number of the guess, and up to which sample the words are sure. */
+  line?: number;
+  rev?: number;
+  stable?: number;
 }
 
 const oneOf = <T extends string>(list: readonly T[], x: unknown, other: T): T => (list.includes(x as T) ? (x as T) : other);
@@ -43,6 +47,8 @@ export function readReaction(raw: unknown): ReactionMessage | null {
   if (m.v !== 1 || typeof id !== "string" || !id || id.length > 64 || !whole(m.turn_id) || !whole(m.clause_id) || (clock !== "input" && clock !== "output")) return null;
   const phase = oneOf(PHASES, m.phase, clock === "output" ? "speaking" : "listening");
   if ((phase === "speaking") !== (clock === "output")) return null;
+  const { line, rev, stable } = m;
+  if (line !== undefined && (!whole(line) || line < 1 || clock !== "input" || (rev !== undefined && !whole(rev)))) return null;
   const n = {} as Record<keyof typeof BOUNDS, number>;
   for (const [name, [least, most, without]] of Object.entries(BOUNDS) as [keyof typeof BOUNDS, readonly [number, number, number | null]][]) {
     const given = m[name], x = typeof given === "number" && Number.isFinite(given) ? given : without;
@@ -54,6 +60,7 @@ export function readReaction(raw: unknown): ReactionMessage | null {
     v: 1, session_id: id, turn_id: m.turn_id, clause_id: m.clause_id, phase, reaction: oneOf(REACTIONS, m.reaction, "still"), emotion: oneOf(EMOTIONS, m.emotion, "neutral"),
     intensity: n.intensity, attack_ms: n.attack_ms, hold_ms: n.hold_ms, release_ms: n.release_ms, clock, offset_samples: n.offset_samples, sample_rate: n.sample_rate,
     expires_ms: n.expires_ms, confidence: n.confidence, source: oneOf(SOURCES, m.source, "words"),
+    ...(whole(line) && { line, ...(whole(rev) && { rev }), ...(whole(stable) && { stable }) }),
   };
 }
 
@@ -68,6 +75,10 @@ export class Reactions {
   private known: string[] = [];
   private cutTurns = new Set<number>();
   private newest = -1;
+  // Of the line that is going on. It hangs on its own number and not on that of the next answer: a prepared answer is often thrown away because the caller only goes on.
+  private line = 0;
+  private gone = 0; // up to this line nothing is shown any more
+  private rev = 0;
   private sent: number; // samples of the caller that went over the line
   private sentAt = -Infinity;
   private played = new Map<number, { from: number; at: number; n: number }[]>(); // of an answer: which samples sound when
@@ -86,25 +97,57 @@ export class Reactions {
     this.late = late;
   }
 
+  /** The number of the caller's line that is going on, 0 before the first. */
+  get lineNow(): number {
+    return this.line;
+  }
   get waiting(): number {
     return this.waits.length;
   }
 
   take(raw: unknown): void {
     const m = readReaction(raw);
-    if (!m || m.session_id !== this.session || this.cutTurns.has(m.turn_id) || m.turn_id < this.newest) return;
-    const name = `${m.turn_id}/${m.clause_id}/${m.phase}/${m.reaction}`;
+    if (!m || m.session_id !== this.session) return;
+    if (m.line !== undefined) {
+      if (m.line <= this.gone || m.line < this.line) return;
+      if (m.line > this.line) this.begins(m.line);
+      if ((m.rev ?? this.rev) < this.rev) return;
+      this.rev = m.rev ?? this.rev;
+    } else if (this.cutTurns.has(m.turn_id) || m.turn_id < this.newest) return;
+    const name = `${m.line === undefined ? m.turn_id : `line ${m.line}`}/${m.clause_id}/${m.phase}/${m.reaction}`;
     if (this.known.includes(name)) return;
     this.known = [...this.known.slice(1 - KEPT), name];
-    if (m.turn_id > this.newest) {
+    if (m.line === undefined && m.turn_id > this.newest) {
       this.newest = m.turn_id;
-      this.waits = this.waits.filter((w) => w.m.turn_id >= m.turn_id);
+      this.waits = this.waits.filter((w) => w.m.line !== undefined || w.m.turn_id >= m.turn_id);
     }
     // His clock stands still while he is muted. What belongs to his next words then would come much too late.
     const ahead = m.clock === "input" ? Math.max(0, m.offset_samples / m.sample_rate - this.heardS()) : Infinity;
     this.waits.push({ m, until: this.now() + ahead + m.expires_ms / 1000 });
     this.waits.sort((a, b) => a.m.offset_samples / a.m.sample_rate - b.m.offset_samples / b.m.sample_rate);
     this.look();
+  }
+
+  /** The caller begins a new line: what waits of the one before is too late now. */
+  begins(line: number): void {
+    if (line <= this.line) return;
+    this.line = line;
+    this.rev = 0;
+    this.drop((m) => m.line !== undefined && m.line < line);
+  }
+  /** The words were corrected: from this clause of the line on nothing of it is shown. */
+  off(line: number, from: number): void {
+    this.drop((m) => m.line === line && m.clause_id >= from);
+    this.known = this.known.filter((name) => !(name.startsWith(`line ${line}/`) && Number(name.split("/")[1]) >= from)); // a better guess may bring the same again
+  }
+  /** Mute, an interruption, his answer, the end: this line and those before it are over. */
+  over(): void {
+    this.gone = this.line;
+    this.drop((m) => m.line !== undefined);
+  }
+  private drop(which: (m: ReactionMessage) => boolean): void {
+    this.waits = this.waits.filter((w) => !which(w.m));
+    if (!this.waits.length) this.rest();
   }
 
   /** So many samples of the caller were sent. */
@@ -160,7 +203,7 @@ export class Reactions {
   /** The answer was heard to its end. */
   ended(turn: number): void {
     this.played.delete(turn);
-    this.waits = this.waits.filter((w) => w.m.turn_id !== turn || (w.m.clock === "input" && !this.cutTurns.has(turn)));
+    this.waits = this.waits.filter((w) => w.m.turn_id !== turn || w.m.line !== undefined || (w.m.clock === "input" && !this.cutTurns.has(turn)));
     if (!this.waits.length) this.rest();
   }
 

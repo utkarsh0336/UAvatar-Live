@@ -4,11 +4,13 @@ The voice gets only words, so it cannot stumble over a sign, and the ear can com
 """
 from __future__ import annotations
 
+import os
 import re
 from datetime import date
 
 from ..lists import load
 from .aloud import SIGNS, aloud
+from .speakable import speakable
 
 ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
 TENS = "- - twenty thirty forty fifty sixty seventy eighty ninety".split()
@@ -120,9 +122,18 @@ def written_out(text: str, years: bool = True) -> str:
     return re.sub(r"\(\s", "(", text)
 
 
-def tongue(text: str) -> str:
+def by_letters(text: str) -> str:
     """The language of a sentence by its letters: Hebrew, Arabic, else English."""
     return "he" if HEBREW.search(text) else "ar" if ARABIC.search(text) else "en"
+
+
+def tongue(text: str) -> str:
+    """As `by_letters`. In a talk in four languages (TRAINER_INTERACTION with "languages") also Hinglish and Spanish, which have the letters of English (frame.tongue_of)."""
+    if (code := by_letters(text)) != "en" or not os.environ.get("TRAINER_INTERACTION"):
+        return code
+    from .frame import tongue_of
+    from .interaction import parts
+    return tongue_of(text) if "languages" in parts() else code
 
 
 def in_words(text: str, of: str) -> str:
@@ -133,7 +144,9 @@ def in_words(text: str, of: str) -> str:
 
 def spoken(text: str, of: str = "") -> str:
     """For the voice: everything in words, and the names as they sound. Hebrew and Arabic: aloud.py. `of`: the language, if the letters do not show it (“3x + 5”)."""
-    if (of := of or tongue(text)) != "en":
+    if (of := of or tongue(text)) in ("hi", "es"):
+        return speakable(text, of)  # Hindi in its own letters: in Latin ones every voice reads it as English. In Spanish only the figures become words
+    if of != "en":
         return aloud(text, of)
     text = written_out(text)
     for name, sounds in load("spoken")["names"].items():

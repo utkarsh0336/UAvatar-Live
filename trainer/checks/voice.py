@@ -25,7 +25,9 @@ from . import limit, result, tongues
 def words(text: str, years: bool = True, of: str = "") -> list[str]:
     """Small letters, without signs of a sentence. English: figures, signs and units become words as the voice speaks them; “meters” is the same word as “metres”, “I'm” as “I am”.
     Hebrew and Arabic: words for a number become figures (tongues.py). `of`: the language, if it is not the one of the letters. A text in any other writing keeps its own words."""
-    if (of := of or tongue(text)) != "en":
+    if (of := of or tongue(text)) in ("hi", "es"):  # only in a talk (live/spoken.tongue): no list of numbers for them, each word as it is written
+        return re.findall(r"\w+", text.lower())
+    if of != "en":
         return tongues.words(text, of)
     if not re.search("[a-zA-Z0-9]", text):
         return re.findall(r"\w+", text.lower())

@@ -21,6 +21,7 @@ from PIL import Image
 
 RATE, PER_SECOND, SIDE = 16000, 25, 512
 STEP = RATE // PER_SECOND  # of sound for one picture
+WARM = 3  # steps before the first lesson: the first two are compiled
 
 
 class Drawn:
@@ -29,6 +30,13 @@ class Drawn:
     def __init__(self) -> None:
         self.pictures: dict[str, np.ndarray] = {}
         self.now = ""
+
+    def warm(self) -> None:
+        pass
+
+    def anew(self, mood: str, picture: Image.Image) -> None:
+        self.pictures, self.now = {}, ""
+        self.take(mood, picture)
 
     def take(self, mood: str, picture: Image.Image) -> None:
         self.pictures[mood] = np.asarray(picture.convert("RGB").resize((SIDE, SIDE)))
@@ -83,7 +91,7 @@ class FlashHead:
 
     def __init__(self, model: Path, ear: Path, seed: int = 42, live: bool = True, compile: bool | None = None, fast: str = "") -> None:
         """`live`: everything stays on the card and is compiled for it, which takes a minute or two. Else the network waits in the main memory while pictures are unpacked.
-        `fast`: the faster way of the makers, only for its test (trainer/gpu/fast.py): "all", or "no-fp8" without the multiplications in 8 bit. "": as the live lesson runs."""
+        `fast`: the faster way of the makers: "all", or "no-fp8" without the multiplications in 8 bit. "": without it. Which one a lesson gets: ways.py."""
         if fast not in ("", "all", "no-fp8"):
             raise ValueError(f"There is no faster way “{fast}”")
         began, code = time.time(), model / "code"
@@ -158,6 +166,13 @@ class FlashHead:
             seen = (self._fit(picture.convert("RGB"), (SIDE, SIDE)).to(pipe.device, dtype=pipe.param_dtype) / 255 - 0.5) * 2
             pipe.cond_image_tensor_dict[mood] = seen
             pipe.ref_img_latent_dict[mood] = pipe.vae.encode(seen.repeat(1, 1, pipe.frame_num, 1, 1))
+
+    def warm(self) -> None:
+        """Everything is compiled before the first lesson, with a picture of nobody: even colours have no spread, and the matching of the colours divides by it."""
+        across, down = np.meshgrid(np.linspace(40, 215, SIDE), np.linspace(40, 215, SIDE))
+        self.take("warm", Image.fromarray(np.dstack((across, down, (across + down) / 2)).astype(np.uint8)))
+        for _ in range(WARM):
+            self.step(np.zeros(self.many * STEP, np.float32))
 
     def anew(self, mood: str, picture: Image.Image) -> None:
         """Forgets every sound and movement, as at the beginning: what was made to warm up is not in the film."""

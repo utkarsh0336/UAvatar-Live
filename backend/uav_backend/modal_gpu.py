@@ -43,6 +43,7 @@ FACE_WAYS = ("", "no-fp8", "all")  # how it runs: as before, or the makers' fast
 WIRES = ("h264", "jpeg")
 ROUTES = ("us-east", "us-west", "eu-west", "ap-south")  # modal.com/docs/guide/region-selection, 31 December 2026: without a choice every byte goes over Virginia. No extra price
 EARS = ("large-v3-turbo", "base.en", "cpu")  # the Whisper on the card; "cpu": the ear of the server's processor (live_provider.py)
+LANGUAGE_EARS = ("", "large-v3-turbo", "small")  # Whispers that know Hindi, Hebrew and Spanish too (speech_worker.py --languages); both have to lie on the Volume
 START = "uav-live-modal-"
 
 
@@ -68,6 +69,7 @@ class ModalConfig(GpuConfig):
     modal_app: str = "uavatar-live-gpu"   # one name for each server: whatever has this name belongs to this server
     face: str = "flashhead-pro"
     face_way: str = ""               # one of FACE_WAYS. Another way is another image: `build` first
+    ear_languages: str = ""          # one of LANGUAGE_EARS: the ear for English, Hindi, Hebrew and Spanish beside `ear`. It is only used where UAV_INTERACTION has `languages`
     route: str = "us-east"           # over which of Modal's places the bytes go: one of ROUTES, the one nearest to this server
     wire: str = "h264"               # how the pictures come from the container to this server: one of WIRES. h264 is about 1 Mbit/s, jpeg 6.5
     keep_compiled: bool = False      # what PyTorch compiled stays in the Volume, so that only the first start compiles (427 and 557 s in the trainer's runs of 29 December 2026)
@@ -81,7 +83,7 @@ class ModalConfig(GpuConfig):
     def from_env(get: Callable[[str, str], str]) -> "ModalConfig":
         c = ModalConfig(**vars(GpuConfig.from_env(get)))
         for f, typ in (("card_per_s", float), ("cpu_core_per_s", float), ("memory_gib_per_s", float), ("cpu_cores", float), ("memory_gib", float),
-                       ("max_calls_per_day", int), ("modal_gpu", str), ("modal_app", str), ("face", str), ("face_way", str), ("wire", str), ("route", str), ("keep_compiled", lambda v: v == "1"),
+                       ("max_calls_per_day", int), ("modal_gpu", str), ("modal_app", str), ("face", str), ("face_way", str), ("ear_languages", str), ("wire", str), ("route", str), ("keep_compiled", lambda v: v == "1"),
                        ("max_failed_starts", int), ("portrait", str), ("avatars", str), ("ear", str), ("warm_hours", str)):
             v = get("LIVE_GPU_" + f.upper(), "")
             if v != "":
@@ -92,6 +94,9 @@ class ModalConfig(GpuConfig):
         c.face_way = c.face_way.strip().lower()
         if c.face_way not in FACE_WAYS:
             raise ValueError(f"LIVE_GPU_FACE_WAY is not one of: {', '.join(FACE_WAYS[1:])}, or empty")
+        c.ear_languages = c.ear_languages.strip().lower()
+        if c.ear_languages not in LANGUAGE_EARS:
+            raise ValueError(f"LIVE_GPU_EAR_LANGUAGES is not one of: {', '.join(LANGUAGE_EARS[1:])}, or empty")
         c.wire = c.wire.strip().lower()
         c.route = c.route.strip().lower()
         if c.route not in ROUTES:
@@ -273,7 +278,7 @@ class ModalCloud:
         c = self.cfg
         return self._env(UAV_LIVE_APP=c.modal_app, UAV_LIVE_CARD=c.modal_gpu, UAV_LIVE_CPU=str(c.cpu_cores), UAV_LIVE_MEMORY_GIB=str(c.memory_gib),
                          UAV_LIVE_SECONDS=str(int(c.max_pod_minutes * 60)), UAV_LIVE_START=name, UAV_LIVE_END_AT=str(end_at), UAV_LIVE_FACE=c.face, UAV_LIVE_FAST=c.face_way, UAV_LIVE_WIRE=c.wire, UAV_LIVE_ROUTE=c.route,
-                         UAV_LIVE_KEEP="1" if c.keep_compiled else "", UAV_LIVE_PORTRAIT=c.portrait, UAV_LIVE_EAR="base.en" if c.ear == "cpu" else c.ear)
+                         UAV_LIVE_KEEP="1" if c.keep_compiled else "", UAV_LIVE_PORTRAIT=c.portrait, UAV_LIVE_EAR="base.en" if c.ear == "cpu" else c.ear, UAV_LIVE_LANGUAGES=c.ear_languages)
 
     def app(self, words: list[str]) -> int:
         """build, fill or portrait of live_app.py. None of them takes a GPU."""

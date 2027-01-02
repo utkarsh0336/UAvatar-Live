@@ -26,7 +26,7 @@ import logging
 import random
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
@@ -34,13 +34,20 @@ import numpy as np
 from pydantic import BaseModel
 
 from ..contract.models import React, Reaction, Sound, Status
-from . import reactions, rules, turns
+from . import danger, frame, language, mixed, reactions, rules, stopping, turns
+from . import manner as ways  # `manner` is the word for his small reactions in here
+from .interaction import Loud
 from .knowledge import Reply
+from .listening import Listening
 from .sound import open_wav, rate_of, soft_ends, spaced, trimmed, wav
 from .speech import Spoken, slower
 from .turns import FRAME, RATE, Line
 
 WEAK, WEAK_WAIT, WEAK_MOST = 0.7, 1.9, 2.0  # below the first the ear's words do not decide that a sentence has ended: so many seconds of silence do, for a student who thinks aloud a little more
+FREE = 0.93  # seconds of silence of which nothing of his is heard: a pause for thinking is often that long (part "pause")
+A_CHILD = {"trust", "friend", "energy", "word", "start", "middle"}  # answers of manner.py that are only for a pupil
+EXERCISE = re.compile(r"\b(exercise|homework|question|sum|task|line|sentence|test|exam|sawaal|sawal)\b", re.I)
+AFTER_HIS_QUESTION = 1.5  # and so long a student may think in the middle of an answer to him
 UNSURE, ASK_BACK = 0.2, 0.35  # how sure the ear is: below the first he asks again, below the second he asks if he understood right
 HARD_END = 3.0  # seconds of silence: the turn is over in any case
 THINKS = 1.0  # seconds without an answer: he looks as if he thinks
@@ -102,6 +109,8 @@ class Hands:
     """Was this sentence made before, so that it sounds at once?"""
     readings: Callable[[str, str], int] = lambda text, tone: 1
     """How many readings of it are there: a talk begins with one of them, chosen by chance."""
+    guess: Callable[[bytes], str | None] | None = None
+    """What was said so far, while the student still speaks: only for his face (listening.py). None: there is no such ear."""
     warm: Callable[[], object] = lambda: None
     """Loads everything before the first "Hello"."""
 
@@ -142,12 +151,16 @@ class Record:
 class Call:
     def __init__(self, hands: Hands, send: Callable[[BaseModel, bytes], Awaitable[None]], *, teacher: str = "Eitan", mood: str = "cheerful",
                  in_lesson: bool = False, seed: int | None = None, pose: Callable[[], str] = lambda: "ready",
-                 pass_on: Callable[[str, str], None] = lambda question, why: None, clock: Callable[[], float] = time.monotonic, manner: reactions.Manner | None = None) -> None:
-        """`manner`: his small reactions (reactions.py), for a page that can read them. None: everything on the line is as it was before they existed."""
+                 pass_on: Callable[[str, str], None] = lambda question, why: None, clock: Callable[[], float] = time.monotonic, manner: reactions.Manner | None = None,
+                 parts: Collection[str] = (), grown: bool = False, home: str = "en") -> None:
+        """`manner`: his small reactions (reactions.py), for a page that can read them. None: everything on the line is as it was before they existed.
+        `parts`: what of interaction.py is agreed for this talk. Empty: as before, byte for byte. `grown`: the students are adults (interaction.grown).
+        `home`: the language of the lesson. In it are the facts, and in it he speaks until a student clearly speaks another one."""
         self.hands, self.send, self.teacher, self.mood, self.in_lesson = hands, send, teacher, mood, in_lesson
         self.pose, self.pass_on, self.clock = pose, pass_on, clock
         self.rng = random.Random(seed)
         self.choose = turns.Choice(self.rng, {})
+        self.pick = self.rng.choice  # one of several wordings of manner.py
         self.signs = turns.Signs(self.rng)
         self.listener = turns.Listener()
         self.state = "quiet"
@@ -205,6 +218,21 @@ class Call:
         self.samples = 0  # of the microphone since the talk was opened: the clock of what he shows while he listens
         self.sounded: dict[str, float] = {}  # seconds of sound of each answer that went to the page, its pauses too: the clock of what he shows while he speaks
         self.unchecked = False  # this turn answers a question of his, and nobody has checked it
+        self.parts = frozenset(parts)
+        self.listening = Listening(manner, hands.guess, lambda m: self._task(self.send(m, b"")), self.now, self.log, self._task) if manner and "listen" in self.parts else None
+        self.home = home
+        self.tongue = language.Tongue(home, sure=True) if home in language.LANGUAGES[1:] else language.Tongue()  # in which language the student is answered (part "languages")
+        self.heard_as: dict[str, str] = {}  # the English reading of what he said in Hebrew or Spanish → his own words
+        self.about = ways.Talk()  # what the student wants to reach and what is in the way, as he said it himself; it lives as long as the talk (part "manner")
+        self.taken: tuple | None = None  # both as they were before this turn: a turn that nobody was answered to is taken back with them
+        self.grown = grown
+        self.as_child = False  # his last question was one for a child
+        self.exact: set[str] = set()  # sentences of the knowledge: checked, so they stay as they are
+        self.own_way: set[str] = set()  # and those of manner.py, which are in the student's language already
+        self.maybe: stopping.Maybe | None = None  # a sound in his sentence that may be a student
+        self.stands: float | None = None  # since this second of the call his voice stands still on the page, until it is clear what the sound was
+        self.free_from = 0.0  # no sound of his before this second of the call: the student may only think (part "pause")
+        self.stood = 0.0  # and so many seconds it has stood still in what he says now: everything after it is heard later
 
     # --- the clock ---
     def now(self) -> float:
@@ -238,8 +266,12 @@ class Call:
         self.listener.loud = 1.6 if self._speaks() else 1.0
         self.samples += FRAME
         what = self.listener.piece(piece)
-        if self.manner and self.listener.speaking and self.listener.quiet == reactions.DIP and self.listener.voiced > reactions.VOICED:
+        if self.listening:
+            self.listening.piece(piece, self.listener.turn, self.listener.quiet, self.samples)
+        elif self.manner and self.listener.speaking and self.listener.quiet == reactions.DIP and self.listener.voiced > reactions.VOICED:
             self._shows(self.manner.dip(self.now(), self.samples, self.pose(), self.unchecked))
+        if "stop" in self.parts and (self.maybe or what == "begins" and self._speaks()):
+            return self._perhaps()
         if self.nod_after and self.listener.speaking and self.listener.voiced > self.nod_after:
             self.nod_after = 0.0
             self._task(self._silent_sign(0.0, speaking=True))
@@ -247,13 +279,12 @@ class Call:
             self.nod_after = self.rng.uniform(1.2, 2.4) if self.rng.random() < 0.6 and not self.manner else 0.0
             self._task(self._begins())
         elif what == "pause" and not self._deciding():
-            if not self.signed:  # at once, without a sound: he may only have heard a pause for thinking
-                self.signed = True
-                self._task(self._silent_sign(self.rng.choice((0.0, 0.0, 0.12, 0.25, 0.4))) if not self.manner else self._heard_him())
-            self.deciding = self._task(self._decide())
+            self._paused()
         elif what == "goes_on":
             self._task(self.send(CallNews(now="listening"), b""))
             pause = self.listener.paused_for
+            if self.listening:
+                self.listening.goes_on(self.samples)
             if self.deciding and not self.deciding.done():
                 self.deciding.cancel()
                 if pause >= turns.QUICK:  # this student thinks aloud: more time next time. A short stop at a comma is no thinking
@@ -262,10 +293,87 @@ class Call:
         elif self.listener.speaking and not self._deciding() and (self.listener.silent >= HARD_END or len(self.listener.turn) >= turns.LONGEST * RATE * 2 - FRAME * 2):
             self.deciding = self._task(self._decide())
 
+    def _paused(self) -> None:
+        if self.listening:
+            self.listening.pause(self.samples)
+        if not self.signed:  # at once, without a sound: he may only have heard a pause for thinking
+            self.signed = True
+            self._task(self._silent_sign(self.rng.choice((0.0, 0.0, 0.12, 0.25, 0.4))) if not self.manner else self._heard_him())
+        self.deciding = self._task(self._decide())
+
+    # --- a sound while he speaks (stopping.py), only with the part "stop" ---
+    def soft(self, silent: bool, playing: bool) -> None:
+        """The page has made him softer, because somebody may be speaking; `silent`: it is a voice, so he stands still there. `playing`: the lesson was running."""
+        if "stop" not in self.parts or self.ended or self.listener.speaking and not self.maybe:
+            return  # the student's turn goes on already
+        self.maybe = self.maybe or stopping.Maybe(self.samples)
+        self.maybe.playing = self.maybe.playing or playing
+        if silent and self.stands is None and self._speaks():
+            self.stands = self.now()
+
+    def _perhaps(self) -> None:
+        """Every 20 ms until it is clear what the sound is."""
+        m = self.maybe = self.maybe or stopping.Maybe(self.samples)
+        ear, since = self.listener, (self.samples - m.at) / RATE
+        if not ear.speaking:
+            if since > stopping.CLICK and not ear.voice or since > stopping.MOST:
+                self._loud("no voice")
+        elif ear.voiced >= stopping.REAL:
+            self._real()
+        elif ear.quiet == stopping.ASK and m.asked is None:
+            m.asked = self._task(self._what_was_it(m, bytes(ear.turn), ear.voiced))
+
+    async def _what_was_it(self, m: stopping.Maybe, sound: bytes, voiced: float) -> None:
+        heard, _ = await asyncio.to_thread(self.hands.hear, sound)
+        while self.maybe is m and self.listener.quiet < stopping.SHORT:
+            if self.listener.voiced > voiced + 0.06:  # he says more: the next silence asks again
+                m.asked = None
+                return
+            await asyncio.sleep(0.02)
+        if self.maybe is not m:
+            return
+        says = self.saying[-1][0].text if self.saying else ""
+        answers = says.rstrip().endswith("?") and turns.words(heard or "")  # "yes" into his own question is an answer
+        if stopping.his_own(heard or "", says) or stopping.only_follows(heard or "") and not answers:
+            self.listener.end()
+            return self._loud(heard or "no word")
+        self._real()
+
+    def _loud(self, why: str) -> None:
+        """Nobody wants to speak: he goes on at the same syllable."""
+        self.maybe, silent = None, 0.0
+        if self.stands is not None:
+            silent, self.stands = self.now() - self.stands, None
+            self.stood += silent
+        self.log("loud", why=why, silent=round(silent, 2))
+        self._task(self.send(Loud(turn_id=self.turns), b""))
+
+    def _real(self) -> None:
+        """A student wants to speak. What he says now is his turn, from its first word on."""
+        m, self.maybe = self.maybe, None
+        self.lesson_waits = self.lesson_waits or m.playing
+        self._task(self._begins())
+        if self.listener.paused and not self._deciding():
+            self._paused()
+
+    def _heard_until(self) -> float:
+        """The second of his own sound: it stands still while he does."""
+        return self.now() - self.stood - (self.now() - self.stands if self.stands is not None else 0.0)
+
+    async def _until(self, second: float) -> None:
+        """Until this second of his own sound."""
+        while (wait := second - self._heard_until()) > 0:
+            await asyncio.sleep(wait)
+            if "stop" not in self.parts:
+                return
+
     async def typed(self, text: str) -> None:
         """A typed sentence ends its turn at once."""
         await self._begins(typed=True)
-        if self.manner:
+        if self.listening:
+            self.listening.heard(text, self.samples)
+            self.listening.ends(self.samples)
+        elif self.manner:
             self._shows(self.manner.hears(text, self.now(), self.samples, self.pose(), self.unchecked))
         self.voice_end = self.now()
         self.working = self._task(self._turn(text, 1.0, 1.0))
@@ -285,35 +393,48 @@ class Call:
     # --- the turn of the student ---
     async def _begins(self, typed: bool = False) -> None:
         self.log("student begins", typed=typed)
+        self.maybe = None
         if self.nudging and not self.nudging.done():
             self.nudging.cancel()
         if self._speaks():
             self._hush()
             if not self.spoke and self.current:  # only his short beginning was heard: the student goes on with the same turn
                 self.carry, self.thought = self.current, []
+                self._taken_back()
                 self.log("same turn goes on")
             elif self.unanswered:  # a word into the lesson's own sentence, while the answer was still being made: it is not lost
                 self._owes(self.unanswered)
         elif self.working and not self.working.done():
             self.working.cancel()  # he was still thinking about the last turn: the student says more, so it is one turn
             self.carry = self.current
+            self._taken_back()
             self.log("thinking dropped")
+        self.stands, self.stood = None, 0.0
         self.state, self.lesson_runs, self.unanswered = "listening", False, ""
         if self.manner:
             self.unchecked = self.asked_student and not self.asked_name
             self.manner.begins(self.now())
+        if self.listening:
+            self.listening.begins(self.samples, self.pose(), self.unchecked)
         await self.send(CallNews(now="listening"), b"")
         await self.send(Status(type="status", now="listening"), b"")
         for what, id, why in rules.react("student.speaks", self.pose(), self.mood):
             await self.send(React(type="react", what=what, id=id, why=why), b"")
 
+    def _taken_back(self) -> None:
+        if self.taken:
+            (self.tongue, self.about), self.taken = self.taken, None
+
     def _hush(self) -> None:
         """Silent at once. What he did not say yet, beginning with the sentence that was cut, is his thought for later."""
-        at = self.now()
+        at = self._heard_until()
         heard = [one for one in self.saying if one[1] <= at]
         cut = heard[-1] if heard and at < heard[-1][1] + heard[-1][2] else None
         done = len(heard) - (1 if cut else 0)  # lines that were heard to their end
         rest = [line for line in self.planned[done:] if line.tone != "sign"]
+        if self.about.asked and "manner" in self.parts:  # a question that the student has not heard to its end was not asked
+            open_ = next((line for line in self.planned[done:] if line.text.endswith("?")), None)
+            self.about = ways.unheard(self.about, open_ is None or cut is not None and open_ is cut[0] and turns.heard_enough(cut[0].text, cut[3], at - cut[1]))
         if self.keeps or self.later:
             self.thought = (rest if self.keeps else []) + self.later + self.thought
             self.later = []
@@ -329,13 +450,20 @@ class Call:
     async def _decide(self) -> None:
         """A pause: what was said so far tells how long he waits. A whole sentence: a short wait; "and", "the", "um": a long one."""
         sound = bytes(self.listener.turn)
-        slow = self._task(self._slow_ear()) if self.manner else None
+        slow = self._task(self._slow_ear()) if self.manner and not self.listening else None
+        if self.listening:
+            self.listening.rests = True
         try:
             heard, sure = await asyncio.to_thread(self.hands.hear, sound) if len(sound) > turns.SHORTEST * RATE * 2 else ("", 0.0)
         finally:
             if slow:
                 slow.cancel()
-        if self.manner and heard and sure >= UNSURE and self.listener.speaking:
+            if self.listening:
+                self.listening.rests = False
+        if self.listening:
+            if self.listener.speaking:
+                self.listening.heard(heard if heard and sure >= UNSURE else "", self.samples)
+        elif self.manner and heard and sure >= UNSURE and self.listener.speaking:
             self._shows(self.manner.hears(heard, self.now(), self.samples, self.pose(), self.unchecked))
         wait = self._needed(heard or "", sure)
         self._ahead(heard or "", sure, wait)
@@ -345,17 +473,22 @@ class Call:
             return
         voiced, size = self.listener.voiced, len(self.listener.turn) - self.listener.quiet * FRAME * 2
         self.voice_end = self.now() - self.listener.silent
+        if "pause" in self.parts:
+            self.free_from = self.voice_end + FREE
         whole = self.listener.end()
         self.signed = False
         if size > len(sound) + FRAME * 4:  # more was said after the ear heard it
             heard, sure = await asyncio.to_thread(self.hands.hear, whole)
         if self.listener.paused_for < turns.QUICK:
             self.habit = max(0.0, self.habit - 0.1)  # he spoke without stopping to think: soon he waits no longer than for others
+        if self.listening:
+            self.listening.ends(self.samples)
         self.log("student ends", waited=round(self.now() - self.voice_end, 2), heard=heard or "", sure=round(sure, 2))
         self.working = self._task(self._turn(heard or "", sure, voiced))
 
     def _needed(self, heard: str, sure: float) -> float:
         """How long this pause has to be until the turn is over."""
+        raw, heard = heard, self._read(heard)
         wait = turns.needed(heard, self.habit)
         w = turns.words(heard)
         if self.asked_name and not self.name and w and (w[-1] in turns.HANGING - {"then"} or w[-1] in ("name", "hello", "hi")):
@@ -369,17 +502,39 @@ class Call:
             return turns.QUICK
         if sure < WEAK and turns.kind(heard) not in ("bye", "yes", "no", "stop", "hello", "thanks", "slower", "again", "word"):
             wait = max(wait, min(WEAK_WAIT + self.habit, WEAK_MOST))  # the words of a weak ear do not tell the end of a sentence: the pause has to
-        return wait
+        return self._patient(raw, heard, wait) if "pause" in self.parts else wait
+
+    def _patient(self, raw: str, heard: str, wait: float) -> float:
+        """With the part "pause" (docs/STRICT_INTERACTION.md, L04 and L07). No turn ends inside a short pause; what leads on in Hindi or in both languages gets its time too, and so does
+        the answer to a question of his. What he says to a whole sentence is made meanwhile (`_ahead`), so nobody waits longer for it."""
+        meant = mixed.meant(heard)
+        kind = turns.kind(meant)
+        if raw != heard and mixed.unfinished(raw, self.tongue.now):
+            wait = max(wait, turns.LONG + self.habit)
+        elif meant != heard:  # "ek baar phir se", "haan": whole
+            wait = min(wait, turns.needed(meant, self.habit))
+        elif mixed.leads_on(heard):
+            wait = max(wait, turns.LONG + self.habit)
+        if self.asked_student and not self.asked_name and kind in ("question", "nothing"):
+            wait = max(wait, AFTER_HIS_QUESTION)
+        return min(max(wait, FREE - 0.02), HARD_END)
+
+    async def _free(self) -> None:
+        """Until a short pause would be over. A student who begins again just now is heard first: then this turn is dropped, and no sound of it was ever heard."""
+        while self.now() < self.free_from or self.listener.voice and not self.listener.speaking:
+            await asyncio.sleep(0.01)
 
     def _ahead(self, heard: str, sure: float, wait: float) -> None:
         """The pause still goes on, and what was said sounds whole: the answer and the sound of its first sentence are begun now, so that they are there when the turn ends.
         If the student goes on, nobody hears anything of it."""
+        raw, heard = heard, self._read(heard)
         if turns.needed(heard) > turns.NORMAL and wait > turns.NORMAL or sure < ASK_BACK or not turns.words(heard):
             return
         text = heard if self._another(heard) else f"{self.carry} {heard}".strip()
         kind = turns.kind(text)
         if self.asked_name and not self.name:
             name, certain = turns.heard_name(heard)
+            name = mixed.name(raw, asked=True) or name
             if name and certain and kind != "bye":
                 self._pick_ahead("name", who=name)
             return
@@ -397,8 +552,13 @@ class Call:
         """The student has just thanked him, stopped him or said okay, and nothing was asked: a talk may end now."""
         return self.last_kind in ("stop", "thanks", "yes", "bye") and not self.asked_student
 
+    def _read(self, text: str) -> str:
+        """Hebrew and Spanish as plain English, for the rules (mixed.read). Everything else, and everything without the part "languages", as it is."""
+        return mixed.read(text, self.tongue.now) if "languages" in self.parts else text
+
     def _question(self, text: str) -> tuple[str, str]:
         """What the knowledge is asked, and the word when the student asks about one of his words."""
+        text = self._read(text) if self.home == "en" else text
         word = turns.word_in(text, {w for s in self.history[-12:] if s.who == "teacher" for w in turns.words(s.text)})
         return (f'What does the word "{word}" mean?' if word else turns.question_in(text) or text), word
 
@@ -409,9 +569,10 @@ class Call:
         self.turns += 1
         turn, text = f"call{self.turns}", turns.names_right(text)
         noise = voiced < 0.1 or voiced < turns.SHORTEST and sure < UNSURE and len(turns.words(text)) < 2
-        if self.carry and (self._another(text) or not noise and turns.kind(text) not in ("question", "name", "nothing", "word")):
+        read = self._read(text)
+        if self.carry and (self._another(text) or not noise and turns.kind(read) not in ("question", "name", "nothing", "word")):
             # another question, or "okay", "thank you": a word of its own, not the rest of the question before. That one is answered afterwards; "stop" lets it go
-            if self._whole(self.carry) and turns.kind(text) != "stop" and turns.key(self._question(self.carry)[0]) != turns.key(self._question(text)[0]):
+            if self._whole(self.carry) and turns.kind(read) != "stop" and turns.key(self._question(self.carry)[0]) != turns.key(self._question(text)[0]):
                 self._owes(self.carry)
             self.carry = ""
         if self.carry and noise:  # a cough while he was thinking: the question stands
@@ -419,18 +580,34 @@ class Call:
         text = re.sub(r"\s+", " ", f"{self.carry} {text}").strip()
         self.current, self.carry, self.spoke, self.nudges = text, "", False, 0
         self.waiting_for = {"sound", "answer"}
-        kind, w = turns.kind(text), turns.words(text)
+        self.taken = self.tongue, self.about
+        wish, own = self._tongue_of(text)
+        if "manner" in self.parts and danger.in_danger(text):  # before everything else. The human teacher gets it on the list, as every question that he cannot answer
+            self.about, self.thought, self.last_kind = ways.left(self.about), [], "own"
+            self.pass_on(text, "personal")
+            own = danger.SAYS[self.tongue.now]
+            self.own_way.update(own)
+            return await self._say(turn, list(own))
+        said, text = text, self._read(text)  # from here on the rules read English; what is shown, answered and passed on are his own words
+        self.heard_as = {text: said}
+        kind, w = self._kind(text), turns.words(text)
         if kind == "nothing" or voiced < 0.1 or (voiced < turns.SHORTEST and sure < UNSURE and len(w) < 2):
             self.log("no turn", why="a short sound" if voiced < turns.SHORTEST else "no word understood")
+            if self.listening:
+                self.listening.dropped(self.samples)
             if kind == "nothing" and voiced >= 1.0:
                 return await self._say(turn, [self.choose("unclear")])
             return await self._go_on(turn, "here")
-        self.history.append(Said("student", text, self.now()))
-        await self.send(CallNews(now="thinking", heard=text), b"")
+        self.history.append(Said("student", text if self.home == "en" else said, self.now()))
+        await self.send(CallNews(now="thinking", heard=said), b"")
         await self.send(Status(type="status", now="thinking"), b"")
-        closing, self.last_kind = self._closing(), ""
+        if wish:
+            return await self._go_on(turn, "here", [wish])
+        closing, was, self.last_kind = self._closing(), self.last_kind, ""
         if turns.bye_like(text, closing):
             kind = "bye"
+        if not w:  # letters that no rule here reads
+            return await self._answer(turn, said)
         if kind == "question" and sure < WEAK and len(w) <= 3 and w[-1] in ("ok", "okay"):
             kind = "yes"  # "folk a okay": "okay okay" into his sentence, never a question to the books
         if kind == "yes" and self.confirm:
@@ -452,6 +629,8 @@ class Call:
                 return await self._greeted(turn, [self._pick("name", who=self.name) if self.name else self.choose("welcome")])
         if not self.name and kind != "name" and re.search(r"\bname is\b", text, re.I) and not asks:
             kind = "name"  # "why name is no off": his name, heard wrongly
+        if "manner" in self.parts and (reply := self._of_himself(own, text, kind, was)):
+            return await self._about_himself(turn, reply)
         if self.asked_name and not self.name and (kind == "name" or not asks and (kind in ("question", "no", "yes") or kind == "stop" and sure < WEAK)):  # the answer to "What is your name?"
             return await self._named(turn, text, sure)
         self.last_kind = kind
@@ -459,6 +638,8 @@ class Call:
             if self.asked_student and not self.thought and not self.lesson_waits:
                 return await self._say(turn, ["Good, then let us go on."])
             return await self._go_on(turn, "here")
+        if kind == "wait":
+            return await self._waits(turn)
         if kind == "stop":
             self.thought, self.owed = [], None
             await self._sign(turn, sound=False)
@@ -481,7 +662,7 @@ class Call:
             await self.send(CallNews(now="ended"), b"")
             return
         if kind == "word":
-            return await self._answer(turn, text)
+            return await self._answer(turn, text if self.home == "en" else said)
         if len(w) <= 2 and not asks and not self.asked_student and not self._from_the_talk(w):  # "felt a": an "okay" that was heard wrongly, never a question to the books
             await self._sign(turn, sound=False)
             return await self._go_on(turn, "here")
@@ -492,12 +673,93 @@ class Call:
             return await self._say(turn, [self.choose("unclear")])
         if sure < ASK_BACK:
             self.confirm = text
-            return await self._say(turn, [self.choose("mean", heard=text.rstrip("?.!"))])
-        await self._answer(turn, text)
+            return await self._say(turn, [self.choose("mean", heard=said.strip("?.!¿¡ "))])
+        await self._answer(turn, text if self.home == "en" else said)
+
+    # --- with the parts "languages" and "manner" ---
+    def _tongue_of(self, text: str) -> tuple[str, str]:
+        """In which language he answers from now on. Two values: his answer when the student only asked for a language, and what else the student said."""
+        if "languages" not in self.parts:
+            return "", text
+        self.tongue = self.tongue.hear(text)
+        if language.lost(text) or self.tongue.ask:  # "I do not speak English", or twice nobody could say which language it was
+            self.own_way.update(frame.WHICH[self.tongue.now])
+            return frame.WHICH[self.tongue.now][0], ""
+        wish, rest = language.wish(text)
+        if not wish or language.words(rest):
+            return "", rest if wish else text
+        said = self.rng.choice(frame.SPEAKS.get(wish) or ways.SAY["say"]["hindi_ok" if wish == "hi" else "english_ok"][wish])
+        self.own_way.add(said := ways.fill(said, {}, man=True))
+        return said, rest
+
+    def _asked(self, question: str) -> str:
+        """A question in Hindi or mixed, as the English that the lessons are searched for. English stays as it was said."""
+        return mixed.question(question) if "languages" in self.parts and language.kind(question).startswith("hi") else question
+
+    def _in_kind(self, text: str) -> str:
+        """A sentence of his own small talk, as it is said to this student now (frame.py). What comes from the knowledge stays as it is."""
+        return text if not self.parts or text in self.exact or text in self.own_way else frame.said(text, self.parts, self.tongue.now)
+
+    def _joined(self, lead: str, sentence: str) -> str:
+        return frame.joined(lead, sentence, self.parts, self.tongue.now)
+
+    def _of_the_lesson(self, text: str) -> bool:
+        """It is about what is taught here: a number, x, or a word of the lesson. That goes to the checked knowledge, never to small talk."""
+        text = self._read(text)
+        w = set(turns.words(text))
+        if w & ((turns.NUMBERS.keys() | turns.NUMBERS.values()) - {"one", "1"} | {"x", "y"}) or any(c.isdigit() for c in text):
+            return not turns.WEEK.search(text)
+        plain = lambda of: {turns.stem(x) for x in of if len(x) > 3 and x not in turns.SMALL and x not in turns.ORDINARY}  # noqa: E731
+        return bool(plain(w) & plain(x for s in (*self.hands.lesson_says(), *self.exact) for x in turns.words(s)))
+
+    def _of_himself(self, own: str, text: str, kind: str, was: str) -> ways.Reply | None:
+        """What the student wants to get done, what is in the way, something that he did, a choice, a worry (manner.py). None: it is about the lesson, or a short word of the talk."""
+        open_ = bool(self.about.asked or self.about.only_listen)
+        if kind in ("bye", "hello", "thanks", "wait", "slower", "again") or kind == "name" and "name" in turns.words(text) or kind in ("yes", "no") and not open_ and was != "own" or kind == "not_clear" and (self.last or self.thought or self.lesson_waits):
+            return None
+        if kind == "stop" and not open_ and len(turns.words(self._read(own))) < 3:
+            return None
+        if self._of_the_lesson(own) and not (open_ and not turns.question_in(text) and not own.rstrip().endswith("?")):
+            self.about = ways.left(self.about)
+            return None
+        said = tuple(s.text for s in self.history if s.who == "teacher")
+        step = lambda child: ways.step(self.about, own, tongue=self.tongue.now, man=True, child=child, pick=self.pick, said=said, familiar=True)  # noqa: E731
+        reply = None if self.grown else step(True)
+        # Nobody knows here how old a student is. So a thing at home, a sad or lonely day go the way of a child: nothing is asked, a person of trust is named. And an exercise goes in small steps
+        self.as_child = bool(reply) and (reply.why in A_CHILD or self.as_child and self.about.asked == "blocker" or reply.why == "blocker" and bool(EXERCISE.search(self._read(own))))
+        return reply if self.as_child else step(False)
+
+    async def _about_himself(self, turn: str, reply: ways.Reply) -> None:
+        """Said, and then he waits for the student: the lesson does not run on over a thing that somebody has on his mind. It goes on when nothing is open any more."""
+        self.about, self.last_kind, self.unchecked = reply.talk, "own", False
+        self.log("about himself")  # and not what it was about: that stays in the talk
+        sentences = list(reply.sentences)
+        self.own_way.update(sentences)
+        if self.lesson_waits and not self.about.only_listen and not sentences[-1].endswith("?") and reply.why not in ("heard", "listen"):
+            return await self._go_on(turn, "again", sentences, back=True)
+        await self._say(turn, sentences)
+
+    def _kind(self, text: str) -> str:
+        """What kind of turn this is (turns.kind). With the part "stop" there is one more: "wait". With "languages" also what is said in Hindi or mixed."""
+        if "stop" in self.parts and stopping.waits(text):
+            return "wait"
+        return turns.kind(mixed.meant(text) if self.parts & {"stop", "languages"} else text)
+
+    async def _waits(self, turn: str) -> None:
+        """"Wait", "ruko": he is quiet until the student wants to go on. What he was saying and the lesson stay where they are."""
+        self.asked_student = False
+        await self._say(turn, [self.choose("stop")], tone="sign")
+        self.nudging = self._task(self._still_waits(self.turns))
+
+    async def _still_waits(self, turn: int) -> None:
+        await asyncio.sleep(stopping.PATIENT)
+        if self.turns == turn and self.state == "quiet" and not self.listener.speaking and not self.ended:
+            await self._say(f"wait{turn}", [stopping.WHEN_YOU_WANT], tone="sign")
 
     async def _named(self, turn: str, text: str, sure: float) -> None:
         """The answer to "What is your name?", or a name that somebody says by himself. Never "I do not know that", and never twice "What was your name?"."""
         name, certain = turns.heard_name(text)
+        name = mixed.name(self.heard_as.get(text, ""), asked=True) or name  # in its own letters
         told = turns.NAME.search(text)
         rest = text[told.end():].strip(" ,.") if told else ""
         if not name:
@@ -584,7 +846,7 @@ class Call:
 
     async def _answer(self, turn: str, text: str) -> None:
         await self._sign(turn, sound=False)  # the sign at once was silent; no "Mhm" that could fall into a pause: the first sound is the answer
-        question, word = self._question(text)
+        question, word = self._question(self._asked(text))
         key = turns.key(question)
         if key in self.known:
             self.earlier = self.last_question, self.last
@@ -629,7 +891,7 @@ class Call:
             if what == "second" and self.now() - self.voice_end > TRUE_BY - BEGIN_BY:
                 continue  # the first one was long: something true comes next, not later than it should
             if what == "second" and not words_there() and not word and (own := turns.from_the_lesson(question, self.hands.lesson_says())):
-                ours = turns.joined(self.choose("our_lesson"), own)
+                ours = self._joined(self.choose("our_lesson"), own)
                 self._make(Line(ours, 0.0))  # while he says the second beginning
             if what != "true":
                 line = Line(self._beginning(what, kinds, text, word), 0.0, "sign")
@@ -661,13 +923,25 @@ class Call:
         """The answer, or honestly that he does not know. `lead`: a sentence before it, when he comes back to a question."""
         self.thinking.pop((turns.key(question), ()), None)
         before = [self.choose(lead)] if lead else []
+        if "manner" in self.parts and not (reply.sure and reply.sentences) and not word and not self._of_the_lesson(text) and not (text.rstrip().endswith("?") or turns.words(text)[:1] and turns.words(text)[0] in turns.QUESTION_WORDS):
+            # he told something that is not in the lessons: no "I do not know that", and no third person hears of it
+            if more := ways.fallback(self.about, self.heard_as.get(text, text), tongue=self.tongue.now, man=True, pick=self.pick, familiar=True):
+                return await self._about_himself(turn, more)
         if reply.sure and reply.sentences:
+            self.exact.update(reply.sentences)
             self.known[turns.key(question)] = reply.sentences
             self.earlier = self.last_question, self.last
             self.last_question, self.told_again = question, 0
             self.log("answer", sure=True, sentences=len(reply.sentences), word=word)
+            if "languages" in self.parts and not before and not after and (lead := frame.BEFORE_A_FACT.get(self.home, {}).get(self.tongue.now)):
+                before = [self.rng.choice(lead)]
+                self.own_way.update(before)
             return await self._go_on(turn, "here" if word else "again", [*before, *reply.sentences], back=True, answer=True, after=after, last=reply.sentences)
         self.log("answer", sure=False, kind=reply.kind, word=word)
+        if "languages" in self.parts and (ask := frame.ASK_HOME.get(self.home, {}).get(self.tongue.now)):  # the lessons are searched in their own language only
+            self.own_way.update(ask)
+            return await self._go_on(turn, "again", list(ask), back=True, answer=True, after=after)
+        theirs = self.heard_as.get(text, text)
         if reply.kind == "about the lesson":
             lessons = await asyncio.to_thread(self.hands.lessons)
             if lessons is False:
@@ -675,14 +949,15 @@ class Call:
             if len(turns.words(text)) <= 2 and not word and not lead and not text.rstrip().endswith("?"):  # one word that means nothing here was heard wrongly: he asks back
                 return await self._say(turn, [self.choose("unclear")], after=after)
             honest = reply.sentences[:1] if reply.sentences and not any(c.isdigit() for c in reply.sentences[0]) else [self.choose("word_not_known" if word else "not_known")]
-            self.pass_on(text, "not sure")
+            self.pass_on(theirs, "not sure")
             return await self._go_on(turn, "again", [*before, *honest, self.choose("passed_on")], back=True, answer=True, after=after)
-        self.pass_on(text, reply.kind)
+        self.pass_on(theirs, reply.kind)
         return await self._go_on(turn, "again", [*before, self.choose(reply.kind), *([self.choose("passed_on")] if reply.kind == "personal" else [])], back=True, answer=True, after=after)
 
     # --- a question that he comes back to ---
     def _whole(self, text: str) -> bool:
         """A question that stands alone: "How do I check my answer?", not "the one on the board" and not "what does"."""
+        text = self._read(text)
         q = turns.question_in(text) or text
         return turns.kind(q) in ("question", "word") and len(turns.words(q)) >= 4 and turns.words(q)[0] in turns.QUESTION_WORDS and turns.needed(q) <= turns.NORMAL
 
@@ -728,9 +1003,10 @@ class Call:
 
     def _before(self, key: str) -> list[str]:
         """The same question again: "As I said before, think of the scale again.", one flowing sentence, and the rest of the answer."""
-        return [self.picked.pop(("before", key), None) or turns.joined(self.choose("said_before"), self.known[key][0]), *self.known[key][1:]]
+        return [self.picked.pop(("before", key), None) or self._joined(self.choose("said_before"), self.known[key][0]), *self.known[key][1:]]
 
     def _is_ready(self, text: str, tone: str) -> bool:
+        text = self._in_kind(text)
         take = self._take(text, tone)
         made = self.making.get((text, tone, take, 1.0))
         return made is not None and made.done() or self.readings.get(text, 0) < len(self.takes[text]) and self.hands.ready(text, tone)
@@ -826,14 +1102,17 @@ class Call:
         if answer:
             self.last = list(last or say)
         if thought and how != "next":
-            back_to = thought[0].text.startswith(tuple(turns.SAY["resume"]))  # interrupted in "Where was I? Yes, ...": not a second one before it
-            more = [Line(thought[0].text if back_to else turns.joined(self.choose("resume"), thought[0].text), 0.55, thought[0].tone, thought[0].pace)] + thought[1:] if say else thought
+            back_to = thought[0].text.startswith((*turns.SAY["resume"], *map(self._in_kind, turns.SAY["resume"])))  # interrupted in "Where was I? Yes, ...": not a second one before it
+            more = [Line(thought[0].text if back_to else self._joined(self.choose("resume"), thought[0].text), 0.55, thought[0].tone, thought[0].pace)] + thought[1:] if say else thought
             self.later = more if say else []  # interrupted in what comes first, he still comes back to it
             await self._say(turn, lines, end=False, answer=answer, after=after, then=more[0])
             self.later = []
-            await self._speak_lines(turn, more, keep=True)
+            goes_on = "stop" in self.parts and self.lesson_waits and await asyncio.to_thread(self.hands.lessons) is not False
+            await self._speak_lines(turn, more, keep=True, end=not goes_on)
             if say and answer and self.earlier[0]:  # he has finished his thought: "say that once more" means this one, not the word that he explained in between
                 self.last_question, self.last = self.earlier
+            if goes_on:  # until now he said "Let us go on with the lesson." after a second question, and the lesson stood still
+                await self._lesson_goes_on(how)
             return
         if self.lesson_waits and await asyncio.to_thread(self.hands.lessons) is False:
             self.lesson_waits = False  # without a set he teaches nothing: the lesson stays where it stopped
@@ -845,13 +1124,15 @@ class Call:
             if back and say:
                 lines.append(self.choose("back"))
             await self._say(turn, lines, end=False, answer=answer, after=after)
-            self.lesson_waits, self.lesson_runs = False, True
-            await self.send(CallNews(now="speaking", lesson=how if say or how != "again" else "here"), b"")
-            await self.send(Status(type="status", now="teaching"), b"")
-            self.state = "quiet"
-            self.log("lesson goes on", how=how)
-            return
+            return await self._lesson_goes_on(how if say or how != "again" else "here")
         await self._say(turn, lines, answer=answer, after=after)
+
+    async def _lesson_goes_on(self, how: Literal["here", "again", "next"]) -> None:
+        self.lesson_waits, self.lesson_runs = False, True
+        await self.send(CallNews(now="speaking", lesson=how), b"")
+        await self.send(Status(type="status", now="teaching"), b"")
+        self.state = "quiet"
+        self.log("lesson goes on", how=how)
 
     # --- his voice ---
     async def _say(self, turn: str, sentences: list[str], tone: str = "", end: bool = True, answer: bool = False, after: bool = False, pace: float = 0.0,
@@ -877,10 +1158,12 @@ class Call:
         if self.hums < HUMS and self.turns > self.hummed + 1 and self.rng.random() < HUM and self._is_ready("Hm.", "calm"):
             self.hums, self.hummed = self.hums + 1, self.turns
             return [Line("Hm.", 0.05, "sign"), replace(made[0], pause=round(self.rng.uniform(0.2, 0.35), 2)), *made[1:]]
-        return [replace(made[0], pause=round(self.rng.uniform(0.1, 0.5), 2)), *made[1:]]
+        least, most = (0.0, 0.05) if "pause" in self.parts else (0.1, 0.5)  # with "pause" the moment has passed before already
+        return [replace(made[0], pause=round(self.rng.uniform(least, most), 2)), *made[1:]]
 
     def _make(self, line: Line) -> asyncio.Future:
         """The sound of a sentence, made once, also when it was begun ahead. The same sentence later in the talk is another reading."""
+        line = replace(line, text=self._in_kind(line.text))
         tone = self._tone(line)
         key = (line.text, tone, self._take(line.text, tone), line.pace)
         if key not in self.making:
@@ -919,20 +1202,26 @@ class Call:
     async def _speak_lines(self, turn: str, made: list[Line], end: bool = True, answer: bool = False, keep: bool = False, then: Line | None = None) -> None:
         """`keep`: a thought that he takes up again when he is interrupted in it. `then`: what comes after it, made meanwhile."""
         self.speaking = asyncio.current_task()
+        plain = {self._in_kind(line.text): line.text for line in made}  # as it stands in turns.py: what he has asked with it
+        made = [replace(line, text=self._in_kind(line.text)) for line in made]
         self.planned, self.saying, self.keeps = list(made), [], keep
+        self.stood = 0.0
         self.state = "speaking"
         await self.send(CallNews(now="speaking"), b"")
         await self.send(Status(type="status", now="answering"), b"")
         try:
-            heard_at = self.now()
+            if self.free_from:
+                await self._free()
+                self.free_from = 0.0
+            heard_at = self._heard_until()
             for i, line in enumerate(made):
                 mine, kinds = self._make(line), set()
                 if line.pace >= SLOWER and self.readings.get(line.text) and not mine.done():  # "slower" comes at once: a new reading if it is there in time, else the one that was heard
-                    await asyncio.wait({mine}, timeout=max(0.02, heard_at + line.pause - self.now()))
+                    await asyncio.wait({mine}, timeout=max(0.02, heard_at + line.pause - self._heard_until()))
                     if not mine.done():
                         mine = self._task(asyncio.to_thread(self._sound, line.text, line.tone, self.takes[line.text][0], line.pace))
-                while not (await asyncio.wait({mine}, timeout=max(0.05, heard_at + line.pause + SOUND_BY - self.now())))[0]:
-                    if not (filled := self._beginning("second", kinds)):  # his voice needs long for this sentence: "Let me think how to say it."
+                while not (await asyncio.wait({mine}, timeout=max(0.05, heard_at + line.pause + SOUND_BY - self._heard_until())))[0]:
+                    if not (filled := self._in_kind(self._beginning("second", kinds))):  # his voice needs long for this sentence: "Let me think how to say it."
                         break
                     self.planned.insert(len(self.saying), Line(filled, 0.0, "sign"))
                     filler = self.planned[len(self.saying)]
@@ -940,9 +1229,8 @@ class Call:
                 await asyncio.shield(mine)
                 if following := made[i + 1] if i + 1 < len(made) else then:
                     self._make(following)  # the rest is made meanwhile
-                heard_at = await self._utter(turn, i, line, heard_at, mine, answer and line.tone != "sign")
-            if (wait := heard_at - self.now()) > 0:
-                await asyncio.sleep(wait)
+                heard_at = await self._utter(turn, i, line, heard_at, mine, answer and line.tone != "sign", plain.get(line.text, line.text))
+            await self._until(heard_at)
         finally:
             if self.speaking is asyncio.current_task():
                 self.speaking = None
@@ -950,14 +1238,14 @@ class Call:
         if end:
             await self._quiet()
 
-    async def _utter(self, turn: str, i: int, line: Line, heard_at: float, mine: asyncio.Future, answer: bool = False) -> float:
+    async def _utter(self, turn: str, i: int, line: Line, heard_at: float, mine: asyncio.Future, answer: bool = False, plain: str = "") -> float:
         """One sentence goes to the page. When it has been heard; it comes back a little before that."""
         spoken = await asyncio.shield(mine)
         self.making = {k: f for k, f in self.making.items() if f is not mine}
         self.readings[line.text] = self.readings.get(line.text, 0) + 1
         if line.pace < 1.1:
             self.lengths.setdefault(line.text, spoken.seconds)
-        begins = max(self.now(), heard_at) + line.pause
+        begins = max(self._heard_until(), heard_at) + line.pause
         if line.pause:
             await self.send(Sound(type="sound", id=f"{turn}-{len(self.history)}-p{i}", at=0, seconds=line.pause, question=turn, silent=True), b"")
         if self.manner:
@@ -978,13 +1266,12 @@ class Call:
             self.first["answer"].append(round(begins - self.voice_end, 3))
         self.saying.append((line, begins, spoken.seconds, spoken.words))
         self.history.append(Said("teacher", line.text, begins))
-        self.log("says", text=line.text, at=round(begins, 3), seconds=spoken.seconds, pause=line.pause, tone=line.tone, stand_in=spoken.stand_in, pace=line.pace, reading=self.readings[line.text])
+        self.log("says", text=line.text, at=round(begins + self.stood, 3), seconds=spoken.seconds, pause=line.pause, tone=line.tone, stand_in=spoken.stand_in, pace=line.pace, reading=self.readings[line.text])
         if line.tone != "sign":
             self.spoke = True
-            self.asked_student = line.text.rstrip().endswith("?") or line.text in turns.SAY["open"]  # "Ask me anything about our lesson.": now he waits for something too
-            self.asked_name = "your name" in line.text.lower()
-        if (wait := begins + spoken.seconds - self.now() - AHEAD) > 0:
-            await asyncio.sleep(wait)
+            self.asked_student = line.text.rstrip().endswith("?") or (plain or line.text) in turns.SAY["open"]  # "Ask me anything about our lesson.": now he waits for something too
+            self.asked_name = "your name" in (plain or line.text).lower()
+        await self._until(begins + spoken.seconds - AHEAD)
         return begins + spoken.seconds
 
     def _tone(self, line: Line) -> str:
@@ -1010,6 +1297,10 @@ class Call:
         if self.listener.speaking or self.ended:
             return
         self.nudges += 1
+        if self.about.asked and "manner" in self.parts:  # a question about his own things: once a friendly word, no hint and no second question
+            if self.nudges == 1:
+                await self._say("nudge1", [turns.SAY["nudge"][0]], tone="sign")
+            return
         if self.nudges <= 2:
             self.log("nudge", n=self.nudges)
             asked = self.asked_student

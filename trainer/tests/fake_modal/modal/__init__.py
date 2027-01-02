@@ -1,4 +1,4 @@
-"""A Modal of the tests, on this PC. It is no copy of the real one: only the words that trainer/gpu/modal_app.py and cloud.py use, as modal 1.7.1 answers them.
+"""A Modal of the tests, on this PC. It is no copy of the real one: only the words that trainer/gpu/modal_app.py, cloud.py and backend/modal_live/class_app.py use, as modal 1.7.1 answers them.
 
 Everything is files in the folder FAKE_MODAL: volumes/<name>/, apps/<id>.json, calls/<id>.json. A container is a process of its own that sees its own copy of a Volume:
 what it does not commit is lost when it dies, and what others wrote it sees only after a reload. Nothing here ever speaks with a network.
@@ -11,6 +11,7 @@ import json
 import os
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -19,7 +20,7 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 HOME = Path(os.environ["FAKE_MODAL"])
-MAIN = Path(sys.argv[0]).resolve() if sys.argv and sys.argv[0].endswith("modal_app.py") else None
+MAIN = Path(sys.argv[0]).resolve() if sys.argv and sys.argv[0].endswith(("modal_app.py", "class_app.py", "live_app.py")) else None
 RATES = {"gpu_hour_cost_rtx6000": "3.03", "cpu_hour_cost": "0.0473", "mem_gib_hour_cost": "0.00800", "volume_storage_gib_month_cost": "0.0"}
 
 
@@ -293,9 +294,7 @@ class Function:
         id = f"fc-{secrets.token_hex(8)}"
         said = {k: v for k, v in self.options.items() if k in ("timeout", "gpu", "env")}
         _write(HOME / f"calls/{id}.json", {"id": id, "app": self.app.id, "function": self.name, "args": args, "options": said, "file": str(MAIN), "state": "waiting", "pid": 0, "asked": time.time()})
-        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-        # over a program that ends at once: a machine at Modal does not end with the program on this PC that asked for it, nor with everything below that one
-        subprocess.run([sys.executable, "-X", "utf8", "-m", "modal.container", "start", id], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        _begin(id)
         return FunctionCall(id)
 
     def remote(self, *args):
@@ -304,7 +303,7 @@ class Function:
 
 class App:
     def __init__(self, name) -> None:
-        self.name, self.id, self.functions = name, "", {}
+        self.name, self.id, self.functions, self.classes = name, "", {}, {}
 
     def function(self, **options):
         def made(run):
@@ -312,8 +311,11 @@ class App:
             return self.functions[run.__name__]
         return made
 
-    def cls(self, **_):
-        return lambda kind: kind
+    def cls(self, **options):
+        def made(kind):
+            self.classes[kind.__name__] = Cls(self, kind, options)
+            return self.classes[kind.__name__]
+        return made
 
     @contextmanager
     def run(self, detach=False):
@@ -324,8 +326,81 @@ class App:
         try:
             yield self
         finally:
+            for c in calls():  # not detached: with this program its containers end
+                if c["app"] == self.id and c.get("cls") and c["state"] in ("waiting", "running"):
+                    _change(HOME / f"calls/{c['id']}.json", state="stopped", ended=time.time())
             if not any(c["app"] == self.id and c["state"] in ("waiting", "running") for c in calls()):
                 _change(file, state="stopped")
+
+
+class Cls:
+    """A class with an address: `Live().address.get_web_url()`. As at Modal its container starts with the first connection, and another one when that one is gone."""
+
+    def __init__(self, app: App, kind, options: dict) -> None:
+        self.app, self.kind, self.options = app, kind, options
+
+    def __call__(self):
+        return type("Object", (), {"address": self})()
+
+    def get_web_url(self) -> str:
+        door = socket.create_server(("127.0.0.1", 0))
+        threading.Thread(target=self._opens, args=(door, threading.Lock()), daemon=True).start()
+        return f"http://127.0.0.1:{door.getsockname()[1]}"
+
+    def _opens(self, door, lock) -> None:
+        while True:
+            line, _ = door.accept()
+            threading.Thread(target=self._through, args=(line, lock), daemon=True).start()
+
+    def _through(self, line, lock) -> None:
+        try:
+            with lock:  # one container at most
+                port = self._container()
+            there = socket.create_connection(("127.0.0.1", port), 5)
+            there.settimeout(None)  # the five seconds are only for getting there: a line on which nobody speaks stays
+        except OSError:
+            return line.close()
+
+        def copy(a, b) -> None:
+            try:
+                while piece := a.recv(1 << 16):
+                    b.sendall(piece)
+            except OSError:
+                pass
+            for s in (a, b):
+                try:
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+        threading.Thread(target=copy, args=(there, line), daemon=True).start()
+        copy(line, there)
+
+    def _container(self) -> int:
+        """The port of the running container; a new one, when there is none."""
+        mine = [c for c in map(seen, calls()) if c["app"] == self.app.id and c["state"] in ("waiting", "running")]
+        if not mine:
+            id = f"fc-{secrets.token_hex(8)}"
+            said = {k: v for k, v in self.options.items() if k in ("timeout", "gpu", "env")}
+            _write(HOME / f"calls/{id}.json", {"id": id, "app": self.app.id, "function": self.kind.__name__, "cls": True, "args": [], "options": said, "file": str(MAIN), "state": "waiting",
+                                               "pid": 0, "asked": time.time(), "driver": os.getpid()})
+            _begin(id)
+        else:
+            id = mine[0]["id"]
+        while (call := _read(HOME / f"calls/{id}.json")).get("state") in ("waiting", "running"):
+            if call.get("port"):
+                return call["port"]
+            time.sleep(0.05)
+        raise OSError("the container is gone")
+
+
+def _begin(id: str) -> None:
+    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    # over a program that ends at once: a machine at Modal does not end with the program on this PC that asked for it, nor with everything below that one
+    subprocess.run([sys.executable, "-X", "utf8", "-m", "modal.container", "start", id], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+
+
+def is_local() -> bool:
+    return "FAKE_MODAL_CALL" not in os.environ
 
 
 def current_function_call_id():
@@ -341,11 +416,11 @@ def concurrent(**_):
 
 
 def enter(**_):
-    return lambda f: f
+    return lambda f: setattr(f, "at_modal", "enter") or f
 
 
 def exit(**_):  # noqa: A001
-    return lambda f: f
+    return lambda f: setattr(f, "at_modal", "exit") or f
 
 
 def asgi_app(**_):

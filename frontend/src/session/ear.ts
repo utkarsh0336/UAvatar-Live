@@ -13,6 +13,11 @@ const BEGINS = [4, 8];            // speech begins with so many pieces with a vo
 const HISS_S = 0.2;               // so long a sound without a pitch still belongs to the word (s, sh, f); longer is breath
 const FLOOR_DB = -60;             // no room counts as quieter: behind a noise filter silence is nothing at all, and everything would stand out from it
 const BLOCK = 25, BLOCKS = 6;     // the room is the quietest moment of the last 3 s
+// Only when it is quick: a first look up, before it is known that it is a voice.
+const STANDS_OUT_DB = 10;         // so much louder than the room,
+const LOUD_RUN = 2;               // for so many pieces, or for one with a pitch
+const COMES_TO_NOTHING_S = [0.24, 0.6]; // so long quiet after it, or so long loud and still no voice: it was nothing
+const DOUBTS_S = 4;               // after that only a pitch counts for so long
 
 /** How much of the sound repeats itself like a voice (70 to 400 Hz), 0 to 1. `x`: 40 ms at 4 kHz. */
 export function pitch(x: Float32Array): number {
@@ -34,6 +39,20 @@ export function pitch(x: Float32Array): number {
 export class Ear {
   /** The caller is in the middle of a phrase. */
   speaking = false;
+  /** Tells the first loud sound at once ("onset"), and "calm" if no voice comes of it. */
+  quick = false;
+  /** How loud the caller usually is, dBFS; null before he spoke. */
+  get usual(): number | null {
+    return this.own;
+  }
+  /** A first loud sound was told, and it is not known yet what it is. */
+  get alert(): boolean {
+    return this.early !== null;
+  }
+  private early: { from: number; last: number } | null = null;
+  private loud = 0;
+  private loudFrom = 0;
+  private doubt = -Infinity;
   private t = 0;
   private from = 0;
   private last = -Infinity;      // when something of the phrase was heard last,
@@ -59,6 +78,29 @@ export class Ear {
   rest(): void {
     this.speaking = false;
     this.run = [];
+    this.early = null;
+    this.loud = 0;
+  }
+
+  /** The first loud sound after silence. `pcm`: this piece, `t`: its end. */
+  private looksUp(pcm: Int16Array, t: number, db: number, floor: number, voice: boolean): Cue | null {
+    const line = Math.max(floor + STANDS_OUT_DB, this.own === null ? FLOOR_DB + 12 : this.own - 18), loud = db >= line || voice;
+    if (this.early) {
+      if (loud) this.early.last = t;
+      if (t - this.early.last < COMES_TO_NOTHING_S[0] && t - this.early.from < COMES_TO_NOTHING_S[1]) return null;
+      this.early = null;
+      this.loud = 0;
+      this.doubt = t + DOUBTS_S;
+      return { type: "calm" };
+    }
+    if (!loud) return (this.loud = 0), null;
+    if (!this.loud++) {
+      const least = 32768 * 10 ** (Math.max(floor + STANDS_OUT_DB - 3, line - 6) / 20), at = pcm.findIndex((v) => Math.abs(v) >= least);
+      this.loudFrom = t - (pcm.length - Math.max(0, at)) / RATE;
+    }
+    if (!voice && (this.loud < LOUD_RUN || t < this.doubt)) return null;
+    this.early = { from: t, last: t };
+    return { type: "onset", ago: Math.round((t - this.loudFrom) * RATE) };
   }
 
   private level(pcm: Int16Array): number {
@@ -98,6 +140,8 @@ export class Ear {
     if (voice) this.own = this.own === null ? db : this.own + (db > this.own ? 0.15 : 0.02) * (db - this.own);
     else if (!this.speaking && this.own !== null) this.own -= 0.3 * s; // he may have gone further away
     if (!this.speaking) {
+      const up = this.quick ? this.looksUp(pcm, t, db, floor, voice) : null;
+      if (up) out.push(up);
       this.run = [...this.run.slice(1 - BEGINS[1]), { t, voice }];
       const with_ = this.run.filter((x) => x.voice);
       if (with_.length < BEGINS[0]) return out;
@@ -106,7 +150,9 @@ export class Ear {
       this.last = this.voiced = this.told = t;
       this.top = db;
       this.run = [];
-      return [{ type: "speech" }];
+      this.early = null;
+      this.loud = 0;
+      return [...out, { type: "speech" }];
     }
     this.top = Math.max(this.top, db);
     if (voice) this.last = this.voiced = t;

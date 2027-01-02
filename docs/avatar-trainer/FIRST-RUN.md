@@ -2,6 +2,8 @@
 
 What the owner presses and types when there is GPU credit. Written on 1 January 2027. Everything here was tried with stand-ins only: a made-up Modal on the laptop, no card, no cost. What was never tried for real is named at the end.
 
+**The short way since 2 January 2027:** [../GPU-RUNBOOK.md](../GPU-RUNBOOK.md). `python -m trainer gpu all` shows every stage and `all --next` does the one that is due, the cheapest proof first. This page is the longer one: the same button, pressed by hand in the school.
+
 All commands: in the folder of the repository, in PowerShell. A command that costs something says so here.
 
 ## 1. Once, before the first run (about 10 minutes, no cost)
@@ -9,14 +11,14 @@ All commands: in the folder of the repository, in PowerShell. A command that cos
 | | Press or type | What it proves | Good, if |
 |---|---|---|---|
 | 1 | On modal.com, *Settings → Usage*: look at the credit. Set the budget of the workspace there | Modal itself stops at this amount. It is the last net, outside of our program | the credit is shown, and the budget is not higher than you want to pay |
-| 2 | `python -m trainer gpu limits` | Your limits for **this month**: dollars for everything at Modal, for practice without a card, and rupees for one run. Old limits never count in a new month | it repeats your numbers |
+| 2 | `python -m trainer gpu limits`. They count at once, also while the trainer is open | Your limits for **this month**: dollars for everything at Modal, for practice without a card, and rupees for one run. Old limits never count in a new month | it repeats your numbers |
 | 3 | `python -m trainer gpu ready` | Key, limits, models, licences, the right Python for each kind of work, and that nothing runs now. It only reads lists | the last line says “It may begin” |
 
 Each line with **NO** says what to do. The usual ones:
 
 - The key is missing: `python -m trainer gpu key modal` (the typing is hidden; it goes into the key store of Windows).
 - A model is missing: `python -m trainer gpu fill <name>`. **This costs a little** (a machine without a card, inside the limit for practice), and the stored gigabytes cost every day.
-- Something of ours still runs: `python -m trainer gpu stop-all`.
+- Something of ours still runs: if a run has just ended, wait a minute. Else `python -m trainer gpu stop-all`.
 
 ## 2. One try of the whole way for cents (about half an hour, recommended)
 
@@ -76,6 +78,7 @@ The large movements (turning, raising the arm) looked like a robot in December. 
 - The button at the real Modal. In December only the commands `gpu step …` ran there.
 - Poses, pictures, the voice add-on and the film of the lips on this card, with this button.
 - The time and the price of everything except the clips.
+- A real card for a live class (`trainer/gpu/class_card.py`), the faster way of its face in a lesson, and an expressive voice beside that face. The school can choose *Modal* for its classes only after `python -m trainer gpu class` was good; the voice stays off until `python -m trainer gpu beside` was good.
 - The movement shown by a person (section 6), and the program of its model: not even its tiny stand-in ran, because its Python is not on the laptop.
 - The check of a Hebrew or Arabic voice. It needs ears for these languages, which are not on this PC: `ivrit-ai/whisper-large-v3-turbo-ct2` (Hebrew, 1.6 GB, Apache 2.0) and `deepdml/faster-whisper-large-v3-turbo-ct2` (Arabic, 1.6 GB, MIT). They are loaded only with your yes. Until then the page says “not checked”: listen yourself.
 - AMD, AceCloud and RunPod. They cannot be chosen, because no limit would end their cost.

@@ -222,6 +222,8 @@ def eight_bit() -> dict:
     model = store.folder("live-face")
     if not (model / "code/flash_head/fp8_gemm.py").is_file():
         return {"left_out": "the code of the makers is not here"}
+    if not store.python("face-fast").is_file():
+        return {"left_out": "its Python is not here"}
     done = subprocess.run([store.python("face-fast"), "-X", "utf8", REPO / "trainer/gpu/face_server/engine.py", model], capture_output=True, encoding="utf-8", timeout=300, creationflags=no_window())
     last = (done.stdout.strip().splitlines() or [""])[-1]
     return json.loads(last) if done.returncode == 0 and last.startswith("{") else {"problem": (done.stderr.strip().splitlines() or ["it ended without an answer"])[-1][:400]}

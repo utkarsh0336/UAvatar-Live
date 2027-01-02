@@ -3937,6 +3937,7 @@
       "type": "string"
      },
      "reaction": {
+      "description": "focused: attentive, the brows a little together, for a difficulty with the matter. No sadness in it.",
       "enum": [
        "nod",
        "double_nod",
@@ -3947,7 +3948,8 @@
        "brief_surprise",
        "head_tilt",
        "still",
-       "firm"
+       "firm",
+       "focused"
       ],
       "type": "string"
      },
@@ -4033,6 +4035,39 @@
       "default": "",
       "description": "The id of a movement from the present pose, or \"\": only the face.",
       "type": "string"
+     },
+     "line": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Only while the student still speaks (TRAINER_INTERACTION=listen), else not sent: which line of his it belongs to, from 1. Then `clause_id` counts inside the line."
+     },
+     "rev": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The number of the guess of the ear, rising."
+     },
+     "stable": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The sample up to which the words are sure."
      }
     },
     "required": [
@@ -4056,7 +4091,10 @@
      "source",
      "answer",
      "expression",
-     "movement"
+     "movement",
+     "line",
+     "rev",
+     "stable"
     ],
     "type": "object"
    },

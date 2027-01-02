@@ -14,11 +14,12 @@ from dataclasses import dataclass
 
 from ..contract.models import Answer, At, Clear, FromServer, LiveProblem, Problem, Question, React, SideNote, Sound, Status, View
 from . import knowledge as contents
-from . import reactions, rules, turns
+from . import interaction, language, reactions, rules, turns
 from .call import Call, CallNews, Hands
 from .sentences import ALWAYS, ANOTHER_WAY, CLEAR, GO_ON, NOT_HEARD, READY, TO_THE_TEACHER, manner_of, tone_of
 from .session import Session
-from .speech import MOST_SOUND, Speech, Spoken
+from .speech import MOST_SOUND, Speech, Spoken, many_languages
+from .two_ears import TwoEars
 
 ANOTHER_WAYS = 2
 WAIT_FOR_CLEAR = 12.0  # after his last word: nobody says anything, so he goes on
@@ -90,6 +91,10 @@ class Talk:
     async def talks(self, m: dict) -> None:
         """A message of the page for the call: open, close, stopped (the page stopped the lesson for the student), typed."""
         what = m.get("what")
+        if m.get("type") == "soft":
+            if self.call:
+                self.call.soft(bool(m.get("silent")), bool(m.get("playing")))
+            return
         if what == "open":
             if self.call:
                 await self.call.close()
@@ -98,7 +103,7 @@ class Talk:
             hands.door = contents.door_of(self.source)
             self.call = Call(hands, self.send, teacher=self.session.lesson.teacher, mood=self.session.lesson.mood, in_lesson=bool(m.get("lesson", True)),
                              pose=lambda: self.session.pose_at(self.session.stroke) if self.session.stroke else "ready",
-                             pass_on=lambda question, why: self.pass_on(question, self.session.stroke.step if self.session.stroke else "", why), manner=self._manner(m))
+                             pass_on=lambda question, why: self.pass_on(question, self.session.stroke.step if self.session.stroke else "", why), manner=self._manner(m), home=self.session.lesson.language, parts=interaction.agreed(m), grown=interaction.grown())
             await self.call.open(greet=bool(m.get("greet", False)))
             self.warming = asyncio.ensure_future(asyncio.to_thread(self._rest_ready, self.call))  # what he says around his answers is made beside the talk
         elif self.call is None:
@@ -157,6 +162,11 @@ class Talk:
         def hear(sound: bytes) -> tuple[str | None, float]:
             return self.speech.hear_sure(sound, f"A lesson: {lesson.title}.")
 
+        parts, guess = interaction.parts(), self.speech.guess
+        if "languages" in parts and lesson.language in language.LANGUAGES and many_languages():
+            ears = TwoEars(lambda sound: self.speech.hear_how(sound, f"A lesson: {lesson.title}."), self.speech.mixed)
+            hear, guess = ears.hear, lambda sound: self.speech.guess(sound, ears.last)
+
         def toned(text: str, tone: str) -> str:
             base, manner = manner_of(tone)
             base = tone_of(text, mood=lesson.mood) if base == "calm" else base
@@ -166,11 +176,15 @@ class Talk:
             """Before his first "Hello": everything is loaded, and his short beginnings are there."""
             if not self.speech.there():
                 return None
+            if "listen" in parts:
+                self.speech.guess(bytes(16000))  # its ear for the face is loaded too
+            if "languages" in parts:
+                self.speech.mixed(bytes(16000))
             first = [t for t in ("What is your name?", *(t for what in turns.WAITING for t in turns.SAY[what])) if not self.speech.ready(t, toned(t, "calm"))]
             return self.speech.warm_talk(first, lesson.mood) if first else None
 
         practice = [p for p in (self.speech.practice(), "the knowledge of this PC" if self.source.name == "local" else "") if p]
-        return Hands(hear=hear, think=think, speak=lambda text, tone, take=0, pace=1.0: self.speech.speak(text, toned(text, tone), take=take, pace=pace),
+        return Hands(hear=hear, guess=guess if "listen" in parts else None, think=think, speak=lambda text, tone, take=0, pace=1.0: self.speech.speak(text, toned(text, tone), take=take, pace=pace),
                      ready=lambda text, tone: self.speech.ready(text, toned(text, tone)), readings=lambda text, tone: self.speech.readings(text, toned(text, tone)), warm=warm,
                      lessons=lessons, lesson_says=lesson_says, practice=" and ".join(practice), voice=self.speech.kind(), door=contents.door_of(self.source))
 

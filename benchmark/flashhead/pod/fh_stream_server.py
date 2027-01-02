@@ -413,6 +413,7 @@ class IdleLib:
     face_enabled = False  # set per instance only for a hash-verified Nancy face library
     fits: list = []  # of each clip, if its index.json says so: for which reactions it is made, "fits": ["warm_smile"]. Such a clip comes only when it is asked for
     wanted: tuple | None = None  # (reaction, until when)
+    points: dict | None = None  # where the face is in these clips (index.json, "points"): then the page may move it a little (frontend/src/session/steer.ts). Only with the yes of whom it shows
 
     def __init__(self, d: Path, size: int, colour_ref: np.ndarray | None = None, hd_on: bool = False,
                  anchor: Path | None = None):
@@ -420,6 +421,7 @@ class IdleLib:
         self.clips, self.hd, self.states, self.fits = [], [], [], []
         self.state = "idle"
         self.face_enabled = False
+        self.points = idx.get("points") if isinstance(idx.get("points"), dict) else None
         if idx.get("face_profile") == "nancy-sales-face-v1":
             if anchor is None or hashlib.sha256(anchor.read_bytes()).hexdigest() != idx.get("anchor_sha256"):
                 raise ValueError("Face library must use the exact speaking-portrait bytes.")
@@ -943,7 +945,7 @@ class Session:
                 self.wire.restart()  # nothing of the face before is in the first picture of the new one
         try:
             self.event(type="avatar", avatar=who, ok=not problem, **({"problem": problem} if problem else {"idle": self.idle_source, "moods": sorted(getattr(self.fh, "moods", ())),
-                                                                                                        **({"can_react": True} if getattr(self.lib, "can_react", False) else {})}))
+                                                                                                        **({"can_react": True} if getattr(self.lib, "can_react", False) else {}), **self._points()}))
         except OSError:
             self.alive = False
         if problem:
@@ -964,6 +966,10 @@ class Session:
         threading.Thread(target=self._safe_event, args=(rec,), daemon=True).start()
         log(json.dumps({k: v for k, v in rec.items() if k != "batches"}))
 
+    def _points(self) -> dict:
+        points = getattr(self.lib, "points", None)
+        return {"points": points} if points else {}
+
     def _safe_event(self, rec):
         try:
             self.event(**rec)
@@ -982,7 +988,7 @@ class Session:
                        can_hold=True, **({"can_keep": True} if self.begins is not None else {}), first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s,
                        **({"wire": "h264"} if self.wire is not None else {}), **({"can_change": True} if self.avatars is not None else {}),
                        **({"can_feel": True, "moods": sorted(getattr(self.fh, "moods", ()))} if hasattr(self.fh, "feel") else {}),
-                       **({"can_react": True} if getattr(self.lib, "can_react", False) else {}), **capability)
+                       **({"can_react": True} if getattr(self.lib, "can_react", False) else {}), **self._points(), **capability)
         except OSError:
             return
         ths = [threading.Thread(target=f, daemon=True) for f in (self.pacer, self.reader)]

@@ -275,7 +275,7 @@ export function createPainter(canvas: HTMLCanvasElement, map: AliveMap, image: H
         g.uniform1f(to.lids, x.lids);
         const side = (v: number, plus: Move, minus: Move) => ({ [v >= 0 ? plus : minus]: Math.abs(v) }), lids = shares(keys.face.keys, { lids: x.lids });
         layers("head", shares(keys.head.keys, { ...side(x.down, "down", "up"), ...side(x.turn, "left", "right"), ...side(x.tilt, "tiltRight", "tiltLeft") }));
-        layers("face", [...lids, ...shares(keys.face.keys, { glad: x.glad, serious: x.serious, brows: x.brows })]);
+        layers("face", [...lids, ...shares(keys.face.keys, { glad: x.glad, serious: x.serious, brows: x.brows - 0.6 * (x.lower ?? 0) })]);
         layers("gaze", looks(keys.gaze.keys, x.lookX, x.lookY));
         g.uniform1i(to.lidsN, lids.length);
       } else {

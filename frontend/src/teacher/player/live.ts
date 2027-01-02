@@ -4,7 +4,7 @@
  */
 import type { components } from "../../studio/contract";
 import type { Cue } from "../board/board.ts";
-import type { CallFromPage, CallNews } from "./calling.ts";
+import type { Beside, CallFromPage, CallNews } from "./calling.ts";
 
 type Schemas = components["schemas"];
 export type At = Schemas["At"];
@@ -29,7 +29,9 @@ export class Live {
   /** The pictures of the live face go there. */
   face: { take: (m: Schemas["FacePicture"], jpeg: ArrayBuffer) => void } | null = null;
   /** What the service says about the talk as on a call (calling.ts). Not a message of the contract: trainer/live/call.py. */
-  calling: { take: (m: CallNews) => void; lost: () => void; alive: () => void } | null = null;
+  calling: { take: (m: CallNews) => void; beside: (m: Beside) => void; lost: () => void; alive: () => void } | null = null;
+  /** What the service has switched on of docs/STRICT_INTERACTION.md. It says so when the line opens; a service that does not know it says nothing. */
+  offer: string[] = [];
   private before: FromServer | null = null; // its sound or picture is the next binary message
   private socket: WebSocket | null = null;
   private tries = 0;
@@ -49,6 +51,7 @@ export class Live {
     const s = (this.socket = new WebSocket(this.url));
     s.binaryType = "arraybuffer";
     this.before = null;
+    this.offer = [];
     s.onopen = () => {
       if (this.tries || this.lost) this.back++;
       this.open = true;
@@ -64,8 +67,10 @@ export class Live {
         this.before = null;
         return;
       }
-      const m = JSON.parse(e.data) as FromServer | CallNews;
+      const m = JSON.parse(e.data) as FromServer | CallNews | Beside;
       if (m.type === "call") return void this.calling?.take(m);
+      if (m.type === "interaction") return void (this.offer = m.v === 2 && Array.isArray(m.parts) ? m.parts : []);
+      if (m.type === "loud" || m.type === "hearing" || m.type === "reaction_off") return void this.calling?.beside(m);
       if ((m.type === "sound" && m.question && !m.silent) || m.type === "face") this.before = m;
       else this.take(m);
     };

@@ -1,7 +1,7 @@
 """Keys in the key store of the system (the package keyring; on Windows the Credential Manager). Never in a file, a log, an error text, the chat or git.
 
 Names: modal-token-id, modal-token-secret (the API token of Modal), modal-proxy-key, modal-proxy-secret (the proxy token of the live bridge), runpod-key, acecloud-key.
-TRAINER_KEYS=memory keeps them in this process only: for the tests. TRAINER_KEYS=made-up does the same and says words that are no keys for the token of Modal, also in the
+TRAINER_KEYS=memory keeps them in this process only: for the tests. TRAINER_KEYS=made-up does the same and says words that are no keys for the two tokens of Modal, also in the
 programs that a test starts: for the Modal of the tests (tests/fake_modal).
 """
 from __future__ import annotations
@@ -31,12 +31,17 @@ def _store():
     return keyring
 
 
+def made_up() -> bool:
+    """Practice: no key of Modal can be read at all, so nothing that runs now can cost anything."""
+    return os.environ.get("TRAINER_KEYS") == "made-up"
+
+
 def get(name: str) -> str:
     """The key, or "" when there is none."""
     if name not in NAMES:
         raise KeyError(name)
     store = _store()
-    if store is None and os.environ.get("TRAINER_KEYS") == "made-up" and name.startswith("modal-token"):
+    if store is None and made_up() and name.startswith("modal-"):
         return f"made-up {name}"
     return _MEMORY.get(name, "") if store is None else store.get_password(SERVICE, name) or ""
 

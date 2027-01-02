@@ -346,3 +346,96 @@ test("small and soft also with many reactions: no movement is large, none has a 
     for (const part of ["glad", "serious", "brows", "lids"] as const) assert.ok(x.every((p) => p[part] >= 0 && p[part] <= 1), part);
   }
 });
+
+// ---------- he listens while the caller speaks (docs/STRICT_INTERACTION.md, behind UAV_INTERACTION)
+const LISTENS: Told[] = [[0, { type: "reacts" }], [0, { type: "listens" }]];
+/** As `run`, with any number of pictures a second, and with what he says was seen. */
+const live = (seconds: number, cues: Told[], now: (t: number) => Now = () => listens, seed = 7, rate = 60) => {
+  const life = new Life(seeded(seed)), all = [...LISTENS, ...cues].sort((a, b) => a[0] - b[0]), x: (Pose & { t: number })[] = [], seen: [string, number][] = [];
+  for (let i = 0; i < seconds * rate; i++) {
+    const t = i / rate;
+    while (all.length && all[0][0] <= t) life.take(all.shift()![1]);
+    x.push({ ...life.step(t, now(t)), t });
+    for (const s of life.shown()) seen.push([s, t]);
+  }
+  return { x, seen, at: (t: number) => x[Math.round(t * rate)] };
+};
+const onset: Cue = { type: "onset", ago: 480 };
+const line = (reaction: string, clause_id: number, more: object = {}): Cue => {
+  const cue = does(reaction, more) as Extract<Cue, { type: "reaction" }>;
+  return { type: "reaction", what: { ...cue.what, line: 1, clause_id, attack_ms: 300, hold_ms: 2200, release_ms: 1100, intensity: 0.5, ...more } };
+};
+
+test("attentive: within 100 ms of the first loud sound something in the face has clearly changed, each time a little differently and without a jump", () => {
+  const ways = new Set<string>(), late: number[] = [];
+  for (const seed of SEEDS) for (const at of [4, 6.3, 9.1]) {
+    const a = live(12, [[at, onset], [at + 0.3, { type: "speech" }]], undefined, seed), b = live(12, [], undefined, seed), t = at + 0.1;
+    late.push(a.seen.find(([what]) => what === "attentive")![1] - at);
+    assert.ok(a.at(t).brows - b.at(t).brows > 0.12, `${seed}: ${a.at(t).brows - b.at(t).brows}`);
+    assert.ok(Math.hypot(a.at(t).lookX, a.at(t).lookY) < 0.45, "his eyes are on the caller");
+    const now = a.at(at + 0.35), plain = b.at(at + 0.35);
+    ways.add([now.down - plain.down, now.turn - plain.turn, now.tilt - plain.tilt].map((v) => Math.round(v)).join());
+    for (const k of ["down", "turn", "tilt"] as const) assert.ok(most(steps(a.x.filter((p) => p.t > at - 0.1 && p.t < at + 1).map((p) => p[k]))) < 0.3, `${k} jumps`);
+    assert.ok(most(steps(a.x.filter((p) => p.t > at - 0.1 && p.t < at + 1).map((p) => p.brows))) < 0.16);
+  }
+  assert.ok(ways.size >= 4, [...ways].join(" | "));
+  assert.ok(Math.max(...late) <= 0.07, String(Math.max(...late)));
+});
+
+test("attentive: nothing came of the sound, so he is calm again within a second; while the caller goes on he keeps some of it", () => {
+  const nothing = live(9, [[4, onset], [4.4, { type: "calm" }]]), plain = live(9, []), story = live(9, [[4, onset], [4.2, { type: "speech" }]]);
+  assert.ok(nothing.at(5.6).brows - plain.at(5.6).brows < 0.02);
+  const kept = story.at(7).brows;
+  assert.ok(kept > 0.05 && kept < 0.3, String(kept));
+});
+
+test("focused: no smile, brows lower, eyes narrower, a little nearer; its beginning is seen well before the 300 ms are over", () => {
+  const a = live(12, [[5, line("warm_smile", 0)], [6.2, line("focused", 1, { emotion: "neutral" })]]), b = live(12, []);
+  assert.ok(a.at(5.9).glad > 0.5);
+  const then = a.at(7.2);
+  assert.ok(then.glad < 0.02 && then.brows < 0.1 && then.lower! > 0.5 && then.serious > 0.2 && then.serious < 0.6, JSON.stringify(then));
+  assert.ok(a.x.filter((p) => p.t > 6.8 && p.t < 8).every((p) => p.lids >= 0.07));
+  assert.ok(then.down + 4 * then.lean > b.at(7.2).down + 4 * b.at(7.2).lean + 0.4);
+  const t = a.seen.find(([what]) => what === "1/1/focused")![1] - 6.2;
+  assert.ok(t <= 0.12, String(t));
+  for (let i = 1; i < a.x.length; i++) if (a.x[i].t > 6.2 && a.x[i].t < 7) assert.ok(a.x[i].glad <= a.x[i - 1].glad + 1e-9, "the smile only goes");
+  assert.ok(!a.at(11.5).lower && a.at(11.5).serious < 0.4, "and it goes again");
+});
+
+test("taken back: from that clause on it goes within about 300 ms, softly; an earlier one stays", () => {
+  const back = live(9, [[5, line("warm_smile", 1)], [6, { type: "off", line: 1, from: 1 }]]);
+  assert.ok(back.at(5.95).glad > 0.5 && back.at(6.4).glad < 0.02);
+  assert.ok(most(steps(back.x.filter((p) => p.t > 5.9).map((p) => p.glad))) < 0.1);
+  for (const off of [{ type: "off", line: 1, from: 2 }, { type: "off", line: 2, from: 0 }] as Cue[]) assert.ok(live(9, [[5, line("warm_smile", 1)], [6, off]]).at(6.4).glad > 0.5);
+  const nod = live(9, [[5, line("nod", 1, { attack_ms: 300, hold_ms: 0, release_ms: 400 })], [5.15, { type: "off", line: 1, from: 0 }]]), plain = live(9, []);
+  assert.ok(Math.abs(nod.at(5.5).down - plain.at(5.5).down) < 0.2);
+});
+
+test("still, sent on purpose: nothing of his own in that time, also when the caller pauses", () => {
+  const a = live(12, [[4, onset], [4.2, { type: "speech" }], [5, line("still", 0, { hold_ms: 2000 })], [5.3, { type: "pause", spokeS: 2 }]]);
+  const x = a.x.filter((p) => p.t > 5.1 && p.t < 8.3);
+  assert.equal(x.flatMap((p, i) => (i >= 12 && p.down - x[i - 12].down > 1 ? [p.t] : [])).length, 0);
+});
+
+test("interrupted: he looks attentive within 0.2 s of the end of his lips, and a prepared answer that is thrown away takes no look from him", () => {
+  const now = (t: number): Now => (t < 3 ? is("speaking", true) : listens);
+  const a = live(6, [[2.98, { type: "stopped" }]], now), b = live(6, [], now);
+  assert.ok(a.at(3.2).brows > 0.15 && b.at(3.2).brows < 0.01);
+  assert.ok(a.seen.some(([what, t]) => what === "attentive" && t <= 3.12), JSON.stringify(a.seen));
+  assert.ok(live(9, [[5, line("warm_smile", 1)], [5.6, { type: "cut", turn: 1 }]]).at(6.2).glad > 0.5);
+});
+
+test("with all of it nothing is large and nothing jerks, and no picture comes while the live face speaks", () => {
+  const words = ["warm_smile", "focused", "nod", "brow_raise", "soft_concern", "head_tilt", "firm", "slow_lids", "still"];
+  for (const seed of SEEDS) {
+    const r = seeded(seed + 1), cues: Told[] = [];
+    for (let t = 2, n = 0; t < 110; t += 0.7 + 1.5 * r(), n++) cues.push([t, r() < 0.25 ? onset : r() < 0.15 ? { type: "off", line: 1, from: 0 } : line(words[Math.floor(r() * words.length)], n)]);
+    const { x } = live(115, cues, undefined, seed, 30);
+    for (const [k, large, step] of [["down", 11, 2.2], ["turn", 5.5, 0.9], ["tilt", 5.2, 0.8]] as const) {
+      assert.ok(most(x.map((p) => p[k])) < large, `${k} ${most(x.map((p) => p[k]))}`);
+      assert.ok(most(steps(x.map((p) => p[k]))) < step, `${k} jumps ${most(steps(x.map((p) => p[k])))}`);
+    }
+    assert.ok(x.every((p) => p.glad >= 0 && p.glad <= 1 && p.serious >= 0 && p.serious <= 1 && p.brows >= 0 && p.brows <= 1 && !(p.lower! < 0 || p.lower! > 1) && p.lids >= 0 && p.lids <= 1));
+    assert.deepEqual(live(6, [[2, onset], [3, line("warm_smile", 0)]], () => is("speaking", true), seed).seen, []);
+  }
+});

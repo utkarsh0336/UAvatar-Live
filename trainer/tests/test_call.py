@@ -1281,6 +1281,9 @@ class _NoSpeech:
     def hear_sure(self, sound, hint=""):
         return None, 0.0
 
+    def guess(self, sound, language="en"):
+        return None  # no quick ear here: his face then only waits
+
     def speak(self, text, tone="calm", own=True, take=0, pace=1.0):
         return Spoken(b"", 1.0, ())
 

@@ -7,7 +7,7 @@ cp $P/mt_stream_server.py $P/still_idle.py $P/lib_idle.py $P/stream_probe.py $P/
 # live call (volume layout): speech worker + boot/setup scripts + the backend's speech code (no config, no secrets)
 cp $P/speech_worker.py $P/boot.sh $P/setup_volume.sh $P/setup_eval.sh $P/requirements-speech.txt $B/
 R=/mnt/c/Users/USER/Desktop/UAvatar-Live/backend; mkdir -p $B/backend/uav_backend
-cp $R/uav_backend/__init__.py $R/uav_backend/speech.py $B/backend/uav_backend/
+cp $R/uav_backend/__init__.py $R/uav_backend/speech.py $R/uav_backend/voices.py $R/uav_backend/voice_choice.py $R/uav_backend/speakable.py $R/uav_backend/interim.py $R/uav_backend/language.py $R/uav_backend/language_words.json $B/backend/uav_backend/
 # speech models from the backend's own cache (Whisper base.en, Kokoro v1.0 + voices), pinned by sha256
 # The sha256 list always ships; the files themselves only with UAV_BUNDLE_SPEECH_MODELS=1 (else the pod downloads them).
 M=/mnt/c/Users/USER/.cache/uavatar-live/models

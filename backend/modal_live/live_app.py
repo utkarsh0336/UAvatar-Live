@@ -7,6 +7,7 @@ The nets and the bridge are those of trainer/gpu/modal_app.py.
     live_app.py build --yes           only the images, so that the first start does not wait for them. No GPU. `fill` builds them too
     live_app.py fill --yes            the models into the Volume, by a function without a GPU. It costs processor time and storage
     live_app.py portrait <folder> <name> --yes    <name>: the id of the avatar's profile (nancy, eitan). portrait.png, and if there are any portrait_serious.png, portrait_hd.png and idle-lib/, into the Volume. Never into the image or git
+    live_app.py ear <folder whisper> <name> --yes    small or small.en, our own copy with its checksums compared, into the Volume: only for the comparison of ears (ears.py), no call uses it
 
 The settings are in the environment (UAV_LIVE_...); `python -m uav_backend.modal_gpu build|fill|portrait` gives this program those of the server, so that both mean the same image.
 
@@ -40,8 +41,12 @@ CORES = float(os.environ.get("UAV_LIVE_CPU", "4"))
 MEMORY = int(float(os.environ.get("UAV_LIVE_MEMORY_GIB", "48")) * 1024)
 SECONDS = int(os.environ.get("UAV_LIVE_SECONDS", "600"))  # the longest life
 FAST = os.environ.get("UAV_LIVE_FAST", "")  # the makers' faster way of the face: "", "no-fp8" or "all" (fh_stream_server.py --fast)
-PORTS = {"face": 8790, "speech": 8792}
+LANGUAGES = os.environ.get("UAV_LIVE_LANGUAGES", "")  # the ear for English, Hindi, Hebrew and Spanish (speech_worker.py --languages): "" none, "large-v3-turbo", or "small"
+METER = os.environ.get("UAV_LIVE_METER") == "1"  # only for a measuring run (trainer/gpu/call_try.py): one port more says how much of the card is in use, one compares ears and speaks with VoxCPM2. Never in a call
+PORTS = {"face": 8790, "speech": 8792} | ({"card": 8794, "ears": 8796} if METER else {})
 BIG = Path("/big")  # the Volume
+VOICE = Path("/voice")  # the Volume of the trainer, where VoxCPM2 lies. Only read, and only in a measuring run
+HOME = Path("/repo/live")  # where the programs lie in the image
 HEAD, EAR = ("Soul-AILab/SoulX-FlashHead-1_3B", "74d81686a7bd750b276ec1ade295bc4077c5868a"), ("facebook/wav2vec2-base-960h", "22aad52d435eb6dbaf354bdad9b0da84ce7d6156")
 CODE = ("https://github.com/Soul-AILab/SoulX-FlashHead", "8ca0f753181ec972eb6eff8455638f0878a74317")  # Apache 2.0
 KOKORO, WHISPER = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0", "https://huggingface.co/Systran/faster-whisper-base.en/resolve/main"
@@ -62,6 +67,8 @@ SPEECH = {  # the files and checksums of deploy/hostinger/Dockerfile
 
 app = modal.App(NAME)
 volume = modal.Volume.from_name("uavatar-live-models", create_if_missing=True, version=2)
+# Only for a measuring run, which starts from the owner's PC: these files are not in the image of the website's server, and a call does not ask for them
+VOICE_CODE = tuple(Path("benchmark") / "voices" / f"{n}.py" for n in ("__init__", "manners_speak", "manners_measure", "sound", "voxcpm_first")) + tuple(Path("trainer") / "steps" / f"{n}.py" for n in ("voice_program", "voice_loop"))
 NETS = dict(max_containers=1, scaledown_window=2, retries=0)
 ROUTE = {"routing_region": r} if (r := os.environ.get("UAV_LIVE_ROUTE", "")) not in ("", "us-east") else {}  # each start is an app of its own, so it may change from start to start
 
@@ -106,10 +113,19 @@ def _image(fast: str = FAST) -> modal.Image:
                            f"/opt/speech-env/{pip} --force-reinstall --no-deps onnxruntime-gpu==1.23.2"))
     # the pictures as one H.264 stream (--wire h264). Last, so that the large parts above stay as they are. Without x264 the build ends here, where no card costs anything
     image = image.run_commands(f"/opt/face-env/{pip} av==19.0.2", "/opt/face-env/bin/python -c \"import av; av.CodecContext.create('libx264', 'w')\"")
+    if METER:  # the Python of VoxCPM2, as trainer/gpu/modal_app.py makes it. Also before our own code, and no card waits for it
+        image = (image.add_local_file(_same(REPO / "trainer" / "requirements-voxcpm.txt"), "/opt/requirements-voxcpm.txt", copy=True)
+                 .run_commands("python -m venv /opt/voxcpm-env", f"/opt/voxcpm-env/{pip} -r /opt/requirements-voxcpm.txt",
+                               f"sed -n 's/^# alone: //p' /opt/requirements-voxcpm.txt | tr -d '\\r' | xargs -r /opt/voxcpm-env/{pip} --no-deps"))
+        for name in VOICE_CODE:
+            image = image.add_local_file(REPO / name, f"/repo/{name.as_posix()}")
     for name in ("benchmark/flashhead/pod/fh_stream_server.py", "benchmark/flashhead/pod/detail_hd.py", "benchmark/musetalk/pod/speech_worker.py"):
         image = image.add_local_file(REPO / name, f"/repo/live/{Path(name).name}")
-    for name in ("__init__.py", "speech.py", "voices.py", "voice_choice.py"):
+    speech = ["__init__.py", "speech.py", "voices.py", "voice_choice.py"]
+    for name in speech + [n for n in ("speakable.py", "interim.py", "language.py", "language_words.json") if (REPO / "backend/uav_backend" / n).is_file()]:  # Hindi words as sounds; a server whose image does not hold that file starts its calls as before
         image = image.add_local_file(REPO / "backend/uav_backend" / name, f"/repo/backend/uav_backend/{name}")
+    for name in ("card_meter.py", "ears.py") if METER else ():
+        image = image.add_local_file(HERE.with_name(name), f"/repo/live/{name}")
     return image
 
 
@@ -174,7 +190,12 @@ def programs() -> dict[str, tuple[list[str], str]]:
         face += ["--idle-lib", str(who / "idle-lib")]
     speech = ["/opt/speech-env/bin/python", "/repo/live/speech_worker.py", "--backend-src", "/repo/backend", "--models", str(BIG / "speech"),
               "--ear", os.environ.get("UAV_LIVE_EAR") or "base.en", "--port", str(PORTS["speech"])]
-    return {"face": (face, "READY port"), "speech": (speech, "SPEECH READY")}
+    if LANGUAGES:  # "small" is the worker's own way back when the larger one is missing; it has to lie on the Volume for that (the word `ear`)
+        speech += ["--languages", LANGUAGES]
+    measure = {"card": ([sys.executable, "/repo/live/card_meter.py", str(PORTS["card"])], "METER READY"),
+               "ears": (["/opt/speech-env/bin/python", "/repo/live/ears.py", str(PORTS["ears"]), "--models", str(BIG / "speech/whisper"), "--backend-src", "/repo/backend",
+                         "--voice", str(VOICE / "VoxCPM2")], "EARS READY")} if METER else {}
+    return {"face": (face, "READY port"), "speech": (speech, "SPEECH READY")} | measure
 
 
 class State:
@@ -242,9 +263,10 @@ def watch(end_at: float, stop, clock=time.time, sleep=time.sleep) -> None:
     stop()
 
 
-@app.cls(image=_image(), gpu=CARD, cpu=(CORES, CORES), memory=(min(32768, MEMORY), MEMORY), timeout=SECONDS, startup_timeout=min(600, SECONDS), volumes={str(BIG): volume},
-         env={k: os.environ.get(k, "") for k in ("UAV_LIVE_START", "UAV_LIVE_END_AT", "UAV_LIVE_FACE", "UAV_LIVE_FAST", "UAV_LIVE_WIRE", "UAV_LIVE_KEEP", "UAV_LIVE_PORTRAIT", "UAV_LIVE_EAR",
-                                                 "UAV_LIVE_APP")} | {"UAV_LIVE_CPU": str(CORES)}, **NETS, **ROUTE)
+@app.cls(image=_image(), gpu=CARD, cpu=(CORES, CORES), memory=(min(32768, MEMORY), MEMORY), timeout=SECONDS, startup_timeout=min(600, SECONDS),
+         volumes={str(BIG): volume} | ({str(VOICE): modal.Volume.from_name("uavatar-models", create_if_missing=True, version=2)} if METER else {}),
+         env={k: os.environ.get(k, "") for k in ("UAV_LIVE_START", "UAV_LIVE_END_AT", "UAV_LIVE_FACE", "UAV_LIVE_FAST", "UAV_LIVE_WIRE", "UAV_LIVE_KEEP", "UAV_LIVE_PORTRAIT", "UAV_LIVE_EAR", "UAV_LIVE_LANGUAGES",
+                                                 "UAV_LIVE_APP", *(["UAV_LIVE_METER"] if METER else []))} | {"UAV_LIVE_CPU": str(CORES)}, **NETS, **ROUTE)
 @modal.concurrent(max_inputs=32)  # every TCP connection of the tunnel is one input
 class Live:
     @modal.enter()
@@ -257,8 +279,8 @@ class Live:
                 raise RuntimeError("Modal took the container of this start away and began a second one: it is not paid twice")
             for name, (words, word) in programs().items():
                 # The face as it was measured, without expandable_segments: the card has room enough
-                p = subprocess.Popen(words, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", cwd="/repo/live",
-                                     env=os.environ | {"PYTHONUNBUFFERED": "1", "DO_NOT_TRACK": "1", "HF_HUB_DISABLE_TELEMETRY": "1"} | ({"LD_LIBRARY_PATH": libs} if name == "speech" else {}))
+                p = subprocess.Popen(words, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", cwd=HOME,
+                                     env=os.environ | {"PYTHONUNBUFFERED": "1", "DO_NOT_TRACK": "1", "HF_HUB_DISABLE_TELEMETRY": "1"} | ({"LD_LIBRARY_PATH": libs} if name in ("speech", "ears") else {}))
                 self.running.append(p)
                 threading.Thread(target=follow, args=(name, p, word, STATE, commit), daemon=True).start()
         except (OSError, RuntimeError) as e:
@@ -464,6 +486,17 @@ def main(words: list[str]) -> int:
             if (folder / "idle-lib").is_dir():
                 batch.put_directory(folder / "idle-lib", f"{to}/idle-lib")
         say(uploaded=to)
+        return 0
+    if words[0] == "ear" and len(words) == 4:  # our own copy of an ear that is only compared (ears.py). fill() does not know it: no call uses it yet
+        from ears import FILES, wrong
+        folder, name = Path(words[1]), words[2]
+        if name not in FILES or (why := wrong(folder, name)):
+            say(problem=why if name in FILES else f"no ear {name} is known here")
+            return 1
+        with volume.batch_upload(force=True) as batch:
+            for file in FILES[name]:
+                batch.put_file(folder / name / file, f"speech/whisper/{name}/{file}")
+        say(uploaded=f"speech/whisper/{name}")
         return 0
     print(__doc__)
     return 2

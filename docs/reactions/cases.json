@@ -1,7 +1,7 @@
 {
   "v": 1,
   "about": "Shared cases for the reactions of an avatar who listens (docs/REACTIONS.md). Made up, English. `say`: the line that was just said; `before`: the lines of the same person before it, oldest first; `pause_s`: how long it has been quiet since; `whole`: false when the line stops in the air. `may`: fits; `never`: is wrong here; a reaction in neither list is no fault and no merit. `still` is always allowed. `must`: something is shown, not only `still`. `emotion`: the manner the avatar may have.",
-  "reactions": ["nod", "double_nod", "slow_lids", "brow_raise", "warm_smile", "soft_concern", "brief_surprise", "head_tilt", "still", "firm"],
+  "reactions": ["nod", "double_nod", "slow_lids", "brow_raise", "warm_smile", "soft_concern", "brief_surprise", "head_tilt", "still", "firm", "focused"],
   "emotions": ["neutral", "glad", "serious", "surprised", "curious"],
   "phases": ["listening", "thinking", "speaking"],
   "clocks": ["input", "output"],

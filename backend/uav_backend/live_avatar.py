@@ -335,6 +335,13 @@ class LiveAvatarError(RuntimeError):
     code = "lost"   # "face": this server cannot show the avatar that was called
 
 
+def with_points_of(hello: dict | None, shown: dict) -> dict | None:
+    """The page gets the hello. Where the face is in the clips ("points", frontend/src/session/steer.ts) belongs to the face that is shown now, not to the one the server began with."""
+    if not hello or not shown.get("ok") or ("points" not in hello and "points" not in shown):
+        return hello
+    return {**{k: v for k, v in hello.items() if k != "points"}, **({"points": shown["points"]} if shown.get("points") else {})}
+
+
 class StreamingAvatarClient:
     live = True
 
@@ -557,6 +564,7 @@ class StreamingAvatarClient:
                         self.hello = {**ev, "small_pictures": True} if self.lane else ev  # asks the page what it can play
                     elif ev.get("type") == "avatar":
                         self.held, self.shown = not ev.get("ok"), ev
+                        self.hello = with_points_of(self.hello, ev)
                         continue
                     self.on_event(ev)
                 elif typ == b"P":

@@ -126,7 +126,7 @@ class Mixed(Voiced):
         from .brain import _HEARD_WRONG
         for written, said in _HEARD_WRONG:  # the greeting comes as it is written
             text = written.sub(said, text)
-        return text
+        return super().as_said(text)
 
     def _say(self, text: str, cancel=None, rate_scale: float = 1.0):
         return self.make(self.as_said(text), cancel, rate_scale)
@@ -138,7 +138,11 @@ class Mixed(Voiced):
             waited = (time.perf_counter() - asked) * 1000
             if not free:
                 return np.empty(0, np.float32), waited
-            sound = self.tts.k.create(speech_pronunciation(text), voice=self.style, speed=SPEED[kind_of(text)] * rate_scale, lang="en-us")[0]
+            written, sounds = speech_pronunciation(text), {}
+            if not text.isascii():  # Hindi letters come only with the part `languages`; a worker without speakable.py never gets here
+                from .speakable import for_kokoro
+                written, sounds = for_kokoro(written, self.tts.k)
+            sound = self.tts.k.create(written, voice=self.style, speed=SPEED[kind_of(text)] * rate_scale, lang="en-us", **sounds)[0]
         return as_loud(warmer(trimmed(np.asarray(sound, np.float32)))), waited
 
     def rest(self, before: str) -> float:
@@ -204,6 +208,13 @@ class Laid(Voiced):
 
 def choose(settings, profile, tts, cards: frozenset[str], log=print) -> Voiced:
     """The voice of this avatar. What is not possible is said in the log, and he keeps the voice he had."""
+    voice = _chosen(settings, profile, tts, cards, log)
+    if "languages" in getattr(settings, "interaction", ()):
+        voice.hindi = getattr(voice, "other", voice).hindi = True
+    return voice
+
+
+def _chosen(settings, profile, tts, cards: frozenset[str], log) -> Voiced:
     what, setting = settings.voices.get(profile.id, "").strip(), f"VOICE_{profile.id.upper()}"
     way, _, name = what.partition(":")
     name, _, rest = name.partition("+")

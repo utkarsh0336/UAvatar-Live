@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 
 from ..contract import Avatar, Cue, Lesson
 from ..contract.models import Reaction
-from . import rules, turns
+from . import interaction, rules, turns
 
 ON = "TRAINER_REACTIONS"
 REST, REST_SURE, REST_LARGE, REST_BODY, REST_PRAISE, SAME = 1.4, 0.2, 3.0, 6.0, 2.5, 9.0  # seconds from one reaction to the next: any, one whose words are clear (it may follow a nod at
@@ -37,10 +37,12 @@ SMALL = {"nod": "slow_lids", "double_nod": "slow_lids", "head_tilt": "slow_lids"
 SMALL_MOST = 0.3
 SHAPE = {  # milliseconds: comes, stays, goes; and how strong
     "nod": (180, 120, 320, 0.4), "double_nod": (180, 420, 360, 0.45), "slow_lids": (160, 120, 260, 0.3), "brow_raise": (160, 500, 360, 0.4), "warm_smile": (260, 1300, 700, 0.5),
-    "soft_concern": (320, 1600, 700, 0.45), "brief_surprise": (140, 450, 420, 0.5), "head_tilt": (300, 900, 500, 0.35), "still": (200, 300, 400, 0.2), "firm": (280, 1100, 500, 0.4)}
+    "soft_concern": (320, 1600, 700, 0.45), "brief_surprise": (140, 450, 420, 0.5), "head_tilt": (300, 900, 500, 0.35), "still": (200, 300, 400, 0.2), "firm": (280, 1100, 500, 0.4),
+    "focused": (300, 2200, 1100, 0.45)}
 # What comes nearest to it in expressions.json; the first one that this avatar has. None of them: his calm look
 LOOKS = {"nod": ("go_on", "yes"), "double_nod": ("yes", "go_on"), "slow_lids": ("neutral",), "brow_raise": ("waiting",), "warm_smile": ("smile",), "soft_concern": ("serious",),
-         "brief_surprise": ("surprise", "waiting"), "head_tilt": ("listening",), "still": (), "firm": ("serious",)}
+         "brief_surprise": ("surprise", "waiting"), "head_tilt": ("listening",), "still": (), "firm": ("serious",),
+         "focused": ("listening",)}  # attentive, for a difficulty with the matter; "serious" is a caring look and would say too much
 BODY = {"nod": ("listen_3", "listen_8"), "double_nod": ("listen_4",)}  # "I am following you"; a tilt takes one of the neutral movements of listening
 
 GRAVE = re.compile(r"\b(died|dies|dead|death|deaths|dying|killed|murdered|funeral|hospital|ill|sick|hurt|injured|wounded|victims?|war|wars|starved|lost (my|his|her|their|our) "
@@ -57,7 +59,7 @@ NOT_KNOWN = re.compile(r"\b(i do not know|do not tell me|no good words)\b", re.I
 
 
 def on() -> bool:
-    return os.environ.get(ON, "") == "1"
+    return os.environ.get(ON, "") == "1" or "listen" in interaction.parts()  # who listens with his face reacts with it too
 
 
 @dataclass(frozen=True)
@@ -229,6 +231,22 @@ class Manner:
         self.heard = text or self.heard
         want = to_student(text, self.before, answering, self.after_grave > 0)
         return self._take(want, "listening", at, samples, turns.RATE, pose, unchecked=answering and "glad" not in {e for _, e in want.some} and turns.kind(text) not in ("slower", "again", "not_clear"))
+
+    def listens(self, m: dict, at: float, pose: str, unchecked: bool = False) -> Reaction | None:
+        """What clauses.py has chosen while the student still speaks, as this avatar can show it. The rules of a teacher stand above it: no praise for an answer that nobody has checked, nothing
+        cheerful in a serious lesson, at the board only the face. When and how often is decided there already."""
+        reaction, writes, serious = m["reaction"], pose.startswith("write") or pose == "turned", self.mood == "serious"
+        if reaction in PRAISE and unchecked:
+            reaction = "slow_lids"
+        reaction = SMALL.get(reaction, reaction) if writes else reaction
+        if reaction in CHEERFUL and (serious or self.after_grave):
+            return None
+        self.last, self.last_at = reaction, at
+        if reaction in LARGE:
+            self.large_at = at
+        return Reaction(**m | {"reaction": reaction, "emotion": "serious" if serious and m["emotion"] in ("glad", "surprised") else m["emotion"],
+                               "intensity": min(m["intensity"], SMALL_MOST) if writes else m["intensity"], "expression": look(reaction, self.mood, self.has, "listening"),
+                               "movement": "" if writes else self._body(reaction, "listening", at, pose, None)})
 
     def thinks(self, at: float, samples: int, pose: str) -> Reaction | None:
         return self._take(Want((("slow_lids", "neutral"),), "pause", 0.4), "thinking", at, samples, turns.RATE, pose)

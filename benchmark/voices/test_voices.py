@@ -53,6 +53,7 @@ class Sound(unittest.TestCase):
 class Hearing(unittest.TestCase):
     def test_one_way_to_write_it(self):
         self.assertEqual(plain("Thirty-two millimetres, 20-gauge; it's 5ml."), plain("32 mm 20G, it is 5 milliliters"))
+        self.assertEqual(plain("Forty kilometres on foot?"), plain("40 kilometers on foot."))
 
     def test_a_code_counts_only_with_every_sign(self):
         text, must = "The code is 7QX415.", [["7QX415"]]

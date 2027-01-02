@@ -135,6 +135,9 @@ def left_of(word: str, book: dict, step: str = "d") -> float:
     """What the wall of this word (from the private file) still allows: all its runs together stay inside it."""
     if why := cloud.in_order(book, step, word):
         raise cloud.Refused(why)
+    if step == "t":
+        cloud.settle(step, word)
+        book = cloud.ledger()
     most = cloud.walls()["STEPS"].get(f"{step}_{word}")
     if not most:
         raise cloud.Refused(f"The wall of this run (steps.{step}_{word}) is not in the private walls file: nothing starts without it.")

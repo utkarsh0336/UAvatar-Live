@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import re
 import subprocess
 import threading
 import time
@@ -82,6 +83,14 @@ def heard(answer: dict) -> np.ndarray:
         return np.frombuffer(f.readframes(f.getnframes()), "<i2").astype(np.float32) / 32768
 
 
+def spoken_at_all(sound: np.ndarray, text: str) -> bool:
+    """Of 420 sentences that VoxCPM2 was told how to say, one came back as 3.8 s of silence (2 January 2027). A caller must never get that, nor a sentence that was cut off after a word."""
+    step = RATE // 50
+    loud = np.sqrt(np.square(sound[:len(sound) // step * step].astype(np.float64)).reshape(-1, step).mean(1)) if len(sound) >= step else np.zeros(1)
+    voiced = float((loud > max(.003, .05 * loud.max())).sum()) / 50
+    return voiced >= max(.15, .025 * len(re.sub(r"\W", "", text)))  # seconds with a voice. The quickest good sentence of 1,114 had 0.04 for each letter
+
+
 class Expressive(Voiced):
     here_only = True  # the worker on the card does not have it
 
@@ -105,10 +114,13 @@ class Expressive(Voiced):
     def _make(self, text: str, within: float) -> np.ndarray:
         if within <= 0:
             raise TimeoutError
-        answer = self.program.ask({"say": text, "about": ABOUT.get(kind_of(text), "calm and clear"), "like": self.like, "seed": self.seed, "within": within}, within)
+        answer = self.program.ask({"say": self.as_said(text), "about": ABOUT.get(kind_of(text), "calm and clear"), "like": self.like, "seed": self.seed, "within": within}, within)
         if "wav" not in answer:
             raise RuntimeError(str(answer.get("error", ""))[:80])
-        return heard(answer)
+        sound = heard(answer)
+        if not spoken_at_all(sound, text):
+            raise RuntimeError("no voice in the sound")
+        return sound
 
     def _say(self, text: str, cancel=None, rate_scale: float = 1.0):
         """`rate_scale` is not used: the manner is in the sound."""

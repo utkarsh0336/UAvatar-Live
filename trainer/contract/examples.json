@@ -1314,7 +1314,10 @@
   "source": "answer_text",
   "answer": "call3",
   "expression": "waiting",
-  "movement": ""
+  "movement": "",
+  "line": null,
+  "rev": null,
+  "stable": null
  },
  "SideNote": {
   "type": "side_note",
