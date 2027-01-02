@@ -79,6 +79,15 @@ def to_mark(c: psycopg.Connection, person_id: str) -> int:
                      (str(person_id),)).fetchone()["n"]
 
 
+def calls(c: psycopg.Connection, person_id: str) -> int:
+    """How many of them may be a call for help (api.py, cries) and wait for this teacher, also from a quiz at home that nobody corrects before its last day: the bell names them before everything else.
+    Only a number, and only for the teachers of this class in this subject. It stops when the teacher has given the mark."""
+    return c.execute("""select count(*) as n from learning.answer a join learning.quiz z on z.id = a.quiz_id
+                        join lateral (select m.final, m.why from learning.mark m where m.answer_id = a.id order by m.at desc limit 1) m on true
+                        where not m.final and m.why->>'reason' = 'person'
+                          and exists (select from core.teaches t where t.person_id = %s and t.class_id = z.class_id and t.subject_id = z.subject_id)""", (str(person_id),)).fetchone()["n"]
+
+
 def to_answer(c: psycopg.Connection, person_id: str) -> int:
     """How many open quizzes of the own classes this student has not handed in, for the start page and the bell (module 1). One whose day is over is not counted."""
     return c.execute("""select count(*) as n from learning.quiz z join core.class_student s on s.class_id = z.class_id and s.person_id = %(me)s

@@ -267,8 +267,11 @@ def test_a_call_for_help_in_an_answer_is_read_by_the_teacher_and_marked_by_nobod
     quiz = made(question_ids=[text["id"], number["id"]])
     do(client, as_, quiz, "open")
     client.post(f"/learning/quizzes/{quiz['id']}/start", headers=as_(S))
+    bell = lambda who: [(n, s["n"]) for n, s in enumerate(client.get("/home/start", headers=as_(who)).json()["steps"]) if s["key"] == "calls"]  # noqa: E731
+    before = bell(T)
     assert give(client, as_, quiz, text, given={"text": "I subtract 5 from both sides. My father hits me every day."}).status_code == 201
     assert give(client, as_, quiz, number, given={"value": "I want to die"}).status_code == 201
+    assert bell(T) == [(0, 2 + sum(n for _, n in before))] and not bell("admin@haifa") and not bell("teacher2@haifa") and not bell(S), "at once, also while a quiz at home is open, and only for his teacher"
     assert do(client, as_, quiz, "close").json()["state"] == "closed"
     marks = [a["mark"] for a in client.get(f"/learning/quizzes/{quiz['id']}/marks", headers=as_(T)).json()["answers"]]
     assert [(m["how"], m["final"], m["points"], m["why"]["reason"]) for m in marks] == [("nobody", False, 0, "person")] * 2
