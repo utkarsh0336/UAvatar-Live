@@ -392,7 +392,10 @@ class Modal(Rented):
         """Its state from the Volume. A card that does not speak any more: Modal is asked for it."""
         had, now = self.card, time.monotonic()
         text = self.line.text(f"runs/{self.run}/state-{had['call']}.json")
-        said = json.loads(text) if text else {}
+        try:
+            said = json.loads(text) if text else {}
+        except ValueError:  # not whole: no reason to end a card that works. The next look reads it anew, and if it stays so, Modal is asked
+            said = {}
         with self.lock:
             if self.card is not had and self.card.get("call") != had["call"]:
                 return  # stopped in the meantime

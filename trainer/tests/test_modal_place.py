@@ -5,6 +5,8 @@ from __future__ import annotations
 import io
 import json
 import os
+import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -324,6 +326,38 @@ class WhatTheCardDoes(unittest.TestCase):
 
         self.assertEqual({kind for kind in REAL if not card.machine_for(kind)}, set())
         self.assertEqual(sum(len(kinds) for kinds in card.TAKES.values()), len({k for kinds in card.TAKES.values() for k in kinds}))
+
+
+class TheStateOfTheCard(unittest.TestCase):
+    def test_two_who_write_it_at_once_never_leave_a_file_of_both(self) -> None:
+        """The card tells its state from its work and from a thread beside it. Both wrote into one side file: now and then the PC read "Extra data" and ended a run that was well."""
+        with tempfile.TemporaryDirectory() as room:
+            file, ends, faults = Path(room) / "state-1.json", threading.Event(), []
+
+            def writes(said: dict) -> None:
+                while not ends.is_set():
+                    try:
+                        card.put(file, said)
+                    except FileNotFoundError as e:  # the other one took the side file away
+                        faults.append(e)
+                    except PermissionError:  # Windows, while it is read: the next time takes it along
+                        pass
+
+            both = [threading.Thread(target=writes, args=({"state": "x" * n},)) for n in (20, 4000)]
+            for t in both:
+                t.start()
+            until = time.monotonic() + 1.5
+            while time.monotonic() < until:
+                try:
+                    json.loads(file.read_text("utf-8"))
+                except ValueError as e:
+                    faults.append(e)
+                except OSError:
+                    pass
+            ends.set()
+            for t in both:
+                t.join(10)
+            self.assertEqual(faults, [])
 
 
 class Killed(ModalHere, Programs):

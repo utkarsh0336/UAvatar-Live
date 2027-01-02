@@ -11,7 +11,7 @@ import { chromium } from "playwright-core";
 
 const [portrait, out = "verify-out/seams", name = "Jarvis", dist = "dist"] = process.argv.slice(2);
 if (!portrait) throw new Error("which portrait?");
-const OUT = resolve(out), PORT = Number(process.env.PORT ?? 8951), PLAIN = !!process.env.PLAIN, made = name === "Jarvis"; // Nancy is a real person: her pictures stand still
+const OUT = resolve(out), PORT = Number(process.env.PORT ?? 8951), PLAIN = !!process.env.PLAIN, made = ["Jarvis", "Nancy"].includes(name); // both were made by AI, so their picture may be bent; that of a real person never
 const [width, height] = (process.env.SIZE ?? "1280x800").split("x").map(Number);
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

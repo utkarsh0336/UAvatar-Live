@@ -239,7 +239,7 @@ function Call({ avatar, video, stream, micGone, onMic, callS, sees, tongue, begi
     setCues(s.cues);
     if (s.live) {
       slot.current?.appendChild(s.live.canvas);
-      s.live.match = new Match(avatar.portraitUrl, avatar.live, !!avatar.alive?.head); // `head` is measured for made-up people only: no picture of a real person is bent
+      s.live.match = new Match(avatar.portraitUrl, avatar.live, !!avatar.alive?.bends); // only made-up people: no picture of a real person is bent
       s.live.onFace = setFace;
     }
     const times = measuring() ? new Measure(avatar.name, device(navigator.userAgent), new Date().toLocaleString("en-GB")) : null;

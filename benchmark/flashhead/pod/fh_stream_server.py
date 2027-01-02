@@ -8,6 +8,7 @@ one unbroken motion stream.
 
   backend -> server: B {"turn"} | A <u32 turn><u32 seq> PCM16 16 kHz | E {"turn"} | C {"turn"} | P {...} | S {...}
                      B {"turn","hold":true}  (when hello says "can_hold"): it is drawn at once, but the listening pictures go on until G {"turn"}; after C nobody ever saw it
+                     B {"turn","settles":true}  (when hello says "can_settle"): after its last picture come up to 14 more, drawn in silence, numbered on
                      B {"turn","mood":"serious"}  (when hello says "can_feel"): he speaks from his picture with that face, if he has one (portrait_serious.png)
                      Y <20 bytes name> PCM16  the first sound of a sentence that is said often, B {"turn","begin": the name in hex} when it begins an answer
                      (only when hello says "can_keep", see --keep)
@@ -605,6 +606,7 @@ class Wire:
 
 
 class Session:
+    SETTLES = 14  # so many pictures after the last word at most, for a page that asked for them (B "settles"). Nothing is drawn for them: they are the rest of the last 28
     IDLE_LOW = 12  # generate the next idle chunk when fewer frames than this are queued (keeps idle latency low)
 
     def __init__(self, conn: socket.socket, fh: FlashHead, args):
@@ -695,7 +697,7 @@ class Session:
                             continue
                         self.pending = {"turn": msg["turn"], "audio": np.zeros(0, np.int16), "end": False, "k": 0, "seen": False,
                                         "pos": 0, "t_begin": time.time(), "t_first_audio": None,
-                                        "emotion": msg.get("emotion"), "batches": [], "hold": bool(msg.get("hold")), "held_ms": 0.0, "before": None, "begin": msg.get("begin"), "mood": str(msg.get("mood") or "")}
+                                        "emotion": msg.get("emotion"), "batches": [], "hold": bool(msg.get("hold")), "held_ms": 0.0, "before": None, "begin": msg.get("begin"), "mood": str(msg.get("mood") or ""), "settles": bool(msg.get("settles"))}
                         self.lock.notify_all()
                 elif typ == b"A":
                     turn = struct.unpack("<II", p[:8])[0]
@@ -885,7 +887,7 @@ class Session:
                     return
                 st["seen"] = True
                 self.idle_q.clear()
-        tail, send, k0 = [], [], st["k"]
+        tail, send, k0 = [], [], st["k"]  # tail: what the model drew after the last word, already in silence: it closes the mouth itself
         for i, f in enumerate(frames):
             k = k0 + len(send)
             if total is not None and k >= total:
@@ -912,6 +914,16 @@ class Session:
                 return
             st["k"] += 1
         st["batches"].append([len(frames), round(tgen * 1000, 1)])
+        ends = tail[:self.SETTLES] if st["settles"] else []
+        for i, jb in enumerate(self.enc_many(ends)):  # the page shows them after the sound, so that his face does not stop with the last word
+            if st["turn"] in self.cancelled:
+                return
+            try:
+                self.frame(1, st["turn"], total + i, jb)
+            except OSError:
+                self.alive = False
+                return
+        tail = tail[len(ends):] or ends[-1:]
         if tail and self.lib is not None:  # speech -> idle crossfade, encoded here (off the pacer)
             with self.lock:
                 self.xfading = True
@@ -987,6 +999,7 @@ class Session:
                        idle=self.idle_source, load_s=self.fh.load_s,
                        can_hold=True, **({"can_keep": True} if self.begins is not None else {}), first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s,
                        **({"wire": "h264"} if self.wire is not None else {}), **({"can_change": True} if self.avatars is not None else {}),
+                       can_settle=True,
                        **({"can_feel": True, "moods": sorted(getattr(self.fh, "moods", ()))} if hasattr(self.fh, "feel") else {}),
                        **({"can_react": True} if getattr(self.lib, "can_react", False) else {}), **self._points(), **capability)
         except OSError:

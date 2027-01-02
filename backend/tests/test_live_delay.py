@@ -242,12 +242,14 @@ class Laid(unittest.TestCase):
 class Early(unittest.TestCase):
     """The face draws before it is sure that the caller has finished, and nobody hears or sees it before that."""
 
-    def begin(self, can_hold=True, mood="", **face):
+    def begin(self, can_hold=True, mood="", stop=None, **face):
         did = []
         *_, conv = in_video(SimpleNamespace(close=lambda *_: None, heartbeat=lambda *_: None))
-        note = lambda name: lambda *a, **k: did.append((name, a[0], *(["hold"] if k.get("hold") else []), *([k["mood"]] if "mood" in k else [])))  # noqa: E731
+        note = lambda name: lambda *a, **k: did.append((name, a[0], *(["hold"] if k.get("hold") else []), *([k["mood"]] if "mood" in k else []), *(["settles"] if k.get("settles") else [])))  # noqa: E731
         conv.avatar = conv.live_avatar = SimpleNamespace(hello={"fake": True}, name="fake", can_hold=can_hold, close=lambda: None, **face,
                                                          **{n: note(n) for n in ("begin_turn", "push_audio", "go", "end_turn", "cancel")})
+        if stop is not None:
+            conv.inter = SimpleNamespace(stop=stop, quick=False, before_answer=lambda *a, **k: None)
         sent, send = [], conv.ws.send_bytes
         conv.ws.send_bytes = lambda b: (did.append(("sound", 0)), sent.append(b), send(b))
         with conv.lock:
@@ -273,6 +275,14 @@ class Early(unittest.TestCase):
     def test_the_face_hears_of_a_serious_word_if_it_can(self):
         for mood, can_feel, want in (("serious", True, ["hold", "serious"]), ("serious", False, ["hold"]), ("glad", True, ["hold"])):
             conv, turn, t, did = self.begin(mood=mood, can_feel=can_feel)
+            conv.drop_speculative()
+            t.join(5)
+            self.assertEqual(did[0], ("begin_turn", turn.turn_id, *want))
+
+    def test_the_face_comes_to_rest_by_itself_if_it_can_and_the_page_wants_it(self):
+        for stop, can_settle, want in ((True, True, ["hold", "settles"]), (True, False, ["hold"]), (False, True, ["hold"]), (None, True, ["hold"])):
+            conv, turn, t, did = self.begin(stop=stop, can_settle=can_settle)
+            conv.inter = None
             conv.drop_speculative()
             t.join(5)
             self.assertEqual(did[0], ("begin_turn", turn.turn_id, *want))

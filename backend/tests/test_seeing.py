@@ -110,6 +110,8 @@ class TheSigns(unittest.TestCase):
         self.assertEqual(said, seeing.REMARKS)
 
     def test_gone_during_an_answer(self):
+        says(self.sight, ("here", 0.9, 5))
+        self.next(speaking=True)
         says(self.sight, ("gone", 0.8, 3))
         self.assertIsNone(self.next(speaking=True), "perhaps he only bent down")
         says(self.sight, ("gone", 0.8, 4))
@@ -121,7 +123,25 @@ class TheSigns(unittest.TestCase):
         self.assertEqual(self.next(), ("say", seeing.GO_ON))
         self.assertEqual(self.sight.meant("Yes, go ahead."), "Can you repeat that, please?")
 
+    def test_who_was_never_seen_or_has_just_spoken_is_not_gone(self):
+        """The owner's call of 2 January 2027: an answer ended after its first sentence, and nobody had interrupted it."""
+        says(self.sight, ("gone", 0.8, 9))
+        self.assertIsNone(self.next(speaking=True), "the camera has found nobody in the whole call: that says nothing")
+        says(self.sight, ("here", 0.9, 2))
+        self.next()
+        says(self.sight, ("gone", 0.8, 4))
+        self.assertIsNone(self.next(speaking=True, spoke_s=5), "his voice was heard five seconds ago")
+        says(self.sight, ("gone", 0.8, 40))
+        self.assertIsNone(self.next(speaking=True, spoke_s=20), "he spoke while the camera said that nobody is there, so the camera is wrong, also in a long answer")
+        self.assertIsNone(self.next(spoke_s=21), "nothing is said to nobody")
+        says(self.sight, ("here", 0.9, 1))
+        self.assertIsNone(self.next(), "nobody is welcomed back who was never away")
+        says(self.sight, ("gone", 0.8, 4))
+        self.assertEqual(self.next(speaking=True, spoke_s=20), ("finish", ""), "he went after he had spoken")
+
     def test_gone_for_a_moment_is_not_mentioned(self):
+        says(self.sight, ("here", 0.9, 5))
+        self.next()
         says(self.sight, ("gone", 0.8, 3))
         self.next()
         self.clock.t += 2
@@ -264,6 +284,7 @@ class ACall(unittest.TestCase):
         conv, stt, _ = call()
         conv.spoke_until = time.perf_counter() - 20
         conv.sight.clock = clock = Clock()
+        conv.on_message({"type": "sees", "on": True, "signs": [["here", 0.9, 5]]})
         conv.on_message({"type": "sees", "on": True, "signs": [["gone", 0.8, 5]]})
         clock.t += 10
         conv.on_message({"type": "sees", "on": True, "signs": [["here", 0.9, 1]]})

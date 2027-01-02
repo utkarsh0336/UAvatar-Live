@@ -412,6 +412,10 @@ class StreamingAvatarClient:
         return bool((self.hello or {}).get("can_hold"))
 
     @property
+    def can_settle(self) -> bool:
+        return bool((self.hello or {}).get("can_settle"))
+
+    @property
     def can_feel(self) -> bool:
         return bool((self.hello or {}).get("can_feel"))
 
@@ -446,10 +450,11 @@ class StreamingAvatarClient:
     def _pcm(audio_24k: np.ndarray) -> bytes:
         return (np.clip(resample_24k_to_16k(audio_24k), -1, 1) * 32767).astype("<i2").tobytes()
 
-    def begin_turn(self, turn_id: int, emotion: str, hold: bool = False, begin: str = "", mood: str = "") -> None:
+    def begin_turn(self, turn_id: int, emotion: str, hold: bool = False, begin: str = "", mood: str = "", settles: bool = False) -> None:
         """`hold` (only where can_hold is true): the caller may still go on. The face server draws already, but he goes on listening until go(); after cancel() nobody ever saw it.
-        `mood` (only where can_feel is true): "serious", and he speaks with that face, if there is a picture of it."""
-        self._send(b"B", json.dumps({"turn": turn_id, "emotion": emotion, **({"hold": True} if hold else {}), **({"begin": begin} if begin else {}), **({"mood": mood} if mood else {})}).encode())
+        `mood` (only where can_feel is true): "serious", and he speaks with that face, if there is a picture of it.
+        `settles` (only where can_settle is true): the pictures after the last word are sent too, as far as they are drawn anyway."""
+        self._send(b"B", json.dumps({"turn": turn_id, "emotion": emotion, **({"hold": True} if hold else {}), **({"begin": begin} if begin else {}), **({"mood": mood} if mood else {}), **({"settles": True} if settles else {})}).encode())
 
     def go(self, turn_id: int) -> None:
         self._send(b"G", json.dumps({"turn": turn_id}).encode())

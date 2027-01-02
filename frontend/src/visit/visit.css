@@ -266,6 +266,9 @@
   visibility: visible;
   transition-delay: 0s;
 }
+.vs-call__alive[data-on="true"] ~ .vs-call__live canvas[data-gone] {
+  transition-delay: 0s;
+}
 /* Its edge melts into the still room around it: slowly at both ends of the way (smoothstep over 11 % left and right, 14 % below, 1.5 % on top), for the eye finds the corner of a
    straight ramp. A small picture and no gradient: with so many steps the graphics card first had to build a gradient, 0.3 s without a picture just when he begins to speak. */
 .vs-call__live--part {

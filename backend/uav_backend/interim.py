@@ -22,6 +22,7 @@ KEEP_S = 2.5  # ...so that so much is left, at the end of a sure word
 MOST_S = 10.0  # and if nothing is sure, it is cut here all the same
 AGAIN_S = 0.2  # so much new sound before the next look
 REST = 0.5  # a slow computer rests half as long as it has worked, so that the ear never takes a whole processor
+LATE = 3  # so often in a row the ear at the GPU may not answer at all. One late answer, at the start of the video, once took it away for a whole call: interruptions then needed 2 s instead of 0.7
 SLOW_S = 1.2  # an ear that needs so long for a look is no help: the face would answer what was said long ago
 SURE, SURE_AFTER_S = 0.9, 0.2  # a word of which the ear is so sure, and after which so much was heard, does not wait for the next look
 
@@ -124,7 +125,7 @@ class RollingEar:
         self.over = False
         self.at, self.rev, self.heard = None, 0, 0  # the present line, its guesses, and how much of it was heard for the last one
         self.took: list[float] = list(self.lately.get(self.here, ()))  # seconds of the last looks; a new call knows from the one before how fast this ear is
-        self.slow, self.rest = 0, REST
+        self.slow, self.rest, self.late = 0, REST, 0
         self.thread = threading.Thread(target=self._run, daemon=True, name="rolling-ear")
         self.thread.start()
 
@@ -135,7 +136,7 @@ class RollingEar:
 
     def use(self, ear) -> None:
         """Another ear from the next look on: the one at the GPU when the video begins, the one of this computer when it is gone. None: no guesses."""
-        old, self.ear, self.at, self.slow = self.ear, ear, None, 0
+        old, self.ear, self.at, self.slow, self.late = self.ear, ear, None, 0, 0
         if ear is not None and isinstance(old, Here) != isinstance(ear, Here):
             self.took = list(self.lately.get(self.here, ()))  # the seconds of the other ear say nothing about this one
         if old is not None and old is not ear:
@@ -164,8 +165,15 @@ class RollingEar:
                 if not ear.ready:
                     ear.open()
                 took = self.once(ear)
+                self.late = 0 if took else self.late
             except Exception as e:  # noqa: BLE001  the call goes on with the last ear alone, as before
                 if self.ear is ear and not self.over:
+                    self.late += 1 if ear.ready else 2  # no line at all: once more, then it is gone
+                    if not self.here and isinstance(e, OSError) and self.late < LATE:  # the line, not the ear: it is opened anew
+                        ear.ready, self.at = False, None
+                        self.log(f"the ear at the GPU did not answer ({type(e).__name__}): asked again")
+                        self.news.set()
+                        continue
                     other = None if self.here or isinstance(e, OldWorker) else self.instead()
                     self.log(f"{'the ear of this computer guesses now' if other else 'no guesses while he speaks'}: {type(e).__name__}: {str(e)[:120]}")
                     self.use(other)

@@ -72,7 +72,7 @@ def complete(folder: Path) -> bool:
 
 
 def put(file: Path, said: dict) -> None:
-    part = file.with_name(file.name + ".part")
+    part = file.with_name(f"{file.name}.{os.getpid()}-{threading.get_ident()}.part")  # one for each who writes: two in the same one made a file of both
     part.write_text(json.dumps(said), "utf-8")
     move(part, file)
 
@@ -105,12 +105,13 @@ def serve(root: Path, call: str, machine: str, idle: float, over: Callable[[], b
     jobs.mkdir(parents=True, exist_ok=True)
     results.mkdir(parents=True, exist_ok=True)
     now = {"state": "free", "job": "", "worked": 0.0, "done": [], "call_id": os.environ.get("TRAINER_CALL_ID", "")}  # Modal's number of this call: the PC may have lost it
-    began, ended = [time.monotonic()], threading.Event()
+    began, ended, one = [time.monotonic()], threading.Event(), threading.Lock()
 
     def tell() -> None:
         """Its state, and everything that is finished, onto the Volume. If that fails once, the work goes on and the next time takes it along."""
         try:
-            put(state, now | {"worked": round(time.monotonic() - began[0], 1) if now["job"] else 0.0, "seconds": round(used(), 1), "at": time.time(), "machine": machine})
+            with one:  # the thread beside the work tells it too, and the later word is the one that stays
+                put(state, now | {"worked": round(time.monotonic() - began[0], 1) if now["job"] else 0.0, "seconds": round(used(), 1), "at": time.time(), "machine": machine})
             commit()
         except Exception as e:  # noqa: BLE001
             print(f"The Volume was not written: {type(e).__name__}", flush=True)

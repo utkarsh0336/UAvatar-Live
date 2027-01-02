@@ -106,11 +106,12 @@ export const toward = (from: number[], to: number[], much: number): number[] => 
 const BEND = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 color;
-uniform sampler2D picture, photo, way; uniform float much; // 0 the photo, 1 the picture
+uniform sampler2D picture, photo, way; uniform float much, lips; // 0 the photo, 1 the picture; at the mouth it may be further than elsewhere
 ${CRISP}
 void main() {
-  vec2 w = texture(way, uv).xy;
-  color = vec4(mix(look(photo, uv - much * w), look(picture, uv + (1. - much) * w), smoothstep(.3, .7, much)), 1.);
+  vec2 w = texture(way, uv).xy, d = (uv - vec2(.5, .49)) / vec2(.17, .11);
+  float m = mix(much, lips, exp(-dot(d, d)));
+  color = vec4(mix(look(photo, uv - m * w), look(picture, uv + (1. - m) * w), smoothstep(.3, .7, m)), 1.);
 }`;
 const VERTEX = `#version 300 es
 in vec2 at; out vec2 uv;
@@ -273,8 +274,8 @@ export class Match {
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, now);
   }
 
-  /** `much` 0: the photo, 1: the picture, and between them one face on its way. */
-  between(picture: Picture, way: Float32Array, much: number): Picture {
+  /** `much` 0: the photo, 1: the picture, and between them one face on its way. `lips`: how far the mouth is, when it closes before the head comes to rest. */
+  between(picture: Picture, way: Float32Array, much: number, lips = much): Picture {
     if (!this.bend || !this.bends) return picture;
     const { g, at } = this.bend, n = Math.sqrt(way.length / 2);
     g.activeTexture(g.TEXTURE2);
@@ -282,6 +283,7 @@ export class Match {
     g.activeTexture(g.TEXTURE0);
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, picture as TexImageSource);
     g.uniform1f(at("much"), much);
+    g.uniform1f(at("lips"), lips);
     g.drawArrays(g.TRIANGLES, 0, 3);
     return g.canvas as HTMLCanvasElement;
   }

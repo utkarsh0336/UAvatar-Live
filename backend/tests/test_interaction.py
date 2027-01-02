@@ -159,6 +159,41 @@ class TheRollingEar(unittest.TestCase):
         self.assertEqual(heard, sorted(set(heard)))
         self.assertEqual([g.rev for g in told], list(range(1, len(told) + 1)))
 
+    def test_one_late_answer_of_the_ear_at_the_gpu_does_not_take_it_away(self):
+        """The owner's call of 2 January 2027: the first look timed out as the video began, and the slow ear of the computer guessed for the whole call."""
+        class Far:
+            def __init__(self, faults):
+                self.faults, self.ready, self.opened = faults, False, 0
+
+            def open(self):
+                self.ready, self.opened = True, self.opened + 1
+
+            def look(self, line, rev, x):
+                if self.faults:
+                    raise self.faults.pop(0)
+                return "stop", 4, [("stop", .9)], len(x)
+
+            def close(self):
+                pass
+
+        def guesses(faults):
+            told, lines, sound, far = [], [], [0], Far(faults)
+            ear = RollingEar(far, lambda: (1, np.zeros(sound[0], np.float32)), told.append, lines.append, again_s=.02)
+            for _ in range(12):
+                sound[0] += 640
+                ear.more()
+                time.sleep(.02)
+            time.sleep(.1)
+            still = ear.ear is far
+            ear.close()
+            return still, len(told), far.opened, lines
+        late = lambda: TimeoutError("timed out")  # noqa: E731
+        still, told, opened, lines = guesses([late(), late()])
+        self.assertTrue(still and told, lines)
+        self.assertEqual((opened, sum("asked again" in x for x in lines)), (3, 2), "the line is opened anew each time")
+        self.assertFalse(guesses([late(), late(), late()])[0], "three in a row: it is gone")
+        self.assertFalse(guesses([RuntimeError("the ear broke")])[0], "a fault of the ear itself is no late answer")
+
     def test_a_fault_ends_the_guesses_and_nothing_else(self):
         t = Talk(("listen",), said(.5, "what is the shelf life of the brisk syringe"), live=True)
         t.ear.partial = lambda x: 1 / 0
@@ -763,7 +798,7 @@ class AtTheGpu(unittest.TestCase):
     def worker(self, script, module=None, **more):
         ear = self.Ear(script, **more)
         w = module or worker()
-        door = socket.create_server(("127.0.0.1", 0))
+        door = self.door = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(door.close)
         self.lines = []
 
@@ -845,18 +880,31 @@ class AtTheGpu(unittest.TestCase):
         w = worker()
         self.assertFalse(w.guesses(object()))
 
-    def test_when_the_line_breaks_this_computer_goes_on(self):
+    def breaks(self, for_good):
         ear, far = self.worker(said(.5, "we got the order but delivery is a problem"))
         t = Talk(("listen",), ORDER, live=True)
         t.conv.inter.use(far)
         self.assertTrue(t.until(lambda: t.conv.inter.rolling.ear.ready))
         t.goes(1.5)
+        if for_good:
+            at = self.door.getsockname()
+            self.door.close()
+            try:
+                socket.create_connection(at, .2).close()  # whoever waits in accept() wakes up
+            except OSError:
+                pass
         for c in self.lines:
             c.shutdown(socket.SHUT_RDWR)
         t.goes(4.7)
-        self.assertTrue(t.conv.inter.rolling.here)
+        self.assertIs(t.conv.inter.rolling.here, for_good)
         self.assertIn("focused", [m["reaction"] for m in t.sent("reaction")])
         t.over()
+
+    def test_when_the_line_is_gone_this_computer_goes_on(self):
+        self.breaks(True)
+
+    def test_when_the_line_breaks_once_the_quick_ear_stays(self):
+        self.breaks(False)
 
 
 class Measured(unittest.TestCase):

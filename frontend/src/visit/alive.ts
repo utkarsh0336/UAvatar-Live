@@ -12,6 +12,8 @@ export interface AliveMap {
   size: [number, number];
   /** The private file with the keys of the face (benchmark/liveportrait/face_keys.py). Where it is missing: today's warping if `head` and `eyes` are known, else the still picture. */
   keys?: string;
+  /** Made by AI, so his picture may be bent: the live face comes out of it and goes back into it (session/match.ts). Never for the picture of a real person. */
+  bends?: boolean;
   head?: { x: number; y: number; rx: number; ry: number; chin: number; pivot: [number, number] };
   /** From corner to corner, at seven places equally far apart: the fold above the eye, the lower edge of the upper lashes, and where they lie when the eye is closed. */
   eyes?: { left: number; right: number; lines: [number, number, number][] }[];
@@ -51,6 +53,7 @@ export interface Now {
 
 /** From the first sound of an answer to the first live picture that is shown (AlivePicture.tsx): in that time the head is back in the pose of the portrait. */
 export const COMES_S = 0.2;
+const ENDED = { much: 0.55, stays: 2.5, goes: 5, blink: [1.15, 1.7] as const }; // after his answer he looks as he spoke, and the smile of the portrait comes back slowly. He blinks when he has finished, as people do
 const KEPT = 0.65; // as serious as portrait_serious.png on the face server
 const NOD_GAP_S = 2.6;
 const EYE_DEG = 17; // so far do the eyes turn at 1
@@ -195,6 +198,8 @@ export class Life {
   private mood: Mood = "neutral";
   private glad = new Settle();
   private serious = new Settle();
+  private ended = new Settle(); // so much of the calm look with which he spoke is still there
+  private endedAt = Infinity;
   private kept = new Settle(); // so serious is he also in the pose in which the live face begins
   private brows = new Settle();
   private moodEnds = Infinity;
@@ -526,6 +531,8 @@ export class Life {
     if (was && (now.covered !== was.covered || talks !== talked)) {
       if (now.covered || talks) {
         this.free.go(0, t, talks && !talked ? COMES_S : Math.max(COMES_S, 0.26 * this.free.at));
+        this.ended.go(0, t, COMES_S);
+        this.endedAt = Infinity;
         this.calm = Infinity;
         this.dips = [];
         this.large = -1e9;
@@ -539,6 +546,11 @@ export class Life {
       } else {
         const woken = this.listens && t - this.woken < WOKEN_S;
         this.free.go(1, t, woken ? 0.5 : 1.5);
+        if (this.listens && was.covered && talked) { // he spoke with the live face
+          this.ended.go(ENDED.much, t, 0.3);
+          this.endedAt = t + ENDED.stays;
+          if (!woken) this.nextBlink = t + between(...ENDED.blink);
+        }
         this.calm = t + (woken ? 0.15 : 1);
         this.nextHead = t + between(0.9, 1.6);
         this.nextLook = t + between(1.8, 4);
@@ -657,6 +669,10 @@ export class Life {
     this.dips = this.dips.filter((d) => t < d.start + d.time);
     const nod = this.dips.reduce((sum, d) => sum + d.size * nodAt((t - d.start) / d.time, d.down) * (d.gone === undefined ? 1 : 1 - ease((t - d.gone) / OFF_S)), 0);
 
+    if (t >= this.endedAt) {
+      this.ended.go(0, t, ENDED.goes);
+      this.endedAt = Infinity;
+    }
     // Feelings come soon and go slowly.
     if (t >= this.moodEnds) {
       this.glad.go(0, t, this.goes.glad ?? between(2.4, 3.6));
@@ -735,7 +751,7 @@ export class Life {
       lookX: clamp(f * (look.x + this.tiny.x) + turn / EYE_DEG, -1, 1),
       lookY: clamp(f * (look.y + this.tiny.y) + down / EYE_DEG, -1, 1),
       glad: f * glad,
-      serious: Math.max(f * Math.max(this.serious.step(t), rest), (1 - f) * this.kept.step(t)),
+      serious: Math.max(f * Math.max(this.serious.step(t), rest), (1 - f) * this.kept.step(t), this.ended.step(t) * (1 - glad)),
       brows: brows > 1 ? 1 : brows,
       ...(lower > 0 && { lower }),
       hands: this.hands.map((h) => ({ roll: h.roll.step(t), x: h.x.step(t), y: h.y.step(t) })),

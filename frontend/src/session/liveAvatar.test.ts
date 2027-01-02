@@ -183,6 +183,44 @@ test("the end of the call: nothing stays, not even a picture that was still bein
   assert.equal(open, 0);
 });
 
+test("he has finished and listens: first the pictures after the last word, then the mouth, then the head, and he never stands still; whoever speaks meanwhile has him at once", async (t) => {
+  t.mock.method(performance, "now", () => clock * 1000);
+  /** `tail`: so many pictures come after the last word. `speaks`: the caller begins so many seconds after it. */
+  const call = async (tail: number, speaks = Infinity) => {
+    const p = player(), told: [string, number][] = [], bent: { ms: number; head: number; lips: number }[] = [], after: number[] = [];
+    let cue: (c: { type: string }) => void = () => undefined, at = Infinity;
+    Object.assign(p, { from: MIXED_FRAMES, quick: true, cues: { under: null, on: (f: typeof cue) => ((cue = f), () => (cue = () => undefined)) } });
+    p.onFace = (face) => told.push([face, (clock - at) * 1000]);
+    p.match = { bends: true, dress: (b: Picture) => b, away: () => ({ x: 0.001, y: 0 }), way: () => new Float32Array(2), ends() {}, learn() {}, dispose() {}, mayBend() {},
+      between: (b: Picture, _: unknown, head: number, lips = head) => (clock >= at && bent.push({ ms: (clock - at) * 1000, head, lips }), b) } as unknown as Match;
+    const ends = p.endTurn.bind(p);
+    p.endTurn = (turn) => { for (let i = 0; i < tail; i++) p.onFrame(frame(turn, 50 + i)); void settled().then(() => { at = clock; drawn = null; ends(turn); if (drawn && (drawn as Picture).k >= 50) after.push((drawn as Picture).k); }); };
+    await answer(p, 1, [[0.4, 2]], (k) => 0.4 + batches(k));
+    await settled();
+    for (let i = 0, said = false; i < 120; i++, clock += 1 / 60) {
+      if (!said && clock - at >= speaks) (said = true), cue({ type: "speech" });
+      drawn = null;
+      const now = waiting;
+      waiting = [];
+      now.forEach((f) => f());
+      if (drawn && (drawn as Picture).k >= 50 && !bent.length) after.push((drawn as Picture).k);
+      await settled();
+    }
+    assert.equal(open, 0, "no picture is left open");
+    assert.ok(!("melts" in p.canvas.dataset));
+    assert.ok(bent.every((b, i) => b.lips <= b.head + 1e-9 && (!i || b.head <= bent[i - 1].head)) && bent.at(-1)!.head === 0, "the mouth is never behind the head, and all the way");
+    return { after, bent, off: told.find(([face]) => face === "off")![1] };
+  };
+  const alone = await call(0), drawnAfter = await call(20), spoken = await call(0, 0.2), early = await call(20, 0.1);
+  assert.ok(alone.bent[0].ms < 20 && alone.bent.at(-1)!.ms > 700 && alone.bent.at(-1)!.ms < 1000);
+  assert.ok(alone.bent.find((b) => b.lips < 0.1)!.ms < 300, "the mouth is closed long before the head rests");
+  assert.ok(alone.bent.every((b, i) => !i || alone.bent[i - 1].head - b.head < 0.05), "no jump of the head");
+  assert.deepEqual(drawnAfter.after, Array.from({ length: 14 }, (_, k) => 50 + k)); // not more, and every one in its turn
+  assert.ok(drawnAfter.bent[0].ms < 600);
+  for (const x of [alone, drawnAfter]) assert.ok(x.off < 350, "his own face lives below it from the beginning on");
+  assert.ok(spoken.bent.at(-1)!.ms < 200 + 160 && early.bent.at(-1)!.ms < 100 + 180, `${spoken.bent.at(-1)!.ms} ${early.bent.at(-1)!.ms}`);
+});
+
 test("interrupted: the mouth begins to close with the next picture of the screen and is closed within 100 ms, in even steps; to find the way is a part of that time", async (t) => {
   t.mock.method(performance, "now", () => clock * 1000);
   for (const own of [true, false]) for (const finds of [0.002, 0.017]) for (const [hz, draws] of [[60, 0], [30, 0], [250, 0.024], [250, 0.029]]) { // the last two: a computer without a card, where one picture takes so long to draw

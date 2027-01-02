@@ -37,6 +37,7 @@ from .live_net_server import Slow
 from .visitors_server import HEARD, visitor
 
 BATCH, DRAWS_S, SIZE = 28, 1.01, 256
+TAIL = int(os.environ.get("LATE_TAIL", "0"))  # so many pictures after the last word, like a card that can settle; 0: one that cannot
 GREEN, BLUE = (30, 180, 60), (20, 60, 200)
 
 
@@ -88,7 +89,7 @@ class Face(socketserver.StreamRequestHandler):
 
     def handle(self) -> None:
         self.gate, self.turn, self.alive, self.seen, self.answers, cancelled = threading.Lock(), None, True, False, 0, set()
-        self.send(b"M", json.dumps({"type": "hello", "renderer": "made up", "can_change": True, "can_hold": True, **({"can_keep": True} if self.KEEP else {})}).encode())
+        self.send(b"M", json.dumps({"type": "hello", "renderer": "made up", "can_change": True, "can_hold": True, **({"can_keep": True} if self.KEEP else {}), **({"can_settle": True} if TAIL else {})}).encode())
         for f in (self.listening, self.speaking):
             threading.Thread(target=f, daemon=True).start()
         try:
@@ -100,7 +101,7 @@ class Face(socketserver.StreamRequestHandler):
                 elif typ == b"V":
                     self.send(b"M", json.dumps({"type": "avatar", "ok": True}).encode())
                 elif typ == b"B" and (msg := json.loads(p))["turn"] not in cancelled:
-                    self.turn = {"turn": msg["turn"], "sound": 0, "end": False, "came": None, "hold": msg.get("hold", False), "kept": msg.get("begin") in self.kept}
+                    self.turn = {"turn": msg["turn"], "sound": 0, "end": False, "came": None, "hold": msg.get("hold", False), "kept": msg.get("begin") in self.kept, "settles": msg.get("settles", False)}
                 elif typ == b"Y":
                     self.kept.add(p[:20].hex())
                 elif typ == b"G" and self.turn and self.turn["turn"] == json.loads(p)["turn"]:
@@ -161,6 +162,8 @@ class Face(socketserver.StreamRequestHandler):
                             if k == 0:
                                 self.send(b"M", json.dumps({"type": "first_frame", "turn": t["turn"], "audio_rx_to_first_frame_ms": round((time.time() - t["came"]) * 1000, 1), "held_ms": round(held * 1000, 1)}).encode())
                             k += 1
+                for after in range(TAIL if self.turn is t and t["settles"] else 0):
+                    self.picture(1, t["turn"], k + after, SPEAKS[k + after])
                 if self.turn is t:
                     self.turn = None
                 self.seen = False

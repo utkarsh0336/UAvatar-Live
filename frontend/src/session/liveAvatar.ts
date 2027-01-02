@@ -25,6 +25,9 @@ const STAYS_MS = 130;
 const MELTS_MS = 260;
 /** And so long when he was interrupted: he is to be seen listening at once. It counts from the interruption, so that the mouth is closed within 100 ms, also when the way had to be found first. */
 const QUICK_MS = 70;
+/** He has finished and listens now (docs/STRICT_INTERACTION.md). First the pictures of the face server that come after the last word, at most so many: the model closes the mouth itself.
+ *  Then his face goes over into the page's own one, which lives already: the mouth first, the head slowly. Somebody speaks meanwhile, or the next answer comes: the rest is quick. */
+const ENDS = { pictures: 14, mouth: 260, head: 850, quick: 130 };
 /** So near (parts of the width) must his head be to the one of the page's own resting picture: the first picture of an answer, and the first one that is not mixed. Then the mixed
  *  pictures are no two faces. FlashHead begins at the portrait (measured: 0.001, 0.006). `same`: two live pictures of one pose, which may be laid over each other. */
 const NEAR = { first: 0.004, begins: 0.01, same: 0.003 };
@@ -110,6 +113,7 @@ export class LiveAvatarPlayer {
   private unsteer: (() => void) | null = null;
   private steers = 0;
   private cut = false; // he is being interrupted just now
+  private after: ImageBitmap[] = []; // what the face server drew after the last word of this answer
   private holds = HOLD_MS;
   private soonAt = 0;
   /** The live face comes out of the photo: the way, and since when. */
@@ -243,6 +247,8 @@ export class LiveAvatarPlayer {
     this.face = face;
     this.canvas.dataset.lips = face === "on" ? "on" : "off";
     if (face === "soon") this.soonAt = performance.now();
+    if (face === "on") delete this.canvas.dataset.gone;
+    if (lost && face === "off" && !this.cut && this.quick && this.cues && this.from && this.enabled && this.match?.bends) return this.settle(this.match, this.cues);
     const way = lost && this.from && this.enabled ? this.match?.way(this.canvas, this.cut && !!this.cues) : null;
     if (way) return this.bend(way); // the page hears of it when he is there
     this.onFace?.(face);
@@ -334,6 +340,65 @@ export class LiveAvatarPlayer {
       else this.onFace?.(this.face);
       setTimeout(this.back, STAYS_MS);
     });
+  }
+
+  /** The end of an answer that nobody interrupts (ENDS). One face all the way, and it never stands still. */
+  private settle(match: Match, cues: Cues): void {
+    const { canvas } = this, after = this.after.splice(0), copy = () => {
+      const last = Object.assign(document.createElement("canvas"), { width: canvas.width, height: canvas.height });
+      last.getContext("2d")?.drawImage(canvas, 0, 0);
+      return last;
+    };
+    let last: HTMLCanvasElement | null = null, way: Float32Array | null = null, shown = -1, before = performance.now(), head = 0, mouth = 0, quick = false;
+    const begins = before, off = cues.on((cue) => void (quick ||= cue.type === "onset" || cue.type === "speech"));
+    this.leaving = true;
+    canvas.dataset.melts = canvas.dataset.gone = ""; // gone: then the page takes the canvas away at once (visit.css), for what is under it is the same picture
+    this.restFrom = Infinity;
+    let told = false;
+    const tell = () => { // the page's own face lives already while the lips go over into it. After a picture was drawn: the page needs a moment for it
+      if (told) return;
+      told = true;
+      cues.under = (picture) => match.ends(picture);
+      this.onFace?.(this.face);
+    };
+    const over = () => {
+      off();
+      tell();
+      after.forEach((b) => b.close());
+      this.leaving = false;
+      cues.under = null;
+      match.ends(null);
+      delete canvas.dataset.melts;
+      this.restFrom = performance.now() + STAYS_MS;
+      setTimeout(this.back, STAYS_MS);
+    };
+    const go = () => {
+      if (this.face === "on" || !this.enabled) return over();
+      const now = performance.now(), k = Math.floor(((now - begins) / 1000) * FPS);
+      quick ||= this.face === "soon";
+      if (!last) {
+        if (k < after.length && !quick) {
+          if (k !== shown) this.draw(after[(shown = k)]);
+          else if (k > 1 && !told) tell(); // one thing at a time, between two pictures, so that none comes late
+          else if (k > 3) way ??= match.way(after[after.length - 1], true);
+          return void requestAnimationFrame(go);
+        }
+        last = copy();
+        if (shown !== after.length - 1) way = null; // another picture than the one for which it was found
+        way ??= match.way(last, true); // the quick one: he stands still meanwhile
+        before = performance.now() - 16; // to find the way is no part of it, and the first step is seen at once
+      }
+      if (!way) return over();
+      const since = performance.now() - before;
+      head = Math.min(1, head + since / (quick ? ENDS.quick : ENDS.head));
+      mouth = Math.min(1, mouth + since / (quick ? ENDS.quick : ENDS.mouth));
+      before += since;
+      this.g?.drawImage(match.between(last, way, 1 - head * head * (3 - 2 * head), (1 - mouth) ** 2) as CanvasImageSource, 0, 0, canvas.width, canvas.height);
+      if (head > 0.03) tell();
+      if (head < 1) return void requestAnimationFrame(go);
+      over();
+    };
+    go();
   }
 
   /** The lips begin or are back. Where the photo is not already in their pose, his face comes out of it. */
@@ -514,10 +579,15 @@ export class LiveAvatarPlayer {
 
   /** What still comes of this turn is closed on arrival. */
   private finish(turn: number): void {
+    const s = this.turns.get(turn), heard = this.playing === turn && this.face === "on" && !this.cut;
     this.over.add(turn);
+    for (let k = s && heard ? s.lips.last + 1 : Infinity; s?.frames.has(k) && this.after.length < ENDS.pictures; k++) {
+      this.after.push(s.frames.get(k)!);
+      s.frames.delete(k);
+    }
     if (this.playing === turn) this.playing = null;
     if (this.playing === null) this.show("off");
-    const s = this.turns.get(turn);
+    this.after.splice(0).forEach((b) => b.close()); // nobody wanted them
     if (s) this.empty(s);
   }
 

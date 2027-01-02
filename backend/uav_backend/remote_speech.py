@@ -286,6 +286,7 @@ class There:
         self.line, self.sent = None, 0
 
     def open(self) -> None:
+        self.line = None  # a new line to the worker knows nothing of the sound that was sent over the old one
         if not (self.conn.begin() or {}).get("partials"):
             from .interim import OldWorker
             raise OldWorker("the worker does not guess")

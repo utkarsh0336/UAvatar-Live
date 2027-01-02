@@ -7,6 +7,7 @@
   "languages": ["English"],
   "portrait": { "url": "/local-media/jarvis.jpg", "position": "50% 0%", "face": { "x": 0.505, "y": 0.21, "zoom": 2.6 }, "ratio": 1.5, "live": { "x": 0.2962, "y": 0.0078, "width": 0.4167 },
     "alive": {
+      "bends": true,
       "size": [1536, 1024],
       "keys": "/local-media/jarvis-face.bin",
       "head": { "x": 775, "y": 205, "rx": 135, "ry": 190, "chin": 345, "pivot": [775, 395] },

@@ -272,6 +272,7 @@ class Conversation:
         self.listen_min_ms = 96
         self.barge_in_min_ms = barge_in_min_ms
         self.spoke_until = 0.0  # when Nancy last stopped speaking
+        self.voice_until = -1e9  # when the caller's voice was last heard (a line of his that ended)
         self.nancy_text = ""  # what Nancy said last (to recognise her echo)
         self.onset_near_nancy = False
         self.lock = threading.RLock()
@@ -944,11 +945,13 @@ class Conversation:
                 return  # an answer is on its way, or the welcome sounds
             last = self.nancy_text.strip()
             what = self.sight.next(speaking=speaking, quiet_s=0.0 if speaking else now() - self.spoke_until, asks=bool(self.brain.memory.offer) and last.endswith("?"),
-                                   can_reword=self.can_reword, caller_speaks=self.utter_start_sample is not None)
+                                   can_reword=self.can_reword, caller_speaks=self.utter_start_sample is not None, spoke_s=now() - self.voice_until)
             if what is None:
                 return
             kind, line = what
             if kind == "finish":
+                if not turn.wrap.is_set():
+                    self.log(f"turn {turn.turn_id} ends after this sentence: a hint of the page")  # not which one: see seeing.py
                 self.finish_sentence(turn)
                 return
             self.turn_seq += 1
@@ -1579,6 +1582,7 @@ class Conversation:
         self.utter_start_sample = None
         if start is None:
             return
+        self.voice_until = now()
         self.line_end = self.line_samples - (self.samples_in - sample)
         with self.lock:
             hold, self.barge_hold = self.barge_hold, None
@@ -2215,6 +2219,8 @@ class Conversation:
             known = {"begin": self.avatar.name_of((other or turn.voice or self.local_tts).voice, chunk, audio)} if first and self.brain and getattr(self.avatar, "can_keep", False) else {}
             if first and turn.mood == "serious" and getattr(self.avatar, "can_feel", False):
                 known["mood"] = turn.mood
+            if first and self.inter and self.inter.stop and getattr(self.avatar, "can_settle", False):
+                known["settles"] = True  # his face comes to rest by itself after the last word
             if first and self.brain and not turn.committed.is_set() and getattr(self.avatar, "can_hold", False):
                 early = self.avatar  # the face draws already while it is not sure yet that the caller has finished; drop_speculative cancels it
                 early.begin_turn(turn.turn_id, turn.emotion, hold=True, **known)

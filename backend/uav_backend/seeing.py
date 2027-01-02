@@ -19,6 +19,8 @@ STALE_S = 6.0  # the page says something at least every second or two; after thi
 SURE = 0.5  # below it a sign does nothing
 REMARK_GAP_S = 45.0  # one remark of this kind in so many seconds at most...
 REMARKS = 4  # ...and so many in a call
+GONE_S = 3.5  # nobody is there for so long: the sentence is finished, and then he waits. But not...
+SPOKE_S = 12.0  # ...for somebody whose voice was heard so lately: he is there, and only his camera does not find him (a dark room, a covered lens). In a call an answer ended after its first sentence because of it
 QUESTION_S = 15.0  # how long a yes or a nod belongs to the question before it
 
 HELLO_BACK = "Hello to you too!"
@@ -78,6 +80,7 @@ class Sight:
         self.question: tuple[str, float] | None = None  # what was asked last here, and when
         self.remarks: list[float] = []
         self.left: float | None = None  # since when nobody is there
+        self.found = False  # somebody was seen in this call: who was never seen cannot have gone
         self.cut = False  # an answer was broken off because nobody was there any more
         self.after = ""  # what is said when the sentence under way is over
         self.done: dict[str, float] = {}  # when each kind of reaction was there last
@@ -159,16 +162,20 @@ class Sight:
         self.question = (asks, now) if asks else None
         return "say", line
 
-    def next(self, *, speaking: bool, quiet_s: float, asks: bool, can_reword: Callable[[], bool], caller_speaks: bool) -> tuple[str, str] | None:
+    def next(self, *, speaking: bool, quiet_s: float, asks: bool, can_reword: Callable[[], bool], caller_speaks: bool, spoke_s: float = 1e9) -> tuple[str, str] | None:
         """What to do now: ("finish", "") the sentence under way and then wait; ("say", line); ("word", "Yes."): the caller's nod answers a question.
-        `quiet_s`: since when nobody speaks. `asks`: the avatar's last sentence was a question that a yes or a no answers. Called with each message of the page."""
+        `quiet_s`: since when nobody speaks. `asks`: the avatar's last sentence was a question that a yes or a no answers. `spoke_s`: since when
+        the caller's voice was not heard. Called with each message of the page."""
         if not self.sees or caller_speaks:
             return None
         now = self.clock()
+        self.found = self.found or self.has("here", 1.0)
         if self.has("gone"):
+            if not self.found or spoke_s < max(SPOKE_S, now - self.signs["gone"][1]):  # he spoke lately, or while the camera said that nobody is there: then the camera is wrong
+                return None
             if self.left is None:
                 self.left = self.signs["gone"][1]
-            if speaking and not self.cut and self.has("gone", 3.5):
+            if speaking and not self.cut and self.has("gone", GONE_S):
                 self.cut, self.after = True, ""
                 return "finish", ""
             return None
