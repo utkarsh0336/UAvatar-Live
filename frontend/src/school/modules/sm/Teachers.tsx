@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { call, useCall } from "../../kit/api";
 import { Btn, Dot, Face, Fold, Go, Line, Link, Lines, Many, None, Note, Page, Sheet, Tag, Tile, useCompact } from "../../kit/simple";
-import { subjectName, useTexts } from "../../kit/texts";
+import { comma, subjectName, useTexts } from "../../kit/texts";
 import { Busy, TextInput, Wrong, tell } from "../../kit/ui";
 import { Access, CodeSheet, LockedNote } from "./Account";
 import { fullName, useClasses, useDo, type Klass, type Locked, type Pupil, type Slot, type StartCode, type Subject, type Teaching } from "./office";
@@ -36,7 +36,7 @@ export function Teachers() {
             <section key={g.id} aria-label={g.name ? subjectName(t, g.name) : t("sm.tea.no_subject")}>
               <h2 className="sf-h2 sf-row">{g.name && <Dot subject={g.name} />}<span dir="auto">{g.name ? subjectName(t, g.name) : t("sm.tea.no_subject")}</span></h2>
               {g.people.map((p) => {
-                const where = unique(lists.teaching.filter((x) => x.person_id === p.id).map((x) => x.class_name)).join(", ") || t("sm.tea.no_class"), shut = locked.data?.some((l) => l.id === p.id);
+                const where = unique(lists.teaching.filter((x) => x.person_id === p.id).map((x) => x.class_name)).join(comma()) || t("sm.tea.no_class"), shut = locked.data?.some((l) => l.id === p.id);
                 return (
                   <Tile key={p.id} mid={!small} className={small ? "sm-tea__line" : "sm-tea__one"} onClick={() => setOpen(p.id)}>
                     <Face name={fullName(p)} size={small ? 48 : 64} />
@@ -85,7 +85,7 @@ function OneTeacher({ person, lists, locked, onClose, again, onCode }: { person:
     for (const a of add) await call("POST", "/masters/teaching", { ...a, person_id: person.id });
   }).then((ok) => (again(), ok && (tell(t("kit.saved")), onClose())));
   return (
-    <Sheet title={name} sub={unique(rows.map((r) => subjectName(t, r.subject))).join(", ") || undefined} lead={<Face name={name} size={52} />} onClose={onClose} busy={busy}
+    <Sheet title={name} sub={unique(rows.map((r) => subjectName(t, r.subject))).join(comma()) || undefined} lead={<Face name={name} size={52} />} onClose={onClose} busy={busy}
       foot={<><Btn onClick={onClose}>{t("kit.cancel")}</Btn><Btn kind="primary" busy={busy} disabled={!gone.length && !add.length} onClick={save}>{t("kit.save")}</Btn></>}>
       {locked && <LockedNote locked={locked} done={() => (again(), onClose())} />}
       <Wrong error={wrong} />

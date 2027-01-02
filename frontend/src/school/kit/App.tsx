@@ -128,9 +128,12 @@ export function SchoolApp() {
 
   let content = <Start pages={own.filter((p) => inMenu(p, me))} me={me} />;
   if (found && !own.includes(found.page)) content = (
-      <Notice kind="warning" title={t("kit.no_right")}>
-        <a className="uav-btn uav-btn--secondary" href={link("/")}>{t("kit.back_home")}</a>
-      </Notice>
+      <>
+        <h1 className="ks-hidden">{t("kit.no_right")}</h1>
+        <Notice kind="warning" title={t("kit.no_right")}>
+          <a className="uav-btn uav-btn--secondary" href={link("/")}>{t("kit.back_home")}</a>
+        </Notice>
+      </>
     );
   else if (found) content = <found.page.view params={found.params!} me={me} />;
   else if (address !== "/") content = <><h1 className="ks-hidden">{t("kit.not_found")}</h1><Empty title={t("kit.not_found")} /></>;

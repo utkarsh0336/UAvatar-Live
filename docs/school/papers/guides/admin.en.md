@@ -1,12 +1,12 @@
 # Guide for UAvatar's admin
 
-You are UAvatar's own administrator. You bring each school in, invite the person who runs the system there, and you alone decide what every AI teacher knows and teaches. Version of 31 December 2026. This guide names what works today; what is still practice has a part of its own near the end.
+You are UAvatar's own administrator. You bring each school in, invite the person who runs the system there, and you alone decide what every AI teacher knows and teaches. Version of 2 January 2027. This guide names what works today; what is still practice has a part of its own near the end.
 
 ## Sign in
 
 1. Your account is made once on the server, with the command `python -m school.modules.people platform <e-mail> "<name>"`. It prints a start code.
 2. Open the address of UAvatar in your browser. On a practice computer `python -m school` starts everything and prints the address.
-3. Choose "First time here", type your e-mail and the start code, choose a password and add UAvatar to an authenticator app on your phone with its QR code.
+3. Under "Another way" choose "Card from school", type your e-mail and the start code, choose a password and add UAvatar to an authenticator app on your phone with its QR code.
 4. From then on: your e-mail, your password and the six digits from the app.
 5. The names in this guide are the names in the menu. If one is not in your menu, that part is not in this app yet.
 
@@ -46,8 +46,9 @@ Only you see the page [Knowledge admin](#/knowledge). The service refuses everyb
 
 ## Avatars that people make
 
-- [Training requests](#/studio/queue): somebody asks for a real training of an avatar. Look at every picture and at the signed form, tick "I looked at every picture.", then answer. A yes only notes your decision; it starts nothing that costs money.
-- If the person in the pictures takes the consent back, delete the avatar on the same page, under "Every avatar of the studio".
+- [UAvatar](#/um/avatar): when somebody asks for a real training, a line at the top says so. "Look" opens the page "Real trainings". Press "Look at the pictures": look at every picture and at the signed form, and tick "I looked at every picture.". Then choose where it is made and type "At most, in rupees".
+- "Yes, start it" begins the training on a rented computer. It costs money and stops by itself at your limit. "Practice, free" costs nothing. "No" deletes the avatar with everything.
+- [Every avatar of the studio](#/studio/queue): if the person in the pictures takes the consent back, delete the avatar here.
 
 ## The AI and its languages
 
@@ -61,7 +62,7 @@ Only you see the page [Knowledge admin](#/knowledge). The service refuses everyb
 
 ## How it runs, and who did what
 
-- [System Health](#/um/health): "Check now" looks at every part now. What was not measured says "Not measured yet".
+- [System Health](#/um/health): "Check now" looks at every part now. What was not measured says "Not measured yet". The window "Computers" shows the last "Updates" of the school software, and whether each one worked.
 - [Security & Audit](#/um/audit): who did what and when, unusual sign-ins, what went wrong, and the copies and deletions that families asked for. A deletion needs you as the second person.
 
 ## Servers and money <!-- machines: The page of the servers, the alarms and the money counter. -->
@@ -95,11 +96,12 @@ Only you see the page [Knowledge admin](#/knowledge). The service refuses everyb
 - On a PC the practice people of the sign-in page work without a password.
 - The answers of an avatar are whole sentences cut out of its books; no language model writes them yet.
 - Plans A, B and C cost 0 until UAvatar names their prices; every amount is invented.
-- A real training of an avatar and a rented computer wait for the owner's yes.
+- A real training of an avatar was never run from this page yet. The first one needs a rented computer and the owner's yes.
+- The computer for a classroom that goes on without the internet was tried only at a desk, never in a school.
 - The classroom camera was tried only with practice pictures so far. You switch it on for a school in its licence. On a real server it starts only when the school's office has written down a signed yes for every student of the class; at a practice school that yes is only assumed. <!-- camera: The classroom camera that counts people and raised hands. -->
 - The number of days that data stays is a proposal until a lawyer has checked it. <!-- safety -->
 - In the demo class he speaks with a practice voice; the page [Professional](#/professions/professional) says that it is still being built. <!-- professions -->
 
 ## Not there yet
 
-- The box for the classroom that goes on without the internet.
+- A server for real schools: so far everything ran only on practice computers.

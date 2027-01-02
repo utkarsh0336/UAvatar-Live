@@ -130,7 +130,7 @@ function ForOthers({ card, me }: { card: ModuleCard; me: Me }) {
     window.location.hash = page.path;
     window.location.reload();
   };
-  return <Button small onClick={open}>{t("home.show.open_as", { person })}</Button>;
+  return <Button small onClick={open} aria-describedby={`ho-mod-${card.number}`}>{t("home.show.open_as", { person })}</Button>;
 }
 
 function PartLink({ part, me }: { part: Part; me: Me }) {

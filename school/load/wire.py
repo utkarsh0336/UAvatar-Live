@@ -144,10 +144,10 @@ class Line:
 
 
 class Screen:
-    """One WebSocket of a screen: `on(message, when)` gets every message with the moment at which it was there."""
+    """One WebSocket of a screen: `on(message, when)` gets every message with the moment at which it was there. `face`: how it wants his live face; its pictures are only counted."""
 
-    def __init__(self, on: Callable[[dict, float], None]) -> None:
-        self.on, self.writer, self.ended = on, None, False
+    def __init__(self, on: Callable[[dict, float], None], face: str = "none") -> None:
+        self.on, self.face, self.writer, self.ended = on, face, None, False
 
     async def run(self, place: Place, path: str, book: Book) -> None:
         """Until the line ends. Whoever wants it again asks for a new ticket."""
@@ -164,7 +164,7 @@ class Screen:
         book.note("live line opens", time.perf_counter() - began, "" if status == "101" else status)
         if status != "101":
             return self.close()
-        self.say({"face": "none"})
+        self.say({"face": self.face})
         text = b""
         try:
             while True:
@@ -184,6 +184,8 @@ class Screen:
                     if first & 128:
                         self.on(json.loads(text), time.perf_counter())
                         text = b""
+                elif kind == 2:
+                    self.on({"n": 0, "kind": "picture", "bytes": len(piece)}, time.perf_counter())
         except (OSError, EOFError):
             pass
         if not self.ended:
@@ -197,6 +199,11 @@ class Screen:
         mask = os.urandom(4)
         size = bytes([128 | len(content)]) if len(content) < 126 else bytes([254]) + struct.pack(">H", len(content))
         self.writer.write(bytes([128 | kind]) + size + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(content)))
+
+    def cut(self) -> None:
+        """The line breaks without a word, as in a lift."""
+        if self.writer:
+            self.writer.transport.abort()
 
     def close(self) -> None:
         self.ended = True

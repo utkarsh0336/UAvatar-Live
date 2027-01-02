@@ -3,10 +3,12 @@
 - A school with a current licence may start lessons with the avatar, up to the hours of its plan this month, and add students up to its seats.
 - A licence that has ended closes new lessons and new students. Old data, reports and the export stay open: nothing here ever closes them.
 - A function of the switch list works only when the plan has it (where a plan decides) and UAvatar switched it on for the school. No row: off.
-- Practice only: a school that never had a licence (the practice schools of the tests) may work, except for what stays off until it is switched on. A server refuses it.
+- Practice only: a school that never had a licence (the practice schools of the tests) may work, except for what stays off until it is switched on, and for what UAvatar
+  switched off by hand. A server refuses it.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
@@ -29,7 +31,7 @@ SWITCHES: dict[str, Function] = {
     "quizzes": Function(5, True, False),
     "reports": Function(6, True, False),
     "offline": Function(9, True, False),
-    "assistant": Function(2, True, True),  # the second avatar as assistant (task 2.6)
+    "assistant": Function(2, True, False),  # the AI teacher answers the questions of a class (module 2). Off: every question goes to the human teacher, and the lesson goes on
     "camera": Function(10, True, True),  # counts people and raised hands; the school itself switches it on as well (module 10)
     "api": Function(11, True, True),  # keys for other programs (module 11)
     "avatars": Function(19, True, False),  # teachers and the office make avatars of their own (module 19)
@@ -96,8 +98,13 @@ def today(c: psycopg.Connection, school_id: object) -> Any:
 def switched(c: psycopg.Connection, school_id: object, key: str) -> bool:
     if key not in SWITCHES:
         raise ValueError(f"There is no switch {key}. Known: {', '.join(SWITCHES)}")
+    return bool(_said(c, school_id, key))
+
+
+def _said(c: psycopg.Connection, school_id: object, key: str) -> bool | None:
+    """What UAvatar has said about this switch: on, off, or nothing yet (None)."""
     row = c.execute("select is_on from licences.switch where school_id = %s and key = %s", (str(school_id), key)).fetchone()
-    return bool(row and row["is_on"])
+    return row["is_on"] if row else None
 
 
 def students(c: psycopg.Connection, school_id: object) -> int:
@@ -120,7 +127,7 @@ def allows(c: psycopg.Connection, school_id: object, what: str) -> bool:
         return False
     found = licence(c, school_id)
     if found is None:
-        return practice()  # a practice school without any licence; a server never lets it in
+        return practice() and not (function and _said(c, school_id, what) is False)  # a practice school without any licence; a server never lets it in
     if not found["now_"]:
         return False  # ended, or not begun yet: no new lesson, no new student, no function. Old data stays open.
     if function:
@@ -132,9 +139,13 @@ def allows(c: psycopg.Connection, school_id: object, what: str) -> bool:
 
 # The common way to ask: which calls belong to a function of the plan. The door of the service (um/gate.py) asks it before every call of a school, so that no module forgets it.
 # (beginning of the address, the function, the kinds of call that are closed without it). A module that asks by itself, closer to its work, does not stand here: quizzes (5), camera (10), api (11),
-# the lesson itself (2). `/reports/excel` is the school's own data on its way out: it stays open whatever the plan says.
-READS, WRITES, ALL = ("GET", "HEAD"), ("POST", "PUT", "PATCH", "DELETE"), ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
-CALLS: list[tuple[str, str, tuple[str, ...]]] = [("/reports", "reports", ALL), ("/reports/excel", "", ()), ("/box/boxes", "offline", ("POST",)), ("/studio", "avatars", WRITES)]
+# the lesson itself and the answers of the AI teacher (2). `/reports/excel` is the school's own data on its way out: it stays open whatever the plan says.
+# An ended licence closes no reading of what is there. NEW: what is read there is something new for the school (a package for a class without internet), so it closes that too.
+# Of a classroom box only the packages stand here. What happened in its classes always comes up (/box/centre/up), and what it may no longer hold always goes down (/box/centre/down).
+READS, WRITES, ALL, NEW = ("GET", "HEAD"), ("POST", "PUT", "PATCH", "DELETE"), ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"), ("GET", "HEAD", "new")
+CALLS: list[tuple[str, str, tuple[str, ...]]] = [("/reports", "reports", ALL), ("/reports/excel", "", ()), ("/box/boxes", "offline", ("POST",)), ("/box/centre/lessons", "offline", NEW),
+                                                 ("/box/centre/file", "offline", NEW), ("/studio", "avatars", WRITES)]
+ALWAYS = re.compile(r"/box/boxes/[^/]+/block")  # a stolen box can be blocked whatever the plan says
 # The pages of a menu that show nothing without the function (menu.ts).
 PAGES: dict[str, dict[str, tuple[str, ...]]] = {"reports": {"sm": ("reports",), "te": ("reports", "tips"), "st": ("progress",)}, "quizzes": {"te": ("quiz",), "st": ("quiz",)}}
 
@@ -147,15 +158,22 @@ def closed(c: psycopg.Connection, school_id: object, key: str) -> bool:
     return found is None or found["now_"] or found["starts_on"] > found["today"]
 
 
-def refusal(c: psycopg.Connection, school_id: object, method: str, address: str) -> tuple[str, str] | None:
-    """(code, function) when this call is closed for the school; None: go on."""
+def call_of(method: str, address: str) -> tuple[str, bool] | None:
+    """(the function of the plan that this call belongs to, whether an ended licence closes it); None: to none, and it is open. It asks no database."""
     fits = [x for x in CALLS if address == x[0] or address.startswith(x[0] + "/")]
     _, key, kinds = max(fits, key=lambda x: len(x[0]), default=("", "", ()))
-    if not key or method not in kinds or allows(c, school_id, key):
+    if not key or method not in kinds or ALWAYS.fullmatch(address):
         return None
-    if closed(c, school_id, key):
-        return "not_in_plan", key
-    return None if method in READS else ("licence_over", key)
+    return key, method not in READS or "new" in kinds
+
+
+def refusal(c: psycopg.Connection, school_id: object, method: str, address: str) -> tuple[str, str] | None:
+    """(code, function) when this call is closed for the school; None: go on."""
+    if not (call := call_of(method, address)) or allows(c, school_id, call[0]):
+        return None
+    if closed(c, school_id, call[0]):
+        return "not_in_plan", call[0]
+    return ("licence_over", call[0]) if call[1] else None
 
 
 def no_new_student(c: psycopg.Connection, school_id: object) -> str:

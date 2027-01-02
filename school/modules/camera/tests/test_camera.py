@@ -270,6 +270,63 @@ def test_it_ends_with_the_lesson(client, as_, counting, group, lesson):
     assert said(count(client, as_, group, counting)) == (409, "camera_ended")
 
 
+def in_lesson(client, as_, lesson, run, who=T, **numbers):
+    return client.put(f"/camera/sessions/{lesson}/count", headers=as_(who), json={"run": run, **numbers})
+
+
+def test_the_numbers_name_their_lesson_so_that_the_right_copy_of_the_service_gets_them(client, as_, counting, group, lesson):
+    """The numbers live in the memory of one copy. The server in front sends a call to the copy of its lesson when the lesson stands in the address: then whoever asks for them finds them."""
+    assert in_lesson(client, as_, lesson, counting, people=12, hands=3).status_code == 200
+    assert seen(client, as_, lesson)["people"] == 12 and list(api.NOW) == [counting]
+    front = (Path(api.__file__).parents[3] / "deploy/school/Caddyfile").read_text("utf-8")
+    of_lesson = re.search(r"path_regexp lesson (\S+)", front)[1]
+    for path in (f"/camera/sessions/{lesson}/count", f"/camera/sessions/{lesson}", f"/camera/attention/{lesson}"):
+        assert re.match(of_lesson, path)[1] == lesson, path
+    assert not re.match(of_lesson, f"/camera/classes/{group}/count"), "why the class in the address was not enough"
+
+
+def test_a_count_only_goes_into_its_own_lesson(client, as_, counting, group, lesson):
+    assert said(in_lesson(client, as_, str(uuid4()), counting, people=1, hands=0)) == (404, "no_session")
+    for who, code in (("teacher2@haifa", 404), ("teacher@bergen", 404), ("student1@haifa", 403), (OFFICE, 403)):
+        assert in_lesson(client, as_, lesson, counting, who, people=1, hands=0).status_code == code, who
+    other = planned(client, as_, group)
+    try:
+        assert said(in_lesson(client, as_, other, counting, people=9, hands=9)) == (409, "camera_other_place"), "the run belongs to another lesson of the same class"
+        assert seen(client, as_, lesson)["people"] is None and seen(client, as_, other) == {"on": False, "people": None, "hands": None, "heads": False}
+        assert said(in_lesson(client, as_, lesson, counting, people=2, hands=1, picture="x")) == (422, "wrong_input")
+    finally:
+        forget(other)
+
+
+@pytest.mark.parametrize("old", [True, False])
+def test_when_the_next_lesson_of_the_class_has_begun_the_camera_of_the_last_one_goes_off(client, as_, counting, group, lesson, old):
+    """The teacher forgot to end the first lesson. The screens now show the second one, and there no sign says that a camera counts: so it must not go on."""
+    assert count(client, as_, group, counting, people=3, hands=1).status_code == 200
+    second = planned(client, as_, group)
+    try:
+        assert client.post(f"/classroom/sessions/{second}/do", headers=as_(T), json={"what": "start"}).json()["state"] == "running"
+        sent = count(client, as_, group, counting, people=20, hands=7) if old else in_lesson(client, as_, lesson, counting, people=20, hands=7)
+        assert said(sent) == (409, "camera_lesson_over") and "next lesson" in sent.json()["say"]
+        for id in (lesson, second):
+            assert seen(client, as_, id) == {"on": False, "people": None, "hands": None, "heads": False}
+        assert log(client, as_)[0] == ("stopped", "Dana Levi", "lesson_over") and not api.NOW
+        again = start(client, as_, group).json()
+        assert again["lesson"]["id"] == second and in_lesson(client, as_, second, again["run"], people=4, hands=0).status_code == 200
+        assert seen(client, as_, second)["people"] == 4 and seen(client, as_, lesson)["people"] is None
+    finally:
+        forget(second)
+
+
+def planned(client, as_, group) -> str:
+    data = client.get("/classroom/today", headers=as_(T)).json()
+    return client.post("/classroom/sessions", headers=as_(T), json={"class_id": group, "lesson_id": data["lessons"][0]["id"]}).json()["id"]
+
+
+def forget(session: str) -> None:
+    with db.pool().connection() as c:
+        c.execute("delete from core.session where id = %s", (session,))
+
+
 def log(client, as_) -> list[tuple]:
     return [(e["what"], e["who"], e["why"]) for e in client.get("/camera/log", headers=as_(OFFICE)).json()]
 

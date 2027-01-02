@@ -3,7 +3,7 @@ import { call, standIn, useCall } from "../../kit/api";
 import type { IcName } from "../../kit/icons";
 import { Offered } from "../../kit/offers";
 import { Badge, Btn, Cards, Fold, Ic, Line, Lines, Link, Note, OneFold, Page, Quiet, Say, Sheet, Stage, Tile } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, Select, TextInput, Wrong } from "../../kit/ui";
 import { Small, useDo, useNames } from "./bits";
 
@@ -30,9 +30,9 @@ export function Languages() {
           <Tile key={l.code} none>
             <span className="um-pic"><Stage fill pose="explains" lines={[...(BOARD[l.code] ?? [l.name]), { gold: "3x + 5 = 20" }]} size={1.6} x={48} y={13} /></span>
             <div className="um-lang">
-              <span className="um-lang__name"><b lang={l.code} dir="auto">{l.name}</b>{tongue(l.code) !== l.name && <span>{tongue(l.code)}</span>}<Say kind={l.state === "works" ? "good" : "wait"}>{t(`um.l.${l.state}`)}</Say></span>
+              <span className="um-lang__name"><b id={`lang-${l.code}`} lang={l.code} dir="auto">{l.name}</b>{tongue(l.code) !== l.name && <span>{tongue(l.code)}</span>}<Say kind={l.state === "works" ? "good" : "wait"}>{t(`um.l.${l.state}`)}</Say></span>
               {of(l.code).map(([icon, text]) => <span key={icon} className="um-lang__fact"><Ic name={icon} />{text}</span>)}
-              <Btn kind="soft" wide icon="sound" onClick={() => setOpen(l)}>{voices(l.code).length ? t("um.l.voices", { n: voices(l.code).length }) : t("um.l.no_voice")}</Btn>
+              <Btn kind="soft" wide icon="sound" id={`voice-${l.code}`} aria-labelledby={`voice-${l.code} lang-${l.code}`} onClick={() => setOpen(l)}>{voices(l.code).length ? t("um.l.voices", { n: voices(l.code).length }) : t("um.l.no_voice")}</Btn>
             </div>
           </Tile>
         ))}
@@ -58,7 +58,7 @@ function One({ language: l, voices, use, onClose }: { language: Known; voices: {
       <OneFold>
         <Lines>
           <Fold icon="book" label={t("um.l.lessons")} value={n.format(use?.lessons ?? 0)} />
-          <Fold icon="school" label={t("um.l.schools")} value={use?.schools.length ? use.schools.join(", ") : t("um.l.no_school")} />
+          <Fold icon="school" label={t("um.l.schools")} value={use?.schools.length ? use.schools.join(comma()) : t("um.l.no_school")} />
           <Fold icon="text" label={t("um.l.texts")} value={n.format(l.texts)}><Link href="/languages">{t("um.l.words")}</Link><Offered name="languages.ForTranslator" code={l.code} /></Fold>
         </Lines>
       </OneFold>

@@ -5,6 +5,8 @@
  *   node scripts/school/studio.mjs [folder for pictures]
  *
  * TRAINER_URL (for example http://127.0.0.1:8788) lets it ask module 1 itself at the end whether anything of the avatar is left.
+ * SERVICE (for example http://127.0.0.1:8966) asks another service than the one behind the pages, such as one started with STUDIO_TRAINER=stand-in.
+ * CHROME_ARGS: more words for Chrome, such as "--use-angle=swiftshader --enable-unsafe-swiftshader" where the graphics card has to stay free.
  * PICS: a folder with blurred.jpg, no_face.jpg, two_faces.jpg, small.jpg and not_a_picture.jpg: the walk sends them first, and none of them may be "good".
  */
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -32,10 +34,13 @@ for (let said = false; ; said = true) { // one browser at a time on this PC, as 
 
 let failed = 0;
 const ok = (what, yes) => (console.log(`${yes ? "ok  " : "FAIL"}  ${what}`), yes || failed++);
-const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true });
+let small = false; // the small stand-in of module 1 (STUDIO_TRAINER=stand-in) has no checks of pictures, no long sound and no film: what needs those is named, not counted
+const real = (what, yes) => (small ? console.log(`--    only with module 1 itself: ${what}`) : ok(what, yes));
+const browser = await chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: (process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean) });
 const open = async (who, language = "en", viewport = { width: 1366, height: 768 }) => {
   const context = await browser.newContext({ viewport, reducedMotion: "reduce", isMobile: viewport.width < 500, hasTouch: viewport.width < 500 });
   await context.addInitScript(([w, l]) => (sessionStorage.setItem("uav-school-stand-in", w), localStorage.setItem("uav-school-language", l)), [who, language]);
+  if (process.env.SERVICE) await context.route(/\/school-api\//, (r) => r.continue({ url: r.request().url().replace(/^.*?\/school-api/, process.env.SERVICE) }));
   const page = await context.newPage();
   page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
@@ -47,6 +52,7 @@ const go = async (page, path) => (await page.goto(`${BASE}#${path}`), await page
 
 try {
   const page = await open("teacher@haifa");
+  page.on("response", async (r) => r.url().endsWith("/studio/avatars") && r.ok() && (small ||= (await r.json().catch(() => ({}))).practice === true));
   await go(page, "/studio");
   await shot(page, "1-list-empty-en");
   await page.getByRole("link", { name: "New avatar" }).first().click();
@@ -90,7 +96,8 @@ try {
   await page.getByRole("button", { name: "Use practice pictures" }).click();
   await page.waitForFunction(() => document.querySelectorAll(".sd-photos li").length >= 8, null, { timeout: 60000 });
   await page.waitForTimeout(800);
-  ok("eight pictures, each checked", (await page.locator(".sd-photos li[data-state=good]").count()) === 8);
+  ok("eight pictures, none of them bad", (await page.locator(".sd-photos li").count()) === 8 && !(await page.locator(".sd-photos li[data-state=bad]").count()));
+  real("eight pictures, each checked", (await page.locator(".sd-photos li[data-state=good]").count()) === 8);
   await shot(page, "3-pictures-en");
   await page.getByRole("button", { name: "Check and make four voices" }).click();
   await page.getByRole("heading", { name: "Choose the voice" }).waitFor({ timeout: 180000 });
@@ -113,7 +120,8 @@ try {
     return { rate: audio.playbackRate, seconds: audio.duration, shown: [...document.querySelectorAll(".sd-speed output")].map((o) => o.textContent), ids };
   });
   ok(`one slider for the speed on the page (${speedSet.shown.join(" / ")})`, speedSet.shown.length === 1 && speedSet.shown[0] === "80%" && speedSet.ids.length === 1);
-  ok(`a voice can be heard (${speedSet.seconds.toFixed(1)} s), at the speed chosen (${speedSet.rate})`, speedSet.seconds > 0.2 && Math.abs(speedSet.rate - 0.8) < 0.01);
+  ok(`the speed chosen counts for the voice (${speedSet.rate})`, Math.abs(speedSet.rate - 0.8) < 0.01);
+  real(`a voice can be heard (${speedSet.seconds.toFixed(1)} s), at the speed chosen (${speedSet.rate})`, speedSet.seconds > 0.2 && Math.abs(speedSet.rate - 0.8) < 0.01);
   await shot(page, "4-voice-en");
   await page.locator(".sd-voices .sd-choice").nth(1).click();
   await page.getByRole("button", { name: "This is the voice" }).click();
@@ -122,21 +130,33 @@ try {
   await page.getByRole("button", { name: "Ask for a real training" }).click();
   await page.getByText("Waiting for UAvatar's yes").first().waitFor({ timeout: 15000 });
   const owner = await open("platform@uavatar");
-  await go(owner, "/studio/queue");
-  const asked = owner.locator("section.ks-card", { hasText: NAME }).first();
-  await asked.locator(".sd-gallery img").nth(7).waitFor({ timeout: 30000 }).catch(() => undefined);
-  ok("UAvatar's admin sees every picture of the request", (await asked.locator(".sd-gallery img").count()) === 8);
-  const yes = asked.getByRole("button", { name: "Yes", exact: true });
+  await go(owner, "/um/avatar");
+  ok("UAvatar's admin reads on the page of the avatars that somebody waits", await owner.getByText(/waits? for your yes/).first().waitFor({ timeout: 15000 }).then(() => true, () => false));
+  await owner.locator("a[href$='#/um/avatar/asked']").first().click();
+  await owner.getByRole("button", { name: `Look at the pictures: ${NAME}` }).click();
+  const asked = owner.locator("dialog[open]");
+  await asked.locator(".av-seen img").nth(7).waitFor({ timeout: 30000 }).catch(() => undefined);
+  ok("UAvatar's admin sees every picture of the request", (await asked.locator(".av-seen img").count()) === 8);
+  await asked.getByText("Practice, free", { exact: true }).click(); // never a rented computer from this walk
+  const yes = asked.getByRole("button", { name: "Yes, try it for free" }), limit = asked.getByLabel("At most, in rupees");
+  await limit.fill("100");
   ok("no yes before the admin looked", await yes.isDisabled());
-  await shot(owner, "5a-queue-en");
   await asked.getByText("I looked at every picture.").click();
+  await limit.fill("");
+  ok("no yes without a limit", await yes.isDisabled());
+  await limit.fill("100");
+  await shot(owner, "5a-asked-en");
   await yes.click();
-  await owner.waitForFunction((n) => !document.body.innerText.includes(n) || document.querySelectorAll(".sd-gallery").length === 0, NAME, { timeout: 15000 }).catch(() => undefined);
+  await asked.waitFor({ state: "hidden", timeout: 15000 });
+  ok("the allowed training stands under \"Allowed, not finished yet\"", await owner.locator(".av-run", { hasText: NAME }).waitFor({ timeout: 15000 }).then(() => true, () => false));
+  await go(owner, "/studio/queue");
+  ok("every avatar of the studio has a row there, with a button to delete it", await owner.getByRole("button", { name: `Delete ${NAME}` }).waitFor({ timeout: 15000 }).then(() => true, () => false));
+  await shot(owner, "5b-every-avatar-en");
   await owner.context().close();
   await page.reload();
-  await page.getByText("UAvatar said yes after looking at the pictures.").waitFor({ timeout: 15000 }).then(() => ok("the maker reads what the yes really means", true), () => ok("the maker reads what the yes really means", false));
+  ok("the maker reads that UAvatar said yes", await page.getByText("UAvatar said yes to your last request.").waitFor({ timeout: 15000 }).then(() => true, () => false));
   await page.getByRole("button", { name: "Start the practice training" }).click();
-  await page.getByText("Practice training: the stand-ins are being made").waitFor({ timeout: 20000 });
+  if (!small) await page.getByText("Practice training: the stand-ins are being made").waitFor({ timeout: 20000 }); // the small stand-in is ready at once
   await shot(page, "6-training-en");
   await page.getByRole("heading", { name: "Look and listen", exact: true }).waitFor({ timeout: 240000 });
   await page.waitForTimeout(1500);
@@ -144,7 +164,7 @@ try {
   await page.getByRole("button", { name: "It is good: approve" }).click();
   await page.getByRole("heading", { name: "Your avatar is ready" }).waitFor({ timeout: 30000 });
   await page.waitForFunction(() => document.querySelectorAll(".sd-clip video").length > 0 && [...document.querySelectorAll(".sd-clip video")].every((v) => v.readyState >= 2), null, { timeout: 30000 }).catch(() => undefined);
-  ok("ready: its movements play", await page.evaluate(() => [...document.querySelectorAll(".sd-clip video")].filter((v) => v.readyState >= 2).length >= 4));
+  real("ready: its movements play", await page.evaluate(() => [...document.querySelectorAll(".sd-clip video")].filter((v) => v.readyState >= 2).length >= 4));
   // cut out: the corner of a movement is empty, he himself is not, and nowhere is the bright green of module 1's film
   const cut = await page.evaluate(() => [...document.querySelectorAll(".sd-clip canvas")].map((c) => {
     const { data, width, height } = c.getContext("2d").getImageData(0, 0, c.width, c.height);
@@ -152,11 +172,11 @@ try {
     for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200) (full++, data[i + 1] > 150 && data[i] < 90 && data[i + 2] < 90 && green++);
     return { corner: data[3], full: full / (width * height), green: green / Math.max(1, full) };
   }));
-  ok(`ready: the movements stand cut out before the classroom (${cut.slice(0, 3).map((c) => `${Math.round(c.full * 100)} % him, ${(c.green * 100).toFixed(1)} % green`).join("; ")})`, cut.length > 0 && cut.every((c) => c.full > 0.05 && c.green < 0.005) && cut[0].corner < 20);
+  real(`ready: the movements stand cut out before the classroom (${cut.slice(0, 3).map((c) => `${Math.round(c.full * 100)} % him, ${(c.green * 100).toFixed(1)} % green`).join("; ")})`, cut.length > 0 && cut.every((c) => c.full > 0.05 && c.green < 0.005) && cut[0].corner < 20);
   const moving = page.locator(".sd-clip").first();
-  await moving.getByRole("button").click();
-  ok("ready: a movement can be started and stopped", await page.waitForFunction(() => !document.querySelector(".sd-clip video").paused, null, { timeout: 5000 }).then(() => true, () => false));
-  await moving.getByRole("button").click();
+  if (!small) await moving.getByRole("button").click();
+  real("ready: a movement can be started and stopped", await page.waitForFunction(() => !document.querySelector(".sd-clip video").paused, null, { timeout: 5000 }).then(() => true, () => false));
+  if (!small) await moving.getByRole("button").click();
   ok("ready: one slider for the speed", (await page.locator(".sd-speed input[type=range]").count()) === 1);
   ok("ready: it can be heard", await page.evaluate(() => document.querySelector(".sd-hear audio")?.src.startsWith("blob:")));
   ok("no lessons until the knowledge admin attaches some", await page.getByText("No lessons yet").isVisible());
@@ -170,7 +190,7 @@ try {
     await go(other, "/studio");
     ok(`${who} does not see it in the list`, !(await other.getByText(NAME).count()));
     await go(other, `/studio/avatar/${id}`);
-    ok(`${who} cannot open it`, await other.getByText("This avatar does not exist.").isVisible());
+    ok(`${who} cannot open it`, await other.getByText(who.startsWith("admin") ? "You do not have the right for this page." : "This avatar does not exist.").isVisible()); // the office makes no avatars since 31 December 2026
     if (who === "teacher2@haifa") await shot(other, "10-another-teacher-en");
     await other.context().close();
   }
@@ -236,7 +256,7 @@ try {
   ok("a wrong name deletes nothing", await page.getByText("This is not the name of the avatar").waitFor({ timeout: 10000 }).then(() => true, () => false));
   await page.getByLabel(`Type the name: ${NAME}`).fill(NAME);
   await shot(page, "15-delete-en");
-  await page.route("**/studio/avatars/*", async (r) => (r.request().method() === "DELETE" && (await new Promise((next) => setTimeout(next, 1500))), r.continue()));
+  await page.route("**/studio/avatars/*", async (r) => (r.request().method() === "DELETE" && (await new Promise((next) => setTimeout(next, 1500))), r.fallback()));
   await page.getByRole("button", { name: "Delete everything" }).click();
   await page.waitForTimeout(300);
   await page.keyboard.press("Escape");

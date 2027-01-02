@@ -7,7 +7,8 @@
     <folder>/store/<sha256>      the files of the lessons, sealed, always
     <folder>/database, open      only while it runs; `close` seals and deletes them, also when the program was killed or the window was closed
 
-After a power cut the two open folders lie there until the next start. Against that only an encrypted drive helps (BitLocker): `disk()` looks whether it is on, and the office sees it.
+After a power cut the two open folders lie there until the next start, or until `seal` (install.ps1 can have Windows call it at every sign-in). Before that nothing can close them: the key
+belongs to this Windows account, and nobody has signed in yet. Against that only an encrypted drive helps (BitLocker): `disk()` looks whether it is on, and the office sees it.
 """
 from __future__ import annotations
 
@@ -52,14 +53,35 @@ class Place:
     def running(self) -> Path:
         return self.folder / "running"
 
+    def begins(self, who: str, number: int) -> None:
+        """This program works on the folder from now on. "box": it runs the box; "seal": it waits for the end and seals."""
+        import psutil
+        with open(self.running, "a", encoding="ascii") as f:
+            f.write(f"{who} {number} {psutil.Process(number).create_time()}\n")
+
+    def works(self, who: str = "") -> int:
+        """The number of the program that works on this folder now; 0: none. Its number alone says nothing: after a power cut Windows gives it to another program, and then the box
+        would "run already" with every start. So the moment at which it began has to be the same too."""
+        import psutil
+        try:
+            lines = [x.split() for x in self.running.read_text("ascii").splitlines()]
+        except (OSError, ValueError):
+            return 0
+        for role, number, began in (x for x in lines if len(x) == 3 and who in ("", x[0])):
+            try:
+                if abs(psutil.Process(int(number)).create_time() - float(began)) < 0.01:
+                    return int(number)
+            except (psutil.Error, ValueError):
+                continue
+        return 0
+
     def pid(self) -> int:
         """The number of the program that runs this box now; 0: none."""
-        try:
-            number = int(self.running.read_text("ascii").split()[0])
-        except (OSError, ValueError, IndexError):
-            return 0
-        import psutil
-        return number if psutil.pid_exists(number) else 0
+        return self.works("box")
+
+    def lies_open(self) -> bool:
+        """Something readable lies there. While the box runs that has to be so."""
+        return self.database.exists() or (self.folder / "database.part").exists() or (self.folder / "open").exists()
 
     # ---- the database
 
@@ -68,30 +90,48 @@ class Place:
         return self.folder / "database"
 
     def open(self, key: seal.Key) -> None:
-        """Takes the database out of its sealed file. A folder that is still there is newer: the PC lost its power, or the last end was not finished."""
+        """Takes the database out of its sealed file. Without that file the folder that is still there is taken: the PC lost its power, or the last end was not finished. With it the folder
+        says nothing: the file goes as soon as the database runs, so the power went while the folder was being filled or deleted, and half of it may be gone."""
         sealed, part = self.folder / NAME, self.folder / "database.part"
         shutil.rmtree(part, ignore_errors=True)
-        if (self.database / "PG_VERSION").exists() or not sealed.exists():
+        if not sealed.exists():
             return
         part.mkdir()
-        with tarfile.open(fileobj=seal.Reader(sealed, key, NAME), mode="r|") as tar:
-            tar.extractall(part, filter="data")
+        try:
+            with tarfile.open(fileobj=seal.Reader(sealed, key, NAME), mode="r|") as tar:
+                tar.extractall(part, filter="data")
+        except (seal.Broken, tarfile.TarError):
+            gone(part)  # nothing readable stays, and the folder that lies there is all there is
+            if (self.database / "PG_VERSION").exists():
+                return
+            raise
         for empty in ("pg_notify", "pg_tblspc", "pg_twophase", "pg_replslot", "pg_commit_ts", "pg_dynshmem", "pg_serial", "pg_snapshots", "pg_stat_tmp", "pg_wal/archive_status"):
             (part / empty).mkdir(parents=True, exist_ok=True)
+        gone(self.database)
         part.replace(self.database)
 
     def close(self, key: seal.Key) -> None:
-        """Stops the database, seals it into one file, and only then deletes the open folders."""
+        """Stops the database, seals it into one file, and only then deletes the open folders. A whole sealed file that lies there already is never written again: it goes as soon as the
+        database runs, so the folder beside it holds nothing new, and after a power cut perhaps only half."""
         self.stop_database()
-        if (self.database / "PG_VERSION").exists():
+        if (self.database / "PG_VERSION").exists() and not self.whole(key):
             new = self.folder / (NAME + ".new")
             out = seal.Writer(new, key, NAME)
             with tarfile.open(fileobj=out, mode="w|") as tar:
                 tar.add(self.database, arcname=".", filter=lambda t: None if t.name.split("/")[-1] in ("postmaster.pid", "log.txt") else t)
             out.finish()
             os.replace(new, self.folder / NAME)
-            gone(self.database)
-        gone(self.folder / "open")
+        for what in (*(("database",) if (self.folder / NAME).exists() else ()), "database.part", "open"):
+            gone(self.folder / what)
+
+    def whole(self, key: seal.Key) -> bool:
+        """Whether the sealed file is there and opens from its beginning to its end."""
+        try:
+            for _ in seal.pieces(self.folder / NAME, key, NAME):
+                pass
+            return True
+        except (OSError, seal.Broken):
+            return False
 
     def start_database(self, key: seal.Key) -> str:
         """Starts PostgreSQL for this PC only, with a password that nobody has to know. Gives back its address."""

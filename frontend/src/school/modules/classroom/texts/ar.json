@@ -277,5 +277,8 @@
   "classroom.asked.room_quiet": "لم نسمع أحدًا. اضغطوا على الزرّ ما دمتم تتكلّمون.",
   "classroom.note.room_two": "تكلّم اثنان في الوقت نفسه.",
   "classroom.note.room_loud": "كان المكان صاخبًا.",
-  "classroom.note.room_quiet": "لم نسمع أحدًا."
+  "classroom.note.room_quiet": "لم نسمع أحدًا.",
+  "classroom.asked.no_answers": "معلّم الصف يجيب عن الأسئلة. سؤالك عنده.",
+  "classroom.asked.no_answers.simple": "سؤالك عند المعلّم.",
+  "classroom.note.no_answers": "المعلّم بالذكاء الاصطناعي لا يجيب عن الأسئلة في مدرستكم. هذا السؤال لكم."
 }

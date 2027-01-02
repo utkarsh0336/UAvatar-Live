@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { call, standIn, useCall } from "../../kit/api";
 import { Btn, Chips, Face, Fold, Ic, None, OneFold, Page, Quiet, Say, Sheet, Stage, Tile, scene, useCompact } from "../../kit/simple";
 import { Offered } from "../../kit/offers";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { LANGUAGES } from "../../kit/texts-core";
 import { Busy, Wrong, tell } from "../../kit/ui";
 import { useDo } from "./office";
@@ -53,7 +53,7 @@ export function Settings() {
               <li><Fold icon="steps" label={t("sm.ai.explains")} value={t(`sm.ai.way.${now.explains}`)}><Chips label={t("sm.ai.explains")} value={now.explains} set={(explains) => change({ explains })} options={WAYS.map((w) => ({ value: w, label: t(`sm.ai.way.${w}`) }))} /></Fold></li>
               <li><Fold icon="sound" label={t("sm.ai.voice")} value={known?.voice?.name ?? t("sm.ai.own_voice")}><Quiet>{t("sm.ai.voice_one")}</Quiet></Fold></li>
               <li><Fold icon="speed" label={t("sm.ai.speed")} value={t("sm.ai.speed_own")}><Quiet>{t("sm.ai.speed_how")}</Quiet></Fold></li>
-              <li><Fold icon="globe" label={t("sm.ai.language")} value={avatar.languages.map((l) => languages.of(l)).join(", ")}>{LANGUAGES.map((l) => l.code).filter((l) => !avatar.languages.includes(l)).map((l) => <Say key={l} kind="off">{`${languages.of(l)}: ${t("sm.care.not_yet")}`}</Say>)}</Fold></li>
+              <li><Fold icon="globe" label={t("sm.ai.language")} value={avatar.languages.map((l) => languages.of(l)).join(comma())}>{LANGUAGES.map((l) => l.code).filter((l) => !avatar.languages.includes(l)).map((l) => <Say key={l} kind="off">{`${languages.of(l)}: ${t("sm.care.not_yet")}`}</Say>)}</Fold></li>
               <li><Offered name="languages.LessonsRead" /></li>
               <li><Offered key={grade} name="learning.Minutes" grade={grade} /></li>
               <li><Offered name="reports.Evening" /></li>
@@ -63,7 +63,7 @@ export function Settings() {
       </div>
       {ask && (
         <Sheet title={t("sm.ai.all_ask")} onClose={() => setAsk(false)} busy={busy} foot={<><Btn onClick={() => setAsk(false)}>{t("kit.cancel")}</Btn><Btn kind="primary" busy={busy} onClick={save}>{t("sm.ai.all_yes")}</Btn></>}>
-          <Quiet>{t("sm.ai.all_what", { grades: single.join(", ") })}</Quiet>
+          <Quiet>{t("sm.ai.all_what", { grades: single.join(comma()) })}</Quiet>
         </Sheet>
       )}
     </Page>

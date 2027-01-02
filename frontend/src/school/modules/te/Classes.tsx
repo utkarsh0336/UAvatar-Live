@@ -4,7 +4,7 @@ import { Offered } from "../../kit/offers";
 import type { Me } from "../../kit/pages";
 import { Badge, Btn, Cards, Go, Line, Lines, Link, Need, None, Note, Page, Part, Quiet, Sheet, Stage, Tile, type IcName, type Kind } from "../../kit/simple";
 import { useStart } from "../../kit/start";
-import { subjectName, useTexts } from "../../kit/texts";
+import { comma, subjectName, useTexts } from "../../kit/texts";
 import { Busy, Wrong } from "../../kit/ui";
 import { clockNow, type Script } from "../classroom/offers";
 import { runs, SlotSheet, useDay, type Ahead, type Slot, type Today } from "./parts";
@@ -27,12 +27,13 @@ export function Classes({ me }: { me: Me }) {
   if (error && !start.data) return <Wrong error={error} again={() => (start.again(), now.again(), ahead.again())} />;
   if (!start.data || !now.data || !ahead.data) return <Busy />;
   const page = start.data, slots = ahead.data.slots, next = live ? undefined : slots[0], after = slots.filter((s) => s !== next && s.session_id !== live?.id).slice(0, 3);
-  const needs = page.steps.filter((s) => s.n && NEEDS[s.key]).slice(0, 3), when = (s: Slot) => `${day(s.day, page.today)}, ${s.at}`;
+  const needs = page.steps.filter((s) => s.n && NEEDS[s.key]).slice(0, 3), when = (s: Slot) => `${day(s.day, page.today)}${comma()}${s.at}`;
   const at = live && script ? clockNow(live.clock, performance.now(), script.length).t : 0;
   const written = (script?.steps ?? []).filter((s) => s.start <= at).map((s) => s.parts.map((p) => p.write).join("").trim()).filter(Boolean).slice(-3);
   const lines = live ? (written.length ? written.map((w, i) => (i === written.length - 1 ? { gold: w } : w)) : [live.lesson_title]) : next ? [next.lesson_title || subjectName(t, next.subject), { gold: next.at }] : [];
   return (
     <Page title={t("te.classes")} sub={date(`${page.today}T12:00:00`, { weekday: "long", day: "numeric", month: "long" })}>
+      <Offered name="reports.MyEvening" />
       {different.length > 0 && <Note icon="calendar" title={t("te.different", { n: different.length })} act={<Btn small onClick={() => setOther(true)}>{t("te.different.look")}</Btn>} />}
       <div className="te-two">
         {live || next ? (
@@ -67,8 +68,8 @@ export function Classes({ me }: { me: Me }) {
       <Sheet open={other} title={t("te.different.title")} onClose={() => setOther(false)} foot={<Btn kind="primary" onClick={() => setOther(false)}>{t("kit.close")}</Btn>}>
         <Lines>
           {different.map((l) => (
-            <Line key={l.slot_id + l.day + l.at} lead={<Badge icon={l.state === "cover" ? "teacher" : "calendar"} kind={l.state === "cover" || l.state === "moved" ? "acc" : "off"} />} name={`${l.class_name}, ${subjectName(t, l.subject)}`}
-              sub={`${day(l.day, page.today)}, ${l.at}. ${l.state === "cover" ? (l.mine ? t("te.different.you", { name: l.instead_of }) : t("te.different.cover", { name: l.teacher })) : l.state === "gone" || l.state === "moved" ? t(`te.different.${l.state}`, { when: `${day(l.other_day!, page.today)}, ${l.other_at}` }) : t("te.different.off")}`} />
+            <Line key={l.slot_id + l.day + l.at} lead={<Badge icon={l.state === "cover" ? "teacher" : "calendar"} kind={l.state === "cover" || l.state === "moved" ? "acc" : "off"} />} name={`${l.class_name}${comma()}${subjectName(t, l.subject)}`}
+              sub={`${day(l.day, page.today)}${comma()}${l.at}. ${l.state === "cover" ? (l.mine ? t("te.different.you", { name: l.instead_of }) : t("te.different.cover", { name: l.teacher })) : l.state === "gone" || l.state === "moved" ? t(`te.different.${l.state}`, { when: `${day(l.other_day!, page.today)}${comma()}${l.other_at}` }) : t("te.different.off")}`} />
           ))}
         </Lines>
       </Sheet>

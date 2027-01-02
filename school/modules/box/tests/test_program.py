@@ -5,8 +5,11 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -32,7 +35,7 @@ def test_a_box_writes_only_what_happens_in_a_class():
     assert {p for p in allowed if p.startswith("/people/")} <= {"/people/sign-in", "/people/factor", "/people/enrol", "/people/sign-out"}
     for never in ("/people/persons", "/people/password", "/learning/marks", "/learning/questions", "/knowledge/files", "/box/boxes", "/box/centre/up", "/box/centre/join", "/safety/erase", "/classes", "/lessons"):
         assert not app.HERE.match(never), never
-    assert any(p.startswith("/classroom/sessions") for p in allowed) and "/box/answers" in allowed
+    assert any(p.startswith("/classroom/sessions") for p in allowed) and "/box/answers" in allowed and {"/camera/sessions/{id}/count", "/camera/classes/{id}/count"} <= allowed
 
 
 @pytest.fixture
@@ -88,6 +91,105 @@ def test_the_folder_is_sealed_when_the_box_stops(tmp_path):
     assert not [f.name for f in place.folder.iterdir() if f.name in ("key", "secret", "database.sealed", "database", "store", "open")]
 
 
+NAME = b"Maya Practice"
+
+
+@pytest.fixture
+def cut(tmp_path):
+    """A box after a power cut: its database lies open, and `running` still names the program that ran then."""
+    if os.name != "nt" and not importlib.util.find_spec("cryptography"):
+        pytest.skip("a box runs on Windows; elsewhere its seal needs the package `cryptography`")
+    place = Place(tmp_path / "box")
+    place.folder.mkdir()
+    seal.Key.new(place.folder / "key")
+    place.write({"name": "Room 8A", "school": "Practice", "port": 1, "certificate": "", "certificate_key": "", "practice": True})
+    (place.database / "base/1").mkdir(parents=True)
+    (place.database / "PG_VERSION").write_text("16", "ascii")
+    (place.database / "base/1/1259").write_bytes(NAME * 500)
+    place.begins("box", os.getpid())
+    place.running.write_text(place.running.read_text("ascii").rsplit(" ", 1)[0] + " 12345.5\n", "ascii")  # the number is somebody else's now: Windows gives it again after a start
+    return place
+
+
+def readable(place) -> bool:
+    return any(NAME in f.read_bytes() for f in place.folder.rglob("*") if f.is_file())
+
+
+def test_a_number_that_another_program_has_got_does_not_keep_the_box_from_starting(cut):
+    assert cut.pid() == 0 and not cut.works(), "else: `It runs already`, with every start, until somebody deletes a file"
+    cut.begins("box", os.getpid())
+    assert cut.pid() == os.getpid() == cut.works()
+    cut.running.write_text(str(os.getpid()), "ascii")
+    assert cut.pid() == 0, "a number alone says nothing"
+
+
+def test_what_a_power_cut_left_open_is_sealed_without_a_start(cut, capsys):
+    assert readable(cut) and main.look(cut) == 1 and "seal" in capsys.readouterr().out
+    assert main.seal_up(cut) == 0
+    assert not readable(cut) and not cut.database.exists() and (cut.folder / "database.sealed").exists() and not cut.running.exists()
+    assert main.seal_up(cut) == 0, "nothing lies open: nothing to do"
+    cut.open(cut.key())
+    assert (cut.database / "base/1/1259").read_bytes() == NAME * 500, "with everything that was in it"
+
+
+def test_it_is_never_sealed_while_it_runs(cut):
+    for who in ("box", "seal"):
+        cut.begins(who, os.getpid())
+        assert main.seal_up(cut) == 0 and cut.database.exists() and cut.running.exists(), who
+        cut.running.unlink()
+
+
+def test_stop_after_a_power_cut_seals_at_once(cut, monkeypatch):
+    monkeypatch.setattr(main.time, "sleep", lambda s: pytest.fail("it waits for a program that is not there"))
+    assert main.stop(cut) == 0 and not readable(cut) and not (cut.folder / "stop").exists()
+
+
+def test_a_start_waits_until_the_last_end_has_sealed_everything(cut):
+    cut.begins("seal", os.getpid())
+    threading.Timer(0.8, cut.running.unlink).start()
+    began = time.monotonic()
+    assert main.sealed_by_now(cut, 20) and 0.5 < time.monotonic() - began < 15
+    cut.begins("seal", os.getpid())
+    assert not main.sealed_by_now(cut, 0.6)
+
+
+def test_remove_after_a_power_cut_says_that_something_may_still_wait(cut, capsys):
+    assert main.remove(cut, lose=False) == 1 and cut.database.exists() and "--lose" in capsys.readouterr().out
+    assert main.remove(cut, lose=True) == 0 and not cut.folder.exists()
+
+
+def test_a_folder_that_was_half_deleted_never_wins_over_the_sealed_file(cut):
+    """The power goes while the open folder is being deleted: the sealed file is whole by then, and the folder is not any more."""
+    key, kept = cut.key(), cut.folder / "kept"
+    shutil.copytree(cut.database, kept)
+    cut.close(key)
+    (cut.database / "base").mkdir(parents=True)
+    (cut.database / "PG_VERSION").write_text("16", "ascii")
+    cut.open(key)
+    assert (cut.database / "base/1/1259").read_bytes() == NAME * 500
+    cut.close(key)
+    (cut.folder / "database.sealed").write_bytes((cut.folder / "database.sealed").read_bytes()[:-5])
+    kept.replace(cut.database)
+    cut.open(key)
+    assert (cut.database / "base/1/1259").read_bytes() == NAME * 500, "and a sealed file that does not open takes nothing away"
+
+
+def test_what_is_left_of_a_folder_is_never_sealed_over_the_whole_file(cut):
+    """The same moment, and then nobody starts the box but Windows calls `seal`: half a folder in the sealed file would be the end of everything in it."""
+    whole = cut.folder / "database.sealed"
+    cut.close(cut.key())
+    was = whole.read_bytes()
+    cut.database.mkdir()
+    (cut.database / "PG_VERSION").write_text("16", "ascii")
+    assert main.seal_up(cut) == 0 and not cut.database.exists() and whole.read_bytes() == was
+    cut.open(cut.key())
+    assert (cut.database / "base/1/1259").read_bytes() == NAME * 500
+    whole.write_bytes(was[:-5])  # a sealed file that does not open: then the folder is all there is
+    assert main.seal_up(cut) == 0 and not cut.database.exists()
+    cut.open(cut.key())
+    assert (cut.database / "base/1/1259").read_bytes() == NAME * 500
+
+
 def test_a_folder_on_a_stick_is_looked_at(tmp_path):
     (tmp_path / "program").mkdir()
     (tmp_path / "program/a.py").write_text("1", "utf-8")
@@ -119,7 +221,7 @@ def test_the_packed_program_runs_without_the_repository(tmp_path):
     where, paths = said.stdout.split()
     assert Path(where) == tmp_path / "program/school" and int(paths) > 100
     # Files of the repository that the service names (the built pages come by pack()). A new one goes into BESIDE or TRAINER of pack.py, or here if a box never reads it: making and showing the program, and pages only for UAvatar.
-    never = ("docs/avatar-trainer/STATUS.md", "docs/school/status", "docs/school/security/faults.md", "docs/school/security/waiting", "frontend", "frontend/dist-school", "frontend/school.html", "frontend/node_modules/vite", "school/requirements.txt", "trainer/gpu", "trainer/gpu/__main__.py", "trainer/service")
+    never = ("docs/avatar-trainer/STATUS.md", "docs/school/status", "docs/school/security/faults.md", "docs/school/security/waiting", "frontend", "frontend/dist-school", "frontend/school.html", "frontend/node_modules/vite", "school/requirements.txt", "trainer/gpu", "trainer/gpu/__main__.py", "trainer/gpu/class_card.py", "trainer/service")
     here = pack.REPO / "school"
     named = {n for f in here.rglob("*.py") if "tests" not in f.parts for n in re.findall(r'REPO / "([^"]+)"', f.read_text("utf-8"))}
     assert "frontend/src/teacher/board/signs.ts" in named

@@ -138,6 +138,7 @@ export function Call({ params, me }: { params: Record<string, string>; me: Me })
           <div className="st-view">
             <Stage lesson={lesson} sound={on && !alone} helper />
             {!sound && lesson.state === "running" && <button type="button" className="st-hear" onClick={() => hear(true)}><Ic name="sound" size={22} weight={2} />{t("st.call.hear")}</button>}
+            <div className="on-place"><Offered name="online.Door" session={s.id} state={lesson.state} /></div>
             {/* the place is always there: a screen reader says only what comes into a place that it knows */}
             <div role="status">
               {mic === "open" && <p className="st-said" data-speaks={speaks || undefined}><Ic name="mic" size={20} weight={2.2} />{t("st.said.listens")}</p>}

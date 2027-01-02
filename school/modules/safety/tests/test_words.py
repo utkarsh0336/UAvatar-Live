@@ -3,6 +3,8 @@ on the page and in the file. A module that writes a new event sees here which wo
 from __future__ import annotations
 
 import ast
+import csv
+import io
 import json
 import re
 from functools import cache
@@ -113,3 +115,34 @@ def test_the_details_in_words():
     assert words.details("en", {"at": "what somebody wrote"}) == [], "only a time comes out"
     assert words.about("ar", "day teacher 2026-12-27", "", False) == "يوم معلم 27/12/2026"
     assert words.details("en", {"rows": {"core.session": 1, "core.event": 4}}) == [{"key": "Entries", "value": "Lessons held 1, What happened in a lesson 4"}]
+
+
+def test_what_never_had_a_name_is_not_called_lost():
+    """"Name not known here" is for what had one: a person, an avatar or a quiz that has been deleted. A report to UAvatar, a moved day or a request has none, and the office looked for a mistake."""
+    id = "01a2d4c3-6416-734e-bf29-f478838aa036"
+    for kind in ("um.help_asked", "um.help_closed", "um.help_answered", "um.access_answered", "safety.looked", "safety.look_ended", "masters.day_moved", "masters.day_cancelled", "training.answered"):
+        assert words.about("en", id, "", True, kind) == "", kind
+    for kind in ("avatar.deleted", "safety.seen", "people.person_changed", "training.asked"):
+        assert words.about("en", id, "", True, kind) == "name not known here", kind
+    assert words.about("en", id, "Report 3", True, "um.help_asked") == "Report 3"
+
+
+def test_a_movement_has_its_own_words_in_the_page_and_in_the_file(client, as_):
+    """"down" is a movement here, and "a service stands still" in another line. The page and the file are made of the same words."""
+    from typing import get_args
+
+    from school import events
+    from school.modules.studio.api import Movement
+    from school.people import by_email
+
+    for language in datamap.LANGUAGES:
+        said = [words.about(language, m, "", False, "lead.added") for m in get_args(Movement)]
+        assert len(set(said)) == len(said) and not [m for m, s in zip(get_args(Movement), said, strict=True) if s == m or s == words.value(language, "down")], (language, said)
+    assert words.about("en", "to_board", "", False, "lead.used") == "Turning to the board" and words.about("en", "down", "", False, "machines.state") == "a service stands still"
+    me = by_email("platform@uavatar.example")
+    with db.platform() as c:
+        events.audit(c, me, "lead.used", "down", on=True)
+    line = client.get("/safety/log", headers=as_("platform@uavatar"), params={"what": "lead.used"}).json()["lines"][0]
+    assert line["about"] == "Lowering the arm"
+    file = client.get("/safety/log/export", headers=as_("platform@uavatar"), params={"what": "lead.used"}).content.decode("utf-8-sig")
+    assert next(csv.reader(io.StringIO(file.split("\r\n", 1)[1])))[6] == "Lowering the arm"

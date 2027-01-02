@@ -74,7 +74,7 @@ function Talk({ one, again, onClose }: { one: Ticket; again: () => void; onClose
 }
 function Sayings({ one, them = "um.help.school" }: { one: Ticket; them?: string }) {
   const { t, date } = useTexts();
-  return <ul className="um-talk">{one.said.map((w, i) => <li key={i} data-ours={w.ours || undefined}><small><bdi>{w.ours ? "UAvatar" : one.mine ? t("um.help.you") : t(them)}</bdi>, {date(w.at, { ...day, hour: "2-digit", minute: "2-digit" })}</small><p dir="auto">{w.words}</p></li>)}</ul>;
+  return <ul className="um-talk">{one.said.map((w, i) => <li key={i} data-ours={w.ours || undefined}><small><bdi>{w.ours ? "UAvatar" : one.mine ? t("um.help.you") : t(them)}</bdi> · {date(w.at, { ...day, hour: "2-digit", minute: "2-digit" })}</small><p dir="auto">{w.words}</p></li>)}</ul>;
 }
 
 /** UMaster: the reports of all schools, what waits first. It reads the school and the role, never who wrote. */

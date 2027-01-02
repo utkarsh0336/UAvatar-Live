@@ -11,8 +11,14 @@ CLASSES = 12  # classes in one school
 PASSWORD = "Seven quiet lamps 41"  # of people who do not exist, in a database that is deleted at the end
 
 
-def build(students: int) -> dict:
-    """{"classes": [{"class", "teacher", "lesson", "topics", "students": [login, ...]}, ...]}"""
+def longer(body: dict, minutes: float) -> dict:
+    """The practice lesson again and again, until it is not over before the class is: it lasts about two minutes, and a clock that stands at its end says nothing."""
+    once, times = body["steps"], int(minutes / 2) + 1
+    return body | {"steps": [s | ({"id": f"{s['id']}r{n}"} if n else {}) for n in range(times) for s in once]}
+
+
+def build(students: int, then: int = 0, minutes: float = 0) -> dict:
+    """`then`: so many more, in classes of their own behind the others. {"classes": [{"class", "teacher", "lesson", "topics", "students": [login, ...]}, ...]}"""
     from psycopg.types.json import Jsonb
 
     from school import db, demo
@@ -24,8 +30,8 @@ def build(students: int) -> dict:
     if os.environ.get("LOAD_FULL_WORK"):  # for a run with the settings of a server: the password costs there four times as much work as on a PC
         guard.cost = lambda: guard.LIVE_COST
     kept, out = guard.hash_password(PASSWORD), []
-    body = json.loads((REPO / "trainer/data/sample_lesson.json").read_text("utf-8"))
-    groups = [min(SIZE, students - n) for n in range(0, students, SIZE)]
+    body = longer(json.loads((REPO / "trainer/data/sample_lesson.json").read_text("utf-8")), minutes)
+    groups = [min(SIZE, many - n) for many in (students, then) for n in range(0, many, SIZE)]
     for nr in range(0, len(groups), CLASSES):
         name = f"Load Practice School {nr // CLASSES + 1}"
         with db.platform() as c:
@@ -62,4 +68,4 @@ def build(students: int) -> dict:
 
 
 if __name__ == "__main__":
-    print("\n" + json.dumps(build(int(sys.argv[1]))), flush=True)
+    print("\n" + json.dumps(build(int(sys.argv[1]), int((sys.argv[2:] or [0])[0]), float((sys.argv[3:] or [0])[0]))), flush=True)

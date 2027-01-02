@@ -4,26 +4,20 @@
  * follow the page, does a window take the focus, close with Esc and give the focus back, and is the focus still somewhere after every press.
  *
  *   node scripts/school/keys.mjs                      all ways, English
- *   node scripts/school/keys.mjs class teach --ar     only these, in Arabic (--he Hebrew, --phone 390 px)
+ *   node scripts/school/keys.mjs class teach --ar     only these, in Arabic (--he Hebrew, --phone 390 px, --side a phone on its side, --zoom a computer at 400 %)
+ *   SIDE=1                                            one way after the other; else three go side by side in one browser
  *
  * It needs the pages and the service with the practice data (docs/school/START.md). The class of the ways "class" and "teach" is a practice lesson that it begins and ends
  * itself. The way "quiz" leaves one closed practice quiz behind, as access.mjs does. "add" shows the whole way, but the service is not asked: nobody is added.
  */
-import { BASE, COMPUTER, PHONE, calm, faults, open, start, tabs, visit } from "./a11y.mjs";
+import { BASE, COMPUTER, PHONE, SIDE, ZOOM, aClass, ask, axe, beside, calm, faults, open, start, tabs, visit } from "./a11y.mjs";
 
-const SERVICE = process.env.API_URL ?? "http://127.0.0.1:8950";
 const asked = process.argv.slice(2).filter((x) => !x.startsWith("--")), flag = (x) => process.argv.includes(`--${x}`);
-const language = flag("he") ? "he" : flag("ar") ? "ar" : "en", rtl = language !== "en", viewport = flag("phone") ? PHONE : COMPUTER;
+const language = flag("he") ? "he" : flag("ar") ? "ar" : "en", rtl = language !== "en", viewport = flag("phone") ? PHONE : flag("zoom") ? ZOOM : flag("side") ? SIDE : COMPUTER;
 /** The words of the pages in this language, as a pattern of the whole name or of its beginning. */
 const texts = Object.assign({}, ...(await Promise.all(["kit", "modules/st", "modules/te", "modules/sm", "modules/um", "modules/people", "modules/access", "modules/learning"].map(async (m) => (await import(`../../src/school/${m}/texts/${language}.json`, { with: { type: "json" } })).default))));
 const safe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const say = (key) => { const s = texts[key]; if (s === undefined) throw new Error(`no text ${key}`); return new RegExp(`^${s.split(/\{\w+\}/).map(safe).join(".*")}`); };
-const ask = async (who, method, path, body) => {
-  const r = await fetch(SERVICE + path, { method, headers: { "X-Stand-In": who, "content-type": "application/json" }, body: body && JSON.stringify(body) });
-  const text = await r.text();
-  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 200)}`);
-  return text ? JSON.parse(text) : undefined;
-};
 
 let wrong = 0, looked = 0;
 const call = (s) => (s ? `"${s.name.slice(0, 60)}" (${s.path.split(" > ").pop()})` : "nothing");
@@ -31,7 +25,7 @@ const call = (s) => (s ? `"${s.name.slice(0, 60)}" (${s.path.split(" > ").pop()}
 async function way(browser, name, who, path, go) {
   const t = Date.now(), { page, context, bad } = await open(browser, who, path, { language, viewport, touch: flag("phone") }), had = new Set(), openers = [];
   let steps = 0;
-  const no = (x) => { const s = String(x); if (had.has(s)) return; had.add(s); wrong++; console.log(`   x ${s}`); };
+  const no = (x) => { const s = String(x); if (had.has(s)) return; had.add(s); wrong++; };
   const now = () => page.evaluate(() => window.a11y.stop());
   const look = (stops, back) => { looked += stops.length; faults(back ? [...stops].reverse() : stops, { rtl }).forEach(no); };
   const hand = {
@@ -92,9 +86,12 @@ async function way(browser, name, who, path, go) {
       const want = await page.evaluate(() => window.a11y.wanted()), only = await page.evaluate(() => window.a11y.mouseOnly()), stops = await tabs(page), got = new Set(stops.map((s) => s.id));
       const radios = new Set(await page.evaluate((ids) => ids.map((i) => window.a11y.radio(i)), stops.filter((s) => s.type === "radio").map((s) => s.id)));
       look(stops);
-      want.filter((w) => !got.has(w.id) && !(w.radio && radios.has(w.radio))).forEach((w) => no(`out of reach of the Tab key: ${w.path} "${w.name.slice(0, 50)}"`));
+      const left = new Set(await page.evaluate(() => window.a11y.wanted().map((w) => w.id))); // a message ("Saved") can go by itself during the walk: then there is nothing to reach any more
+      want.filter((w) => left.has(w.id) && !got.has(w.id) && !(w.radio && radios.has(w.radio))).forEach((w) => no(`out of reach of the Tab key: ${w.path} "${w.name.slice(0, 50)}"`));
       only.forEach((x) => no(`only for the mouse: ${x}`));
       if (stops.length && !stops.again) no("the Tab key does not come round");
+      // the window is open now: its colours and names too, and on a small screen whether all of it can be read
+      for (const x of [...(await axe(page)), ...(await page.evaluate(() => window.a11y.marks())), ...(viewport === COMPUTER ? [] : await page.evaluate(() => window.a11y.narrow()))]) no(x);
       return stops;
     },
     /** These words are on the page, shown or for a screen reader. */
@@ -104,19 +101,12 @@ async function way(browser, name, who, path, go) {
     },
     async visit(p) { await visit(page, p); openers.length = 0; },
   };
-  const before = wrong;
+  const loads = page.loads;
   try { await go(hand); } catch (e) { no(`the way ends here: ${e.message.slice(0, 1100)}`); }
   bad.forEach(no);
   await context.close();
-  console.log(`${wrong === before ? "ok" : "--"} ${name}: ${steps} presses${wrong === before ? "" : `, ${wrong - before} wrong`}, ${Math.round((Date.now() - t) / 1000)} s`);
-}
-
-/** A practice lesson of Haifa that runs, for the ways in a class. */
-async function aClass() {
-  const T = "teacher@haifa", today = await ask(T, "GET", "/classroom/today"), group = today.classes.find((k) => k.name === "8A");
-  const session = await ask(T, "POST", "/classroom/sessions", { class_id: group.id, lesson_id: today.lessons[0].id, avatar_id: today.avatars[0]?.id });
-  await ask(T, "POST", `/classroom/sessions/${session.id}/do`, { what: "start" });
-  return { id: session.id, group, end: () => ask(T, "POST", `/classroom/sessions/${session.id}/do`, { what: "end" }).catch(() => undefined) };
+  if (had.size && page.loads > loads) console.log(`   (${name}: somebody wrote a file of the page during this way; go it again before you believe what follows)`);
+  console.log([`${had.size ? "--" : "ok"} ${name}: ${steps} presses${had.size ? `, ${had.size} wrong` : ""}, ${Math.round((Date.now() - t) / 1000)} s`, ...[...had].map((s) => `   x ${s}`)].join("\n"));
 }
 
 const WAYS = {
@@ -138,7 +128,7 @@ const WAYS = {
       await h.round();
       await h.esc();
       await h.on(say("kit.mod.st"), "Space", 1500);
-      await h.there("st.home.join");
+      await h.there("st.home.hello"); // his own home; "Join" stands there only while a class of his is open
     });
   },
   async student(b) {
@@ -148,7 +138,7 @@ const WAYS = {
       await h.esc();
       await h.to("kit.to_content", { back: true });
       await h.press();
-      await h.on(say("kit.tab.st.quiz"), "Enter", 900);
+      await h.on(say(`kit.tab.st.quiz${viewport === COMPUTER ? "" : ".short"}`), "Enter", 900); // the menu of a phone has shorter names
       await h.visit("/st/settings");
       await h.round();
       await h.on(new RegExp(safe(texts["kit.account"])), "Space");
@@ -166,6 +156,7 @@ const WAYS = {
         await h.to("st.call.ask");
         await h.to("st.call.hand");
         await h.press("Space");
+        await page.getByRole("button", { name: say("st.call.hand_up") }).waitFor(); // the button changes its name when the service has answered
         await h.to("st.call.hand_up");
         await h.press("Space");
         await h.to("st.people.title", { back: true });
@@ -181,6 +172,7 @@ const WAYS = {
           await h.press("Enter", 900);
           const inside = await page.evaluate(() => !!document.activeElement?.closest(".st-side, dialog"));
           if (!inside) h.no(`"${texts[key]}" opens, and the focus does not go there`);
+          for (const x of [...(await axe(page)), ...(await page.evaluate(() => window.a11y.marks())), ...(viewport === COMPUTER ? [] : await page.evaluate(() => window.a11y.narrow()))]) h.no(`in "${texts[key]}": ${x}`);
           await h.press("Escape");
           if (!say("st.call.more").test((await page.evaluate(() => window.a11y.stop()))?.name ?? "")) h.no(`Esc in "${texts[key]}" does not give the focus back to "${texts["st.call.more"]}"`);
         }
@@ -223,6 +215,19 @@ const WAYS = {
         await h.to(say("te.live.end"));
         await h.press("Enter", 1500);
         await h.there("te.live.over");
+      });
+    } finally { await c.end(); }
+  },
+  /** The big screen of the class: it is touched, and a keyboard on its PC does the same. */
+  async screen(b) {
+    const c = await aClass();
+    try {
+      await way(b, "the big screen of the class", "teacher@haifa", `/classroom/screen/${c.id}`, async (h) => {
+        await h.page.waitForTimeout(1500);
+        await h.round();
+        await h.on("access.button");
+        await h.round();
+        await h.esc();
       });
     } finally { await c.end(); }
   },
@@ -323,6 +328,14 @@ const WAYS = {
       for (const name of await page.locator("#content button.sf-tile, #content .sf-tile button, #content button").evaluateAll((all) => all.slice(0, 8).map((e) => e.innerText.trim().split("\n")[0]))) { await h.on(new RegExp(`^${safe(name)}`), "Enter", 900); if (await page.locator("dialog[open]").count()) { await h.round(); await h.esc(); } else await h.visit("/sm/privacy"); }
     });
   },
+  async parent(b) {
+    await way(b, "parent: home, reports, what is stored, help", "parent@cedar", "/home/start", async (h) => {
+      for (const p of ["/home/start", "/reports", "/safety/map", "/access", "/people/mine"]) { if (p !== "/home/start") await h.visit(p); await h.round(); }
+      await h.on(new RegExp(safe(texts["kit.account"])), "Space");
+      await h.round();
+      await h.press("Escape");
+    });
+  },
   async master(b) {
     await way(b, "UMaster: schools, one school, help", "platform@uavatar", "/um/schools", async (h) => {
       await h.round();
@@ -338,7 +351,9 @@ const WAYS = {
 };
 
 const names = asked.length ? asked : Object.keys(WAYS), browser = await start();
-for (const n of names) { if (!WAYS[n]) { console.log(`no way "${n}": ${Object.keys(WAYS).join(", ")}`); wrong++; continue; } await WAYS[n](browser).catch((e) => { wrong++; console.log(`-- ${n}: ${e.message.slice(0, 300)}`); }); }
+const go = async (n) => { if (!WAYS[n]) return console.log(`no way "${n}": ${Object.keys(WAYS).join(", ")}`), void wrong++; await WAYS[n](browser).catch((e) => { wrong++; console.log(`-- ${n}: ${e.message.slice(0, 300)}`); }); };
+const one = names.filter((n) => n === "class" || n === "teach" || n === "screen"); // the same class of the same school: one after the other
+await beside([...(one.length ? [async () => { for (const n of one) await go(n); }] : []), ...names.filter((n) => !one.includes(n)).map((n) => () => go(n))]);
 await browser.close();
 console.log(`\n${looked} stops looked at, ${wrong} wrong (${language}, ${viewport.width} px, ${BASE})`);
 process.exit(wrong ? 1 : 0);

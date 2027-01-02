@@ -111,7 +111,7 @@ def filters(module: str = Query("", max_length=40), what: str = Query("", max_le
 
 
 def _about(language: str, r: dict) -> str:
-    return words.about(language, r["target"], r["target_name"], bool(logbook.AN_ID.fullmatch(r["target"])))
+    return words.about(language, r["target"], r["target_name"], bool(logbook.AN_ID.fullmatch(r["target"])), r["what"])
 
 
 def _clock(zone: str) -> tzinfo:

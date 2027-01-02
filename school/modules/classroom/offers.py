@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import psycopg
 
+from school import rights
+from school.people import Person
+
 from . import live
 from .answers import first_words, of_person  # noqa: F401 - how soon he answers, for the health page
 from .offline import take_answer  # noqa: F401 - what a student did in the class while the line was gone (module 9)
@@ -24,6 +27,24 @@ def waits(c: psycopg.Connection, teacher_id: str) -> int:
     return c.execute("""with mine as (select id from core.session where teacher_id = %s and state in ('running', 'paused', 'taken_over'))
                         select (select count(*) from classroom.participant p join mine on mine.id = p.session_id where p.hand_up)
                              + (select count(*) from classroom.question q join mine on mine.id = q.session_id where q.state in ('waiting', 'not_sure')) as n""", (teacher_id,)).fetchone()["n"]
+
+
+def left_over(c: psycopg.Connection, me: Person, sessions: list[str]) -> dict[str, dict]:
+    """What is left of lessons that are over, for the page of the evening (module 6): {session: {"questions": [{"id", "who", "text"}] that still wait for the teacher, oldest first,
+    "steps": how many of the lesson were said, "of": how many it has}}. Only lessons that this teacher led, in classes that are his now; any other is not in it. Only read."""
+    from .api import READ, clock, the_script
+    from .says import asked_by
+
+    mine, out = rights.classes(c, me), {}
+    for row in c.execute(f"{READ} where s.id = any(%s::uuid[]) and s.teacher_id = %s and s.state = 'ended'", (sessions, me.id)).fetchall():
+        if str(row["class_id"]) not in mine:
+            continue
+        waits = c.execute("""select q.id, coalesce(p.shown_name, '') as who, q.text, q.picture from classroom.question q left join core.person p on p.id = q.person_id
+                             where q.session_id = %s and q.state in ('waiting', 'not_sure') order by q.at limit 50""", (row["id"],)).fetchall()
+        language, steps = row["chosen"] or (row["body"] or {}).get("language", "en"), the_script(row)["steps"] if row["body"] else []
+        out[str(row["id"])] = {"questions": [{"id": str(q["id"]), "who": q["who"], "text": q["text"] or asked_by(q["picture"], language)} for q in waits],
+                               "steps": sum(s["start"] + s["seconds"] <= clock(row).t + 0.3 for s in steps), "of": len(steps)}
+    return out
 
 
 def export_person(c: psycopg.Connection, person_id: str) -> dict:

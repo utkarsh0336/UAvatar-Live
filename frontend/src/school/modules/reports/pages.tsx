@@ -4,6 +4,7 @@ import type { Me, Page, Role } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { subjectName, useTexts } from "../../kit/texts";
 import { BarChart, Busy, Button, Card, Empty, Icon, Notice, PageHead, Pill, Select, Table, Tabs, TextInput, tell, Wrong } from "../../kit/ui";
+import { EveningPage } from "./Evening";
 import { Signs } from "./offers";
 import "./reports.css";
 
@@ -294,6 +295,7 @@ function Start({ me }: { me: Me }) {
     ...(data.school ? [{ href: "/reports/school", title: t("reports.school_title"), text: t("reports.card.school"), icon: "check" as const }] : []),
     ...(data.trustee ? [{ href: "/reports/trustee", title: t("reports.trustee_title"), text: t("reports.card.trustee", { min: data.rules.smallest_group }), icon: "shield" as const }] : []),
     ...(data.days.length ? [{ href: `${me.roles.some((r) => r === "teacher" || r === "school_admin") ? "/reports/day" : "/reports/today"}?level=${data.days[0]}`, title: t("reports.day_title"), text: t(`reports.card.day.${data.days[0]}`), icon: "chat" as const }] : []),
+    ...(me.roles.includes("teacher") ? [{ href: "/reports/evening", title: t("reports.mine.title"), text: t("reports.mine.about"), icon: "check" as const }] : []),
   ];
   return (
     <>
@@ -815,6 +817,7 @@ const READERS: Role[] = ["student", "guardian", "teacher", "school_admin"];
 export const pages: Page[] = [
   { path: "/reports", title: "reports.title", roles: READERS, menu: { order: 60, icon: "check" }, view: Start },
   { path: "/reports/day", title: "reports.day_title", roles: ["teacher", "school_admin"], menu: { order: 61, icon: "chat" }, view: DayReport },
+  { path: "/reports/evening", title: "reports.mine.title", roles: ["teacher"], view: EveningPage },
   { path: "/reports/student/:id", title: "reports.student_title", roles: ["student", "guardian", "teacher", "school_admin"], view: StudentPage },
   { path: "/reports/class/:id", title: "reports.class_title", roles: ["teacher", "school_admin"], view: ClassReport },
   { path: "/reports/subject/:id", title: "reports.subject_title", roles: ["teacher", "school_admin"], view: SubjectReport },

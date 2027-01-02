@@ -7,7 +7,7 @@
 .ks-logo { text-decoration: none; }
 .ks-header .uav-btn { white-space: nowrap; }
 [dir="rtl"] h1 { letter-spacing: 0; }
-.ks-language { min-height: 40px; padding-inline: var(--uav-s-3); border: 1px solid var(--uav-border-strong); border-radius: var(--uav-r-pill); background: var(--uav-surface); }
+.ks-language { min-height: 40px; padding-inline: var(--uav-s-3); border: 1px solid var(--sf-field, var(--uav-muted)); border-radius: var(--uav-r-pill); background: var(--uav-surface); }
 .ks-extra { background: var(--uav-surface); border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); }
 .ks-extra > summary { display: flex; align-items: center; gap: var(--uav-s-3); min-height: 52px; padding: var(--uav-s-3) var(--uav-s-5); border-radius: var(--uav-r-lg); font-weight: var(--uav-fw-semibold); cursor: pointer; }
 .ks-extra > summary::before { content: "+"; flex: none; width: 1em; color: var(--uav-violet-700); font-size: var(--uav-fs-xl); line-height: 1; text-align: center; }
@@ -18,8 +18,8 @@
 /* a link in the text of a page: the violet of the app instead of the blue of the browser. Without weight (:where), so every rule of a module wins over it */
 :where(.ks-main) :where(a:not([class])) { color: var(--uav-violet-700); }
 .ks-main--narrow { max-width: 720px; margin-inline: auto; }
-.ks-skip { position: absolute; inset-inline-start: var(--uav-s-4); top: -60px; z-index: 9; padding: var(--uav-s-3) var(--uav-s-4); background: var(--uav-surface); border-radius: var(--uav-r-md); }
-.ks-skip:focus { top: var(--uav-s-2); }
+.ks-skip { position: absolute; inset-inline-start: var(--uav-s-4); top: var(--uav-s-2); transform: translateY(calc(-100% - 1rem)); z-index: 9; padding: var(--uav-s-3) var(--uav-s-4); background: var(--uav-surface); border-radius: var(--uav-r-md); }
+.ks-skip:focus { transform: none; }
 .ks-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: var(--uav-s-4); }
 .ks-head h1 { font-size: var(--uav-fs-2xl); line-height: var(--uav-lh-tight); letter-spacing: -0.02em; }
 .ks-head p { color: var(--uav-muted); margin-block-start: var(--uav-s-2); max-width: 65ch; }
@@ -41,6 +41,7 @@
 .ks-check { display: flex; align-items: center; gap: var(--uav-s-3); min-height: 44px; }
 .ks-check input { flex: none; width: max(22px, 1.1rem); height: max(22px, 1.1rem); accent-color: var(--uav-violet-700); }
 .ks-pill { display: inline-flex; align-items: center; gap: var(--uav-s-1); padding: 2px var(--uav-s-3) 2px var(--uav-s-2); border-radius: var(--uav-r-pill); font-size: var(--uav-fs-sm); font-weight: var(--uav-fw-medium); white-space: nowrap; background: var(--uav-violet-50); color: var(--uav-violet-900); }
+html[data-compact] .ks-pill { white-space: normal; }
 .ks-pill--good { background: var(--uav-success-bg); color: var(--uav-success); }
 .ks-pill--warning { background: var(--uav-warning-bg); color: var(--uav-warning-ink); }
 .ks-pill--bad { background: var(--uav-danger-bg); color: var(--uav-danger-ink); }
@@ -87,13 +88,14 @@ main:focus-visible { box-shadow: none; } /* it gets the focus after every new pa
   .ks-header .uav-btn--ghost { padding-inline: var(--uav-s-2); }
   .ks-logo .uav-brand__name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .ks-main { padding: var(--uav-s-5) var(--uav-s-4) var(--uav-s-12); }
-  .ks-table, .ks-table tbody, .ks-table tr, .ks-table td { display: block; }
-  .ks-table { position: relative; }
-  .ks-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .ks-table tr + tr { border-block-start: 8px solid var(--uav-bg); }
-  .ks-table td, .ks-table .ks-number { display: flex; justify-content: space-between; gap: var(--uav-s-4); text-align: end; }
-  .ks-table td::before { content: attr(data-title); color: var(--uav-muted); font-size: var(--uav-fs-sm); text-align: start; }
 }
+/* a table that is wider than its place, and every table on a phone: each row is a card (cards() in focus.ts says when) */
+.ks-table:where([data-cards]), .ks-table:where([data-cards]) :is(tbody, tr, td) { display: block; }
+.ks-table:where([data-cards]) { position: relative; }
+.ks-table:where([data-cards]) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.ks-table:where([data-cards]) tr + tr { border-block-start: 8px solid var(--uav-bg); }
+.ks-table:where([data-cards]) :is(td, .ks-number) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--uav-s-1) var(--uav-s-4); text-align: end; }
+.ks-table:where([data-cards]) td::before { content: attr(data-title); color: var(--uav-muted); font-size: var(--uav-fs-sm); text-align: start; }
 
 /* Letters for Hebrew and Arabic: Rubik (SIL Open Font License, fonts/OFL.txt), in the project itself, so the pages also look right without internet.
    unicode-range: Latin letters stay Cal Sans of the website, only Hebrew and Arabic letters come from Rubik. Rename a file when it changes: it is cached. */
@@ -108,6 +110,9 @@ main:focus-visible { box-shadow: none; } /* it gets the focus after every new pa
 .ks-formula { font-variant-numeric: tabular-nums; white-space: nowrap; } /* a formula never stands on two lines */
 /* every kind of button shows the keyboard focus: the shadow of the main button must not hide it */
 .uav-btn:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
+
+/* a window or a part of it that scrolls is a stop of the Tab key: its ring lies inside, outside it would be cut off */
+:is(.uav-dialog, .sf-sheet, .sf-sheet__body):focus-visible { outline: 3px solid var(--uav-violet-600); outline-offset: -3px; }
 
 /* the content gets the focus when a page opens, so that a screen reader begins there: nothing to operate, so no ring around the page */
 .ks-main:focus-visible, main[tabindex="-1"]:focus-visible { outline: none; box-shadow: none; }
@@ -187,6 +192,8 @@ main:focus-visible { box-shadow: none; } /* it gets the focus after every new pa
 .ks-message--bad > svg { color: var(--uav-on-violet); }
 .ks-message button { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border: 0; border-radius: var(--uav-r-sm); background: none; color: inherit; cursor: pointer; }
 .ks-message button:hover { background: var(--uav-glass-strong); }
+/* a message goes to the other end of the screen when it would lie over what has the focus (WCAG 2.4.11): ui-more.tsx sees to it */
+.ks-messages--up { inset-block: var(--uav-s-6) auto; }
 .ks-message button:focus-visible { outline: none; box-shadow: var(--uav-focus-ring-on-dark); }
 @keyframes ks-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 

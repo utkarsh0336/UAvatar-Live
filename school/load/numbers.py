@@ -15,6 +15,11 @@ class Book:
         self.times: dict[str, list[float]] = defaultdict(list)
         self.wrong: dict[str, Counter] = defaultdict(Counter)
         self.bytes: Counter = Counter()
+        self.pictures: Counter = Counter()  # of his live face, as they came on the screens: "full", "half", and their bytes
+        self.before: Counter = Counter()  # the same when the second class came
+        self.second = False  # the second class came. A run that was stopped may have none
+        self.lasted = 0.0  # seconds from the first call to the last: a run may be stopped long before its end
+        self.accidents: list = []  # accidents.Told
 
     def note(self, what: str, seconds: float, wrong: str = "", size: int = 0) -> None:
         """A call that failed has no time among the others: a quick "no" would make the middle look good."""

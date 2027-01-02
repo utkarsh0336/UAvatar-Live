@@ -50,7 +50,7 @@ export function Dash() {
                 <Tile key={l.class_name + l.at} none className="sf-view"
                   onClick={() => setOpen({ ...l, state: l.live ? "live" : l.now })}>
                   <Stage alt="" pose={(["points", "explains", "listens"] as const)[i]} lines={l.live ? [subject] : [subject, { gold: at }]} live={l.live ? t("sm.live") : undefined} size={1.5} y={l.live ? 24 : undefined} />
-                  <span className="sm-lesson"><b dir="auto">{l.class_name}</b><span dir="auto">{l.title ?? subject}{!l.title && <small>{l.teacher}</small>}</span></span>
+                  <span className="sm-lesson"><b dir="auto">{l.class_name}</b><span><bdi>{l.title ?? subject}</bdi>{!l.title && <small><bdi>{l.teacher}</bdi></small>}</span></span>
                 </Tile>
               );
             })}

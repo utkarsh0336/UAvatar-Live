@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { call, useCall } from "../../kit/api";
 import { Ask, Btn, Face, Line, Lines, None, Note, Quiet, Sheet } from "../../kit/simple";
-import { subjectName, useTexts } from "../../kit/texts";
+import { comma, subjectName, useTexts } from "../../kit/texts";
 import { Busy, Select, TextInput, Wrong, tell } from "../../kit/ui";
 import { useDate } from "./days";
 import { fullName, useDo, type Pupil } from "./office";
@@ -30,7 +30,7 @@ export function AwaySheet({ given, today, onClose, changed }: { given?: { person
       <Sheet title={t("sm.away")} onClose={onClose} busy={busy} foot={<><Btn onClick={onClose}>{t("kit.close")}</Btn><Btn kind="primary" icon="plus" onClick={() => setAdds(true)}>{t("sm.away.add")}</Btn></>}>
         <Wrong error={wrong ?? error} />
         {!list.data ? !error && <Busy /> : list.data.length ? (
-          <Lines>{list.data.map((a) => <Line key={a.id} lead={<Face name={a.name} size={44} />} name={a.name} sub={`${days(a)}. ${a.who.filter(Boolean).length ? t("sm.away.stands_in", { name: a.who.filter(Boolean).join(", ") }) : t("sm.away.dropped")}`} right={<Btn small onClick={() => setBack(a)}>{t("sm.away.back")}</Btn>} />)}</Lines>
+          <Lines>{list.data.map((a) => <Line key={a.id} lead={<Face name={a.name} size={44} />} name={a.name} sub={`${days(a)}. ${a.who.filter(Boolean).length ? t("sm.away.stands_in", { name: a.who.filter(Boolean).join(comma()) }) : t("sm.away.dropped")}`} right={<Btn small onClick={() => setBack(a)}>{t("sm.away.back")}</Btn>} />)}</Lines>
         ) : <None icon="teacher" title={t("sm.away.none")} />}
       </Sheet>
     );

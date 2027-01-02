@@ -66,10 +66,10 @@ function WorthALook({ show }: { show: (f: Filter) => void }) {
       {data && data.length === 0 && chain?.whole !== false && <p className="sf-calm">{t("safety.look.nothing")}</p>}
       {data && data.length > 0 && (
         <ul className="sf-look">
-          {data.map((u) => (
+          {data.map((u, i) => (
             <li key={`${u.kind}${u.by}${u.who}${u.who_uid}${u.address}${u.day}`}>
               <div className="sf-look__say">
-                <b>{t(`safety.look.${u.kind}`, { n: u.n })}</b>
+                <b id={`look-${i}`}>{t(`safety.look.${u.kind}`, { n: u.n })}</b>
                 <span className="sf-look__who">
                   {u.address ? <bdi dir="ltr">{u.address}</bdi> : <bdi>{doer(u)}</bdi>} · {day(u.day)}
                   {u.what && !HEAVY.has(u.kind) && <> · {what(u.what)}</>}
@@ -80,7 +80,7 @@ function WorthALook({ show }: { show: (f: Filter) => void }) {
               <div className="sf-look__do">
                 <Pill kind={HEAVY.has(u.kind) ? "bad" : "warning"}>{t(HEAVY.has(u.kind) ? "safety.look.check" : "safety.look.read")}</Pill>
                 {u.practice && <Pill>{t("safety.log.practice")}</Pill>}
-                {u.module && <Button small onClick={() => show({ ...EMPTY, module: u.module, what: u.what, who: u.who_uid, since: u.day, until: u.day })}>{t("safety.look.show")}</Button>}
+                {u.module && <Button small aria-describedby={`look-${i}`} onClick={() => show({ ...EMPTY, module: u.module, what: u.what, who: u.who_uid, since: u.day, until: u.day })}>{t("safety.look.show")}</Button>}
               </div>
             </li>
           ))}
@@ -112,8 +112,8 @@ function WhatHappened() {
   return (
     <>
       <WorthALook show={(f) => (use(f), lines.current?.scrollIntoView({ behavior: "smooth" }), lines.current?.focus({ preventScroll: true }))} />
-      <section ref={lines} tabIndex={-1} className="ks-card sf-lines" aria-labelledby="sf-lines-title">
-        <div className="sf-head">
+      <section ref={lines} tabIndex={-1} className="ks-card sy-log" aria-labelledby="sf-lines-title">
+        <div className="sy-head">
           <h2 id="sf-lines-title">{t("safety.log.title")}</h2>
           <Button icon="upload" onClick={exported} disabled={!data?.total}>{t("safety.log.export")}</Button>
         </div>
@@ -133,7 +133,7 @@ function WhatHappened() {
         {!data && !error && <Busy />}
         {data && (
           <>
-            <p className="sf-count" role="status">{t(filtered ? "safety.log.found" : "safety.log.lines", { n: data.total })}</p>
+            <p className="sy-count" role="status">{t(filtered ? "safety.log.found" : "safety.log.lines", { n: data.total })}</p>
             {data.lines.length === 0 ? <Empty title={t("safety.log.none")} /> : (
               <Table
                 title={t("safety.log.title")}
@@ -176,7 +176,7 @@ function Rule({ rule, onSaved }: { rule: KeepRule; onSaved: (k: Keep) => void })
   return (
     <li className="sf-rule">
       <div className="sf-rule__what">
-        <h3>{pick(rule.name)}</h3>
+        <h3 id={`keep-${rule.kind}`}>{pick(rule.name)}</h3>
         <p>{pick(rule.note)}</p>
         <details>
           <summary>{t("safety.keep.holds", { n: rule.tables.length })}</summary>
@@ -189,7 +189,7 @@ function Rule({ rule, onSaved }: { rule: KeepRule; onSaved: (k: Keep) => void })
         <form className="sf-rule__days" onSubmit={(e) => (e.preventDefault(), void save(Number(days)))}>
           <TextInput label={t("safety.keep.label")} type="number" inputMode="numeric" min={rule.least} max={rule.most} value={days} onChange={(e) => setDays(e.target.value)} hint={t("safety.keep.between", { least: rule.least, most: rule.most })} />
           <div className="ks-row">
-            <Button type="submit" kind="primary" small disabled={!days || Number(days) === rule.days}>{t("kit.save")}</Button>
+            <Button type="submit" kind="primary" small disabled={!days || Number(days) === rule.days} aria-describedby={`keep-${rule.kind}`}>{t("kit.save")}</Button>
             {rule.days !== rule.proposal && <Button small onClick={() => save(rule.proposal)}>{t("safety.keep.proposal", { n: rule.proposal })}</Button>}
           </div>
           <Wrong error={wrong} />
@@ -224,7 +224,7 @@ function CleanUp({ onDone }: { onDone: () => void }) {
       {look && look.going.length === 0 && <Told kind="good" title={t("safety.clean.nothing")} />}
       {look && look.going.length > 0 && (
         <>
-          <p className="sf-count" role="status">{t("safety.clean.would", { n: look.total })}</p>
+          <p className="sy-count" role="status">{t("safety.clean.would", { n: look.total })}</p>
           <Table
             title={t("safety.clean.title")}
             rows={look.going}

@@ -116,7 +116,7 @@ a.ho-step:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
   font-weight: var(--uav-fw-semibold); text-decoration: none; transition: background var(--uav-dur) var(--uav-ease), border-color var(--uav-dur) var(--uav-ease); }
 .ho-stepper a:hover { border-color: var(--uav-violet-300); }
 .ho-stepper a.ho-stepper__done { background: var(--uav-violet-50); color: var(--uav-violet-900); }
-.ho-stepper a[aria-current] { background: var(--uav-violet-700); border-color: var(--uav-violet-700); color: #fff; }
+.ho-stepper a[aria-current] { outline: 2px solid transparent; background: var(--uav-violet-700); border-color: var(--uav-violet-700); color: #fff; }
 .ho-show-links { display: grid; gap: var(--uav-s-3); }
 .ho-show-link { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--uav-s-3); padding: var(--uav-s-4) var(--uav-s-5); background: var(--uav-surface);
   border: 1px solid var(--uav-border); border-radius: var(--uav-r-lg); }
@@ -182,3 +182,8 @@ a.ho-step:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
 .ho-more { margin-block-start: var(--uav-s-3); }
 .ho-accent { color: var(--uav-violet-700); }
 .ho-old { margin: 0; color: var(--uav-warning-ink); font-size: var(--uav-fs-sm); }
+
+/* wider letters, and text of 200 %: what is too long goes to the next line */
+.ho, .ho-mod { grid-template-columns: minmax(0, 1fr); }
+.ho-mods > li { min-width: 0; }
+.ho-mod header, .ho-mod__parts > li { flex-wrap: wrap; }

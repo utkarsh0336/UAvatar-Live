@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useCall, type Refused } from "../../kit/api";
 import type { IcName } from "../../kit/icons";
+import { scrollStop } from "../../kit/focus";
 import { Offered } from "../../kit/offers";
 import type { Me } from "../../kit/pages";
 import { Badge, Btn, Face, Ic, Line, Lines, None, Note, OnOff, scene } from "../../kit/simple";
@@ -24,7 +25,7 @@ export function Side({ title, foot, onClose, children }: { title: string; foot?:
   return (
     <aside className="st-side" aria-label={title} onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div className="st-side__head"><h2 className="sf-h2" ref={head} tabIndex={-1}>{title}</h2><Btn kind="ghost" icon="close" label={t("kit.close")} onClick={onClose} /></div>
-      <div className="st-side__body">{children}</div>
+      <div className="st-side__body" ref={scrollStop}>{children}</div>
       {foot && <div className="st-side__foot">{foot}</div>}
     </aside>
   );

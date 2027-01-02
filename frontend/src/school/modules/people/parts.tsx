@@ -88,7 +88,7 @@ export function CodeField({ label, hint }: { label: string; hint?: string }) {
 /** A start code is shown again only as typed: in groups of four, without I, L, O or U. */
 export const tidyCode = (typed: string) => typed.replace(/[\s-]/g, "").toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1").replace(/(.{4})(?=.)/g, "$1-");
 
-/** The address of a card: school.html#/people/start?login=…&code=…. Whoever scans it comes to "First time here" with both filled in. */
+/** The address of a card: school.html#/people/start?login=…&code=…. Whoever scans it comes to "Card from school" with both filled in. */
 export const cardLink = (login: string, code: string) => `${window.location.origin}${window.location.pathname}#/people/start?login=${encodeURIComponent(login)}&code=${encodeURIComponent(code)}`;
 
 export const fields = (form: HTMLFormElement) => Object.fromEntries(new FormData(form)) as Record<string, string>;

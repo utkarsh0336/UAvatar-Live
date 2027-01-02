@@ -741,5 +741,12 @@
   "sm.privacy.attention.yes": "The parents said yes to this.",
   "sm.privacy.fn.attention": "Looks at the lesson",
   "sm.reports.right_term": "Right answers in this term",
-  "sm.reports.when": "Which time"
+  "sm.reports.when": "Which time",
+  "sm.paper.students.7": "Whether you look at the lesson is noticed only with a yes of its own. In the EU it is always off. Nothing of it is kept.",
+  "sm.paper.teachers.7": "“Looks at the lesson” works only with a yes of its own, and never in the EU. It can be wrong. Nothing of it is kept, and it never counts for a mark.",
+  "sm.acc.stop": "Stop the sign-in",
+  "sm.acc.stop_ask": "Stop the sign-in of {name}?",
+  "sm.acc.stop_what": "For a stolen phone or a password that somebody saw. It ends everywhere at once, and the old password no longer works. Then give a new start code.",
+  "sm.acc.stop_yes": "Stop it now",
+  "sm.acc.stopped": "Stopped. {name} signs in again only with a new start code."
 }

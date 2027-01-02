@@ -11,6 +11,8 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -25,6 +27,8 @@ from .says import always
 log = logging.getLogger("school.classroom")
 FORM = 1  # counts up when the lesson is ordered in another form: what was spoken before is ordered again
 WAIT = 1800  # seconds: so long a class looks whether its lesson is ready
+ORDER, LOOK = 10.0, 0.6  # seconds: so long an order waits for its answer, and a look how far it is
+SILENT = {"state": "silent", "key": ""}  # the service is there and gave no answer in time. That is not "I do not know this lesson", and no reason to order it again
 REFUSED = (1, 2, 4, 8, 16, 32)  # the pauses after an order that was not taken: a service that starts again is there by then, one that cannot speak lessons is left alone
 
 
@@ -63,30 +67,56 @@ def called(lesson_id: object, body: dict) -> str:
 
 
 def order(trainer_id: str, lesson_id: str, body: dict, pace: float) -> dict | None:
-    """Asks the avatar's service to speak this lesson. Its state, or None: the service is not there or cannot read this lesson."""
-    lesson_id = called(lesson_id, body)
+    """Asks the avatar's service to speak this lesson. Its state. SILENT: no answer, so it may have taken the order. None: the service is not there or cannot read this lesson.
+    One order for the same words: a class that waits, another one, and who orders beforehand come one after the other, and who finds it ordered sends nothing."""
+    lesson_id, want = called(lesson_id, body), key(body, pace)
     if not teacher.alive():
         return None
-    try:
-        answer = httpx.post(f"{teacher.trainer_url()}/avatars/{trainer_id}/lessons/{lesson_id}", timeout=10,
-                            json={"lesson": form(body), "key": key(body, pace), "also": always(body.get("language", "en")), "pace": pace})
-        if answer.status_code == 202:
-            return answer.json()
-        log.warning("the avatar's service does not speak the lesson %s: %s %s", lesson_id, answer.status_code, answer.text[:200])
-    except (httpx.HTTPError, ValueError) as e:
-        log.warning("the avatar's service does not speak the lesson %s: %s", lesson_id, type(e).__name__)
+    with _alone((trainer_id, lesson_id, want)):
+        now = state(trainer_id, lesson_id, ORDER)  # as long as the order itself would wait: nobody stands still for it, and a short look of a busy computer would order twice
+        if now is SILENT or now and now.get("key") == want and now["state"] != "failed":
+            return now
+        try:
+            answer = httpx.post(f"{teacher.trainer_url()}/avatars/{trainer_id}/lessons/{lesson_id}", timeout=ORDER,
+                                json={"lesson": form(body), "key": want, "also": always(body.get("language", "en")), "pace": pace})
+            if answer.status_code == 202:
+                return answer.json()
+            log.warning("the avatar's service does not speak the lesson %s: %s %s", lesson_id, answer.status_code, answer.text[:200])
+        except (httpx.HTTPError, ValueError) as e:
+            log.warning("the avatar's service does not speak the lesson %s: %s", lesson_id, type(e).__name__)
+            return None if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)) else SILENT
     return None
 
 
-def state(trainer_id: str, lesson_id: str) -> dict | None:
-    """How far it is: {"state", "done", "of", "voice", "practice", "folder", "key"}. From the service if it answers, else from his folder on this PC."""
+@contextmanager
+def _alone(at: tuple) -> Iterator[None]:
+    """One after the other for the same order; other orders go on beside it."""
+    with _lock:
+        lock, n = _ordering.get(at) or (threading.Lock(), 0)
+        _ordering[at] = lock, n + 1
+    try:
+        with lock:
+            yield
+    finally:
+        with _lock:
+            lock, n = _ordering.pop(at)
+            if n > 1:
+                _ordering[at] = lock, n - 1
+
+
+def state(trainer_id: str, lesson_id: str, patience: float = 0.0) -> dict | None:
+    """How far it is: {"state", "done", "of", "voice", "practice", "folder", "key"}. From the service if it answers, else from his folder on this PC. None: it knows no such lesson, or is
+    away. SILENT: it is there and did not answer in time."""
+    silent = None
     if teacher.alive():
         try:
-            answer = httpx.get(f"{teacher.trainer_url()}/avatars/{trainer_id}/lessons/{lesson_id}", timeout=0.6)
+            answer = httpx.get(f"{teacher.trainer_url()}/avatars/{trainer_id}/lessons/{lesson_id}", timeout=patience or LOOK)
             return answer.json() if answer.status_code == 200 else None
-        except (httpx.HTTPError, ValueError):
+        except (httpx.ConnectError, httpx.ConnectTimeout):
             pass
-    return next(iter(_here(trainer_id, lesson_id)), None)
+        except (httpx.HTTPError, ValueError):
+            silent = SILENT
+    return next(iter(_here(trainer_id, lesson_id)), silent)
 
 
 def _here(trainer_id: str, lesson_id: str) -> list[dict]:
@@ -138,12 +168,22 @@ def follow(trainer_id: str, lesson_id: str, body: dict, pace: float, done) -> No
             with _lock:
                 if _following.get(at) is waiting:
                     del _following[at]
-        for one in waiting if told else []:
-            try:
-                one(told)
-            except Exception:  # noqa: BLE001 - one class that is gone does not keep the voice from the others
-                log.exception("a class did not get the voice of its lesson")
+        left = list(waiting) if told else []
+        for pause in (1, 5, 0):  # a class that could not be told once (the database was busy) is told again: else it would have only the words until somebody starts it
+            left = [one for one in left if not _told(one, told)]
+            if not left:
+                return
+            time.sleep(pause)
     threading.Thread(target=run, daemon=True).start()
+
+
+def _told(one, told: dict) -> bool:  # noqa: ANN001
+    try:
+        one(told)
+        return True
+    except Exception:  # noqa: BLE001 - one class that is gone does not keep the voice from the others
+        log.exception("a class did not get the voice of its lesson")
+        return False
 
 
 def _wait(trainer_id: str, lesson_id: str, body: dict, pace: float) -> dict | None:
@@ -152,10 +192,15 @@ def _wait(trainer_id: str, lesson_id: str, body: dict, pace: float) -> dict | No
         if told := ready(trainer_id, lesson_id, body, pace):
             return told
         now = state(trainer_id, lesson_id) if asked else None
+        if now is SILENT:
+            time.sleep(1)
+            continue
         if now is None or now["state"] == "failed" or now["key"] != key(body, pace):
             if now and now["state"] == "failed" and now.get("why") != "broke off":
                 return None  # it cannot be spoken; the class has the words
-            if not (asked := order(trainer_id, lesson_id, body, pace) is not None):
+            sent = order(trainer_id, lesson_id, body, pace)
+            asked = sent is not None
+            if sent is None or sent is SILENT:
                 if (pause := next(pauses, None)) is None:
                     return None
                 time.sleep(pause)
@@ -193,4 +238,5 @@ def speak(c: psycopg.Connection, lesson_id: str) -> bool:
 
 
 _following: dict[tuple, list] = {}  # who waits for which lesson
+_ordering: dict[tuple, tuple[threading.Lock, int]] = {}  # the orders that are being sent now, and how many want to send each
 _lock = threading.Lock()

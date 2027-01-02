@@ -153,7 +153,7 @@ function Named({ text, name }: { text: string; name: string }) {
   return (
     <>
       {before}
-      <span className="ho-accent">{name}</span>
+      <bdi className="ho-accent">{name}</bdi>
       {after}
     </>
   );

@@ -61,7 +61,7 @@ export function ShowForm({ avatar, step, places, onClose, done }: { avatar: stri
   const cell = (i: number, n: 0 | 1 | 2, key: string) => <TextInput label={t(`lessons.show.${key}`)} value={f.rows[i][n]} dir={n ? "ltr" : "auto"} inputMode={n ? "decimal" : "text"} maxLength={n ? 9 : kind === "bars" ? 14 : 3} onChange={(e) => put({ rows: f.rows.map((r, k) => (k === i ? (r.map((x, m) => (m === n ? e.target.value : x)) as Typed["rows"][number]) : r)) })} />;
   return (
     <Sheet title={t(step ? "lessons.show.change" : "lessons.show.new")} width={620} onClose={onClose} foot={<><Btn onClick={onClose}>{t("kit.cancel")}</Btn><Btn kind="primary" disabled={!drawing} onClick={() => done({ target, say: say.trim() }, place)}>{t(step ? "lessons.show.take" : "lessons.show.add")}</Btn></>}>
-      <Chips label={t("lessons.show.what")} value={kind} set={(k) => setKind(k)} options={KINDS.map((k) => ({ value: k, label: t(`lessons.show.${k}`) }))} />
+      <Chips label={t("lessons.show.what")} value={kind} set={(k) => (setKind(k), put({ rows: EMPTY.rows }))} options={KINDS.map((k) => ({ value: k, label: t(`lessons.show.${k}`) }))} />
       {kind === "line" && <div className="ls-row">{field("low")}{field("high")}{field("marks", { optional: true })}</div>}
       {kind === "triangle" && <div className="ls-row">{field("a")}{field("b")}{field("c")}{field("unit", { optional: true })}</div>}
       {(kind === "bars" || kind === "plane") && f.rows.map((_, i) => <div className="ls-row" key={i}>{cell(i, 0, "name")}{kind === "bars" ? cell(i, 1, "value") : <>{cell(i, 1, "x")}{cell(i, 2, "y")}</>}</div>)}

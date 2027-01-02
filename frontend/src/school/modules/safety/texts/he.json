@@ -705,5 +705,16 @@
   "safety.what.session.language": "נבחרה שפה לשיעור",
   "safety.what.lesson.words_read": "שיעור בשפה אחרת נקרא על ידי דובר השפה",
   "safety.what.lesson.words_changed": "הניסוח של שיעור בשפה אחרת עודכן",
-  "safety.key.right": "הכול נכון"
+  "safety.key.right": "הכול נכון",
+  "safety.value.lead.to_board": "פנייה אל הלוח",
+  "safety.value.lead.up": "הרמת הזרוע",
+  "safety.value.lead.down": "הורדת הזרוע",
+  "safety.value.lead.point": "הצבעה הצידה",
+  "safety.value.lead.back": "מבט לאחור",
+  "safety.value.lead.step_aside": "צעד הצידה",
+  "safety.value.lead.step_back": "צעד חזרה",
+  "safety.value.lead.go_to_board": "הליכה אל הלוח",
+  "safety.value.lead.leave_board": "התרחקות מהלוח",
+  "safety.what.report.evening_made": "הדוח היומי נוצר לבד",
+  "safety.value.evening": "דף קצר על היום שלו"
 }

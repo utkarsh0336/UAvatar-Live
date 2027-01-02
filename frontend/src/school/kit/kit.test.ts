@@ -250,6 +250,30 @@ test("the letters for Hebrew and Arabic are in the project, with their licence",
   assert.match(css, /--uav-font: "Cal Sans UI", "UAV Hebrew", "UAV Arabic"/);
 });
 
+test("the colours of each role are strong enough: words 4.5:1; the edge of a field, a sign, the chosen one and the ring of the keyboard 3:1 (WCAG 2.2, 1.4.3 and 1.4.11)", () => {
+  const theme = readFileSync(join(here, "../../theme.css"), "utf8"), css = readFileSync(join(here, "simple.css"), "utf8");
+  const values = (block = "") => Object.fromEntries([...block.matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6}|#[0-9a-f]{3})\b/gi)].map((m) => [m[1], m[2].length === 4 ? `#${[...m[2].slice(1)].map((c) => c + c).join("")}` : m[2]]));
+  const block = (start: string) => (assert.ok(css.includes(start), start), css.split(start)[1].split("}")[0]);
+  const light = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((n, v, i) => n + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a: string, b: string) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const all = { ...values(theme.split("@media")[0]), ...values(block("html[data-mod] { --sf-tint")), ...values(block("html[data-mod]:not([data-contrast]) {")) }, ground = /\.sf-views \{[^}]*background: (#\w{6})/.exec(css)![1];
+  for (const role of ["um", "sm", "te", "st"]) {
+    const c: Record<string, string> = { ...all, ...(role === "um" ? {} : values(block(`html[data-mod="${role}"]:not([data-contrast]) {`))), white: "#ffffff", dark: "#17141f", ground };
+    const strong = (least: number, front: string, ...behind: string[]) => behind.forEach((b) => {
+      assert.ok(c[front] && c[b], `${role}: no value for ${front} or ${b}`);
+      assert.ok(contrast(c[front], c[b]) >= least, `${role}: ${front} on ${b} is ${contrast(c[front], c[b]).toFixed(2)}:1 and not ${least}:1`);
+    });
+    for (const words of ["--uav-ink", "--uav-ink-2", "--uav-muted", "--uav-violet-800", "--uav-violet-700"]) strong(4.5, words, "--uav-surface", "--uav-bg", "--uav-violet-50");
+    for (const words of ["--uav-ink-2", "--uav-violet-800"]) strong(4.5, words, "ground");
+    for (const button of ["--uav-violet-700", "--uav-violet-800", "--uav-danger"]) strong(4.5, "white", button);
+    for (const kind of ["good", "warn", "bad"]) strong(4.5, `--sf-${kind}`, "--uav-surface", "--uav-bg", `--sf-${kind}-bg`);
+    strong(4.5, "dark", "--sf-yellow");
+    strong(3, "--sf-field", "--uav-surface", "--uav-bg");
+    strong(3, "--uav-violet-600", "--uav-surface", "--uav-bg", "ground"); // the ring of the keyboard
+    strong(3, "--uav-violet-700", "ground"); // the line around the chosen one
+  }
+});
+
 import { allowed, inMenu } from "./parts.ts";
 test("the menu: a page can be open to everybody and still not be offered to a student", () => {
   const demo = { roles: ["student", "teacher"], open: true, menu: { not: ["student"] } };

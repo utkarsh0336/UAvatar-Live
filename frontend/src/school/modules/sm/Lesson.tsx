@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { call, useCall } from "../../kit/api";
 import { Badge, Btn, Chips, Line, Lines, Note, Quiet, Sheet } from "../../kit/simple";
-import { subjectName, useTexts } from "../../kit/texts";
+import { comma, subjectName, useTexts } from "../../kit/texts";
 import { Select, TextInput, Wrong, tell } from "../../kit/ui";
 import { AwaySheet } from "./Away";
 import { freeDates, happens, plus, useDate, type DayLesson, type Days } from "./days";
@@ -86,7 +86,7 @@ export function freeTimes(slots: Slot[], class_id: string, person_id: string | n
 export function When({ value, set, free, days, since }: { value: string; set: (v: string) => void; free: string[]; days: number[]; since?: string }) {
   const { t } = useTexts(), weekday = useWeekday(), date = useDate(), [own, setOwn] = useState(!free.length);
   const [day, at] = value.split(" ");
-  const options = [...free.slice(0, 7).map((x) => ({ value: x, label: since ? `${date(x.slice(0, 10), "short")}, ${x.slice(11)}` : `${weekday(Number(x[0]), "short")} ${x.slice(2)}` })), { value: "own", label: t("sm.plan.other_time") }];
+  const options = [...free.slice(0, 7).map((x) => ({ value: x, label: since ? `${date(x.slice(0, 10), "short")}${comma()}${x.slice(11)}` : `${weekday(Number(x[0]), "short")} ${x.slice(2)}` })), { value: "own", label: t("sm.plan.other_time") }];
   return (
     <div className="sf-col">
       {free.length > 0 && <Chips label={t("sm.plan.when")} value={own ? "own" : value} options={options} set={(v) => (v === "own" ? (setOwn(true), set("")) : (setOwn(false), set(v)))} />}

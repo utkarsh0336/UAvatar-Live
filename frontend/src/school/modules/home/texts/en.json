@@ -357,5 +357,6 @@
   "home.step.helps.one": "{n} report of a school waits",
   "home.step.helps.other": "{n} reports of schools wait",
   "home.step.look_asked.one": "UAvatar asks to look closer",
-  "home.step.look_asked.other": "UAvatar asks to look closer"
+  "home.step.look_asked.other": "UAvatar asks to look closer",
+  "home.step.evening": "Your day in short is ready"
 }

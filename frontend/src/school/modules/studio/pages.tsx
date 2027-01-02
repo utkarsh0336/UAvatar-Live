@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { call, Refused, upload, useCall } from "../../kit/api";
 import type { Me, Page, Role } from "../../kit/pages";
 import { go, link, newTab } from "../../kit/router";
+import { Btn, Page as Simple, Part, Quiet } from "../../kit/simple";
 import { subjectName, useTexts } from "../../kit/texts";
 import { LANGUAGES as ALL } from "../../kit/texts-core";
 import { Busy, Button, Card, Check, Dialog, Empty, FileDrop, Icon, Notice, PageHead, Pill, Progress, Select, Table, TextInput, Wrong } from "../../kit/ui";
@@ -832,11 +833,8 @@ function Queue() {
   const waits = useCall<{ id: string }[]>("/studio/queue");
   const all = useCall<Everyone[]>("/studio/everyone");
   return (
-    <>
-      <PageHead title={t("studio.queue.title")} text={t("studio.queue.about")} />
-      <Notice kind={waits.data?.length ? "warning" : undefined} title={t(waits.data?.length ? "studio.queue.some" : "studio.queue.none")}><a className="uav-btn uav-btn--primary" href={link("/um/avatar/asked")}>{t("studio.run.title")}</a></Notice>
-      <Card title={t("studio.everyone.title")}>
-        <p className="sd-small">{t("studio.everyone.about")}</p>
+    <Simple title={t("studio.everyone.title")} back="/um/avatar" act={waits.data?.length ? <Btn icon="clock" href="/um/avatar/asked">{t("studio.run.title")}</Btn> : undefined}>
+      <Part>
         <Wrong error={all.error} again={all.again} />
         {all.data && (
           <Table
@@ -853,8 +851,9 @@ function Queue() {
             ]}
           />
         )}
-      </Card>
-    </>
+        <Quiet>{t("studio.everyone.about")}</Quiet>
+      </Part>
+    </Simple>
   );
 }
 
@@ -865,6 +864,6 @@ export const pages: Page[] = [
   { path: "/studio/film-form", title: "studio.film_form.title", roles: ["platform_admin"], bare: true, view: FilmForm },
   { path: "/studio/consent-form", title: "studio.form.title", roles: MAKERS, bare: true, view: ConsentForm },
   { path: "/studio/avatar/:id", title: "studio.one.title", roles: MAKERS, view: One },
-  { path: "/studio/queue", title: "studio.queue.title", roles: ["platform_admin"], menu: { order: 191, icon: "shield" }, view: Queue },
+  { path: "/studio/queue", title: "studio.everyone.title", roles: ["platform_admin"], menu: { order: 191, icon: "shield" }, view: Queue },
 ];
 

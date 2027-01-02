@@ -59,10 +59,6 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def tidy_id(text: str) -> bool:
-    return bool(re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", text))
-
-
 def of_code(code: str) -> str:
     """What is kept of a code. Eight signs can be searched by whoever reads the database, so the key of the sign-in, which lies outside it, goes in too (people.keyed)."""
     return offers.ask("people.keyed", "box", code, stand_in=digest(code))
@@ -684,8 +680,8 @@ def file(avatar: str, path: str, me: Person = box_only()) -> Response:
     with db.school(me) as c:
         if not c.execute("select 1 as here from core.avatar where trainer_id = %s and active", (avatar,)).fetchone():
             raise Refused(404, "There is no such avatar.", code="no_avatar")
-        of = re.match(r"school/([^/]+)/", path)  # a lesson of a school that he has spoken: only of this school
-        if of and not (tidy_id(of[1]) and c.execute("select 1 as here from core.lesson where id = %s and state = 'approved'", (of[1],)).fetchone()):
+        of = package.lesson_of(path)  # a lesson of a school that he has spoken, in one of our languages: only of this school
+        if path.startswith("school/") and not (of and c.execute("select 1 as here from core.lesson where id = %s and state = 'approved'", (of[0],)).fetchone()):
             raise Refused(404, "There is no such file.", code="no_file")
         text = package.made(c, avatar, path)
     if text is not None:

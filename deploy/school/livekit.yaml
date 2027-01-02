@@ -1,0 +1,15 @@
+# LiveKit for the classes (docs/school/papers/ONLINE.md). No key stands here: they come as LIVEKIT_KEYS from line-server.env in the folder of the settings.
+# Written from memory of its public documents: compare it with the sample of the version that is loaded before the first start.
+port: 7880 # only for `front` and the service: it is not published
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: true
+room:
+  auto_create: false # a room is made only by the service, for a lesson that runs: an old pass opens nothing
+  empty_timeout: 300
+  max_participants: 80
+turn:
+  enabled: false
+logging:
+  level: warn

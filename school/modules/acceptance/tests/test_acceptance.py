@@ -229,10 +229,21 @@ def test_guides_are_for_adults_of_the_school_and_nothing_else(client, as_):
     assert client.get("/acceptance/guides/..%2F..%2Fsettings", headers=as_("teacher@haifa")).status_code in (404, 422)
 
 
+def _labels(code: str) -> list[re.Pattern]:
+    """The words of the app. Not those that are almost only a place for something: "{a} {b}" fits every quote of two words, so nineteen words that no page has passed here."""
+    says = lambda v: "{" not in v or len(re.sub(r"\{\w+\}|[\W\d_]", "", v)) >= (3 if v.count("{") == 1 else 8)  # noqa: E731 - letters that stand there whatever is put in
+    return [re.compile("^" + re.sub(r"\\\{\w+\\\}", ".+", re.escape(v)) + "$") for v in (re.sub(r'"([^"]*)"', r"«\1»", v) for v in _texts(code).values() if says(v))]  # quotes inside a word of the app are «» in a guide
+
+
+def test_a_word_that_no_page_has_is_found():
+    for code in CODES:
+        assert not [l.pattern for l in _labels(code) if l.match("Zzyzx qwrtp")], code
+
+
 @pytest.mark.parametrize("code", CODES)
 def test_every_quoted_word_of_a_guide_is_a_word_of_the_app(code):
     """What a guide puts in quotes is what the person sees on a button, a tab or a field, in the same language ({name} stands for any name)."""
-    labels = [re.compile("^" + re.sub(r"\\\{\w+\\\}", ".+", re.escape(v)) + "$") for v in (re.sub(r'"([^"]*)"', r"«\1»", v) for v in _texts(code).values())]  # quotes inside a word of the app are «» in a guide
+    labels = _labels(code)
     for who in WHO:
         for quoted in re.findall(r'"([^"]+)"', re.sub(r"`[^`]+`", "", guide.cut(_guide(who, code), guide.modules()))):
             assert any(l.match(quoted) for l in labels), f"{who}.{code}.md: \"{quoted}\" is no word of the app"

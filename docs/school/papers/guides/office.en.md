@@ -1,11 +1,11 @@
 # Guide for the school office
 
-You look after the people, rooms and rules of your school. Nobody from another school sees them. Version of 31 December 2026. This guide names what works today; what is still practice has a part of its own near the end.
+You look after the people, rooms and rules of your school. Nobody from another school sees them. Version of 2 January 2027. This guide names what works today; what is still practice has a part of its own near the end.
 
 ## Sign in
 
 1. Open the address of UAvatar in your browser. UAvatar gives it to you, together with an invitation for the person who runs the system at your school.
-2. The first time: choose "First time here", type your e-mail and the start code, and choose your own password. Then add UAvatar to an authenticator app on your phone.
+2. The first time: under "Another way" choose "Card from school", type your e-mail and the start code, and choose your own password. Then add UAvatar to an authenticator app on your phone.
 3. From then on: your e-mail, your password and the six digits from the app.
 4. The names in this guide are the names in the menu. If one is not in your menu, that part has not come to your school yet.
 5. [UDashview](#/sm) is your first page: classes, lessons and teachers of today, and under "Needs you" what waits for you. The round button at the top with your letters opens your account, the help for reading and the three languages.
@@ -39,8 +39,9 @@ You look after the people, rooms and rules of your school. Nobody from another s
 
 1. [Sign-in of people](#/people/accounts): a student gets a "Card", a parent or a member of staff an "Invitation".
 2. Give each teacher the guide for teachers on paper as well: [Guides](#/acceptance/guides), press "Teachers", then "Print". Write the address of UAvatar on it. Students and parents get only the card or the invitation.
-3. With "First time here" a student types the ID and the start code of the card; staff and parents type their e-mail and the start code of the invitation. Then each one chooses a password.
+3. With "Card from school" a student types the ID and the start code of the card; staff and parents type their e-mail and the start code of the invitation. Then each one chooses a password.
 4. A forgotten password: a student gets a new card, everybody else a new invitation. The new invitation also helps when a phone is lost.
+5. A stolen phone, or a password that somebody saw: open the person under [Teachers](#/sm/teachers) or [Students](#/sm/students) and press "Stop the sign-in". It ends everywhere at once. Then give a new start code.
 
 ## Reports
 
@@ -72,11 +73,12 @@ You look after the people, rooms and rules of your school. Nobody from another s
 
 1. It is off everywhere. Three things are needed: UAvatar has switched it on for your school, every student of the class has a yes, and you allow it for that class. You do that on the page [Classroom camera](#/camera), with one sentence that says why, and "Switch on". "Switch off" ends it at once.
 2. The page lists who switched it, when and why. No picture is kept or sent, and nobody is recognised.
-3. [What the classroom camera does and does not do](#/camera/sheet): one page for parents and students, also for printing.
+3. Whether a student looks at the lesson is noticed only with a yes of its own, and never in the EU. Nothing of it is kept.
+4. [What the classroom camera does and does not do](#/camera/sheet): one page for parents and students, also for printing.
 
 ## When the internet is weak or gone <!-- box: Answers that are kept on the device while the internet is gone. -->
 
-- [Connection and answers](#/box): under "Has everything arrived?" you see whether an answer of a student still waits on a device. Answers stay there without a line and are sent once, when it is back.
+- [Connection and answers](#/box): under "What has arrived" you see whether an answer of a student still waits on a device. Answers stay there without a line and are sent once, when it is back.
 
 ## More
 
@@ -88,12 +90,12 @@ You look after the people, rooms and rules of your school. Nobody from another s
 ## Still practice
 
 - The practice schools and all their people and answers are invented; reports of a practice school say so.
-- The AI teacher speaks with a temporary voice, plays the lesson as prepared and cannot understand spoken questions yet.
+- The AI teacher speaks with a temporary voice, and plays the lesson as prepared. He understands spoken questions only in English, and only where his ear is installed.
 - On this computer a practice tool puts a new lesson together from the sentences of the book. It does not write sentences of its own yet.
 - The camera was tried only with practice pictures so far, never in a real class. On a real server it starts only when the office has written down a signed yes for every student of the class; at a practice school that yes is only assumed. <!-- camera -->
 - The number of days that data stays is a proposal until a lawyer has checked it. Nothing is deleted by itself: you say yes on the page. <!-- safety -->
+- Sign-in with Google or Microsoft was tried only with practice programs. It needs an account of your school there.
 
 ## Not there yet
 
 - A page where parents themselves say yes: today the office writes down the signed letter.
-- Sign-in with Google or Microsoft.

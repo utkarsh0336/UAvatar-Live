@@ -44,11 +44,11 @@
 .ls-board__time input:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); border-radius: var(--uav-r-sm); }
 
 .ls-look { margin: 0; padding-inline-start: var(--uav-s-5); display: grid; gap: var(--uav-s-1); }
-.ls-review { display: grid; gap: var(--uav-s-3); }
+.ls-review { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: var(--uav-s-3); }
 .ls-review h3 { font-size: var(--uav-fs-md); margin-block-start: var(--uav-s-2); }
 .ls-review__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--uav-s-3); }
-.ls-read { margin: 0; padding-inline-start: var(--uav-s-6); display: grid; gap: var(--uav-s-2); }
-.ls-verdict { display: grid; gap: var(--uav-s-3); margin: 0; padding: var(--uav-s-4); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); }
+.ls-read { margin: 0; padding-inline-start: var(--uav-s-6); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--uav-s-2); }
+.ls-verdict { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--uav-s-3); margin: 0; padding: var(--uav-s-4); border: 1px solid var(--uav-border); border-radius: var(--uav-r-md); }
 .ls-verdict legend { padding-inline: var(--uav-s-2); font-weight: var(--uav-fw-semibold); }
 .ls-area { min-block-size: 96px; font: inherit; resize: vertical; }
 

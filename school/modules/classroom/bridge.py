@@ -51,7 +51,7 @@ _sounds: dict[str, OrderedDict[str, Sound]] = {}
 _lock = threading.Lock()
 
 
-def voiced(avatar: teacher.Teacher, session: str, parts: list[dict], language: str, own: bool = True, pace: float = 1.0) -> list[dict]:
+def voiced(avatar: teacher.Teacher, session: str, parts: list[dict], language: str, own: bool = True, pace: float = 1.0, manner: str = "") -> list[dict]:
     """The sentences, each with a sound where a voice can read this language. It returns at once: the sounds are made in the background, the first sentence first."""
     open_ = [p for p in parts if not p.get("audio") and p["text"].strip()]
     if not open_ or language not in avatar.can().get("speaks", []):
@@ -73,7 +73,7 @@ def voiced(avatar: teacher.Teacher, session: str, parts: list[dict], language: s
     def speak() -> None:
         for s in work:
             try:
-                if made := avatar.voice(s.text, own=own, pace=pace):
+                if made := avatar.voice(s.text, own=own, pace=pace, manner=manner):
                     s.wav, s.seconds, s.practice = made
             except Exception:  # noqa: BLE001 - one sentence without a sound is read
                 log.exception("a sentence could not be spoken")
@@ -121,6 +121,7 @@ def over(session: str) -> None:
         line = _lines.pop(str(session), None)
     if line:
         line.close()
+    ask("online.over", str(session), stand_in=None)
 
 
 # --- the line ------------------------------------------------------------------------------------------------------------------------------------------------
@@ -320,6 +321,7 @@ class InClass:
         if words.get("type") == "face" and content:
             self.seen, self.away = time.monotonic(), False
             live.push(self.session, words, content)
+            ask("online.picture", self.session, words, content, stand_in=None)  # for the line that carries one film to everybody; nothing while it is not set
         elif words.get("type") in ("away", "gone"):
             self.away = True
             self.bell.set()
@@ -343,6 +345,23 @@ def join(me: Person, session: str, trainer_id: str) -> None:
         if session in _lines and not _lines[session].ended.is_set():
             return
         _lines[session] = InClass(me, session, trainer_id)
+
+
+def again(me: Person, session: str) -> None:
+    """A screen of the teacher opens. If this service was started again in the middle of the lesson, it knows nothing of his face any more: then he comes in again, without a button."""
+    if session in _lines:
+        return
+    try:
+        from . import api
+        with db.school(me) as c:
+            row = c.execute(f"{api.READ} where s.id = %s", (session,)).fetchone()
+        if row and row["state"] in ("running", "paused", "taken_over") and row["teacher"] == "module1":
+            join(me, session, row["trainer_id"])
+    except Exception:  # noqa: BLE001 - the class goes on without his face
+        log.exception("his face could not come back into the class")
+
+
+live.on_open.append(again)
 
 
 def seen(session: str) -> bool:

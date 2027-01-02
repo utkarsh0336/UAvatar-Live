@@ -6,7 +6,7 @@ import { Busy, Wrong } from "../../kit/ui";
 import { printPage, useSpan } from "./offers";
 
 /** Whose sheet it is, and how many points it has. The words are the same as on the paper that the office prints (sm.paper.*): nobody reads one thing here and another there. */
-const SHEETS = { students: 6, teachers: 6, parents: 7, others: 3 };
+const SHEETS = { students: 7, teachers: 7, parents: 7, others: 3 };
 const sheetOf = (me: Me): keyof typeof SHEETS => (me.roles.includes("student") ? "students" : me.roles.includes("guardian") ? "parents" : me.roles.some((r) => r === "teacher" || r === "school_admin") ? "teachers" : "others");
 
 /** What every person of the school may know about the AI teacher and the own data, in simple words and on one page (PDF 9.3). */

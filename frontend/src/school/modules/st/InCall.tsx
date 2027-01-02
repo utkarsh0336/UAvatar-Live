@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { call, useCall, type Refused } from "../../kit/api";
 import { Btn, Ic, Line, Lines, None, OnOff, Say } from "../../kit/simple";
 import { moreTime } from "../../kit/parts";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, Wrong } from "../../kit/ui";
 import { clockNow, fileOf, Recorder, sendSound, stepAt, type Asked, type Lesson, type Script, type Step } from "../classroom/offers";
 import { Side } from "./Panels";
@@ -54,7 +54,7 @@ export function HisQuestion({ id, lesson, mic, onOpen }: { id: string; lesson: L
   }, [told, note]);
   useEffect(() => onOpen(!!mine), [!!mine, onOpen]);
   // a screen reader says that there is something to answer, with what can be chosen, and then how it was: in a place that is always there
-  const aloud = <p className="ks-hidden" role="status">{mine && !mic && (note || told?.said || [t("st.answer.title"), mine.answer!.choices.join(", ")].filter(Boolean).join(": "))}</p>;
+  const aloud = <p className="ks-hidden" role="status">{mine && !mic && (note || told?.said || [t("st.answer.title"), mine.answer!.choices.join(comma())].filter(Boolean).join(": "))}</p>;
   if (!mine || mic) return aloud;
   const wait = () => void call("POST", `/classroom/sessions/${id}/answering`, { step: mine.id }).catch(() => undefined);
   const took = (a: Told) => (setTold(a), setOpen(false), setWords(""), setNote(""));

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { call, useCall } from "../../kit/api";
 import { go } from "../../kit/router";
 import { Badge, Btn, Cards, Chips, Fold, Line, Lines, Link, Many, Need, None, Note, OnOff, Page, Part, Quiet, Say, Sheet, Tag, useCompact, Views } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, TextInput, Wrong } from "../../kit/ui";
 import { daysTo, endOf, Thing, useDo, type Overview, type Plan } from "./bits";
 
@@ -37,7 +37,7 @@ export function Plans({ params }: { params: Record<string, string> }) {
         {plans.data.length ? (
           <Cards n={Math.min(4, Math.max(3, plans.data.length))} grow>
             {plans.data.map((p) => phone
-              ? <Thing key={p.id} icon="card" kind={p.active ? "acc" : "off"} name={p.name} sub={!p.active ? t("um.p.off") : `${p.hours_month ? t("um.p.hours_n", { n: p.hours_month }) : t("um.p.hours_all")}, ${t("um.p.functions_n", { n: p.functions.length })}`} onClick={() => setOpen(p)} />
+              ? <Thing key={p.id} icon="card" kind={p.active ? "acc" : "off"} name={p.name} sub={!p.active ? t("um.p.off") : `${p.hours_month ? t("um.p.hours_n", { n: p.hours_month }) : t("um.p.hours_all")}${comma()}${t("um.p.functions_n", { n: p.functions.length })}`} onClick={() => setOpen(p)} />
               : <Thing key={p.id} top={() => null} name={p.name} onClick={() => setOpen(p)} sub={p.active ? undefined : t("um.p.off")}
                   foot={<><span className="um-figures"><span><b>{hours(p)}</b>{t("um.p.hours")}</span><span><b>{n(p.functions.length)}</b>{t("um.p.functions")}</span></span><Quiet>{t("um.p.schools", { n: p.schools })}</Quiet></>} />)}
           </Cards>
@@ -49,7 +49,7 @@ export function Plans({ params }: { params: Record<string, string> }) {
             <Lines label={t("um.p.licences")}>
               {rows.map((s) => {
                 const l = s.licence, more = !l ? <Tag kind="warn" icon="alert">{t("um.p.no_licence")}</Tag> : l.state === "ended" ? <Tag kind="bad" icon="no">{t("um.p.over")}</Tag> : l.state === "ending" ? <Tag kind="warn" icon="alert">{daysTo(endOf(l)) > 0 ? t("um.p.days", { n: daysTo(endOf(l)) }) : t("um.end.tonight")}</Tag> : null;
-                return phone ? <Line key={s.id} name={s.name} sub={l ? `${l.plan_name}, ${day(endOf(l), true)}` : undefined} right={more} href={to(s)} />
+                return phone ? <Line key={s.id} name={s.name} sub={l ? `${l.plan_name}${comma()}${day(endOf(l), true)}` : undefined} right={more} href={to(s)} />
                   : <Line key={s.id} name={s.name} href={to(s)} right={<span className="um-cells"><span dir="auto">{l?.plan_name}</span><span>{l && day(endOf(l), true)}</span><span>{more}</span></span>} />;
               })}
             </Lines>
@@ -88,7 +88,7 @@ function OnePlan({ plan: p, onClose, saved }: { plan?: Plan; onClose: () => void
 }
 
 /** These see the class, cost money or open a door: UMaster switches them on by hand, never with the plan. */
-const BY_HAND = ["camera", "api", "assistant"];
+const BY_HAND = ["camera", "api"];
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 function Renew({ row: s, plans, onClose, saved }: { row: Row; plans: Plan[]; onClose: () => void; saved: () => void }) {
   const { t, date } = useTexts(), l = s.licence, over = !l || l.state === "ended" || l.state === "none", { busy, no, run } = useDo();
@@ -107,7 +107,7 @@ function Renew({ row: s, plans, onClose, saved }: { row: Row; plans: Plan[]; onC
       foot={<><Btn onClick={onClose}>{t("kit.cancel")}</Btn><Btn kind="primary" icon="check" busy={busy} disabled={!plan || !(Number(seats) > 0) || !ends || !one.data} onClick={save}>{t(over ? "um.r.start" : "um.save")}</Btn></>}>
       {(no || one.error) && <Wrong error={no ?? one.error} again={no ? undefined : one.again} />}
       <div className="um-ask"><b>{t("um.r.plan")}</b><Chips label={t("um.r.plan")} value={plan} set={setPlan} options={plans.filter((p) => p.active || p.id === l?.plan_id).map((p) => ({ value: p.id, label: p.name }))} />
-        {lost.length > 0 && <Say kind="warn">{t("um.r.without", { what: lost.map((f) => t(`um.can.${f}`)).join(", ") })}</Say>}</div>
+        {lost.length > 0 && <Say kind="warn">{t("um.r.without", { what: lost.map((f) => t(`um.can.${f}`)).join(comma()) })}</Say>}</div>
       <TextInput label={t("um.f.seats")} type="number" inputMode="numeric" min={1} max={1000000} value={seats} onChange={(e) => setSeats(e.target.value)} hint={t("um.r.used", { n: s.usage.students })} />
       {seats && few && <Say kind="warn">{t("um.r.few")}</Say>}
       <div className="um-ask"><b>{t("um.r.until")}</b><Chips label={t("um.r.until")} value={other ? "other" : ends} set={(d) => (d === "other" ? setOther(true) : (setOther(false), setEnds(d)))} options={[...dates.map((d) => ({ value: d, label: day(d) })), { value: "other", label: t("um.r.another") }]} />

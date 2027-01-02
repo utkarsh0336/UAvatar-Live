@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode } from "react";
-import { giveBack } from "./focus";
+import { giveBack, scrollStop } from "./focus";
 import { PATHS, type IcName } from "./icons";
 import { link } from "./router";
 import { useTexts } from "./texts";
@@ -39,15 +39,19 @@ export function Mark({ size = 38 }: { size?: number }) {
 }
 
 // ------------------------------------------------------------------ the size of the screen
-/** A phone, or letters so large that the page needs the room of one: the menu lies at the bottom and things stand below each other (html[data-compact]). */
-const compact = () => window.innerWidth < 900 * (Number(document.documentElement.dataset.textSize) || 1);
+/** A phone, or letters so large that the page needs the room of one: the menu lies at the bottom and things stand below each other (html[data-compact]).
+ * It goes by how large the letters are, whoever made them so: the choice in module 8 or the settings of the browser. Without that a page of 200 % ran out of its fields. */
+const compact = () => window.innerWidth < 900 * ((parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16);
 export function watchCompact(): () => void {
   const look = () => document.documentElement.toggleAttribute("data-compact", compact());
   look();
-  const sizes = new MutationObserver(look);
-  sizes.observe(document.documentElement, { attributeFilter: ["data-text-size"] });
+  const letter = Object.assign(document.createElement("i"), { ariaHidden: "true" }); // as wide as one letter: no event tells that the browser has other letters now, but this grows
+  letter.style.cssText = "position:absolute;inset-block-start:0;inline-size:1rem;block-size:0;visibility:hidden";
+  document.body.append(letter);
+  const sizes = new ResizeObserver(look);
+  sizes.observe(letter);
   window.addEventListener("resize", look);
-  return () => (sizes.disconnect(), window.removeEventListener("resize", look));
+  return () => (sizes.disconnect(), letter.remove(), window.removeEventListener("resize", look));
 }
 export const useCompact = () => useSyncExternalStore((l) => {
   const seen = new MutationObserver(l);
@@ -279,7 +283,7 @@ export function Sheet({ open = true, title, sub, lead, foot, width, busy, onClos
       {open && (
         <>
           <div className="sf-sheet__head">{lead}<div><h2 id={name} tabIndex={-1} dir="auto">{title}</h2>{sub && <p dir="auto">{sub}</p>}</div><Btn kind="ghost" icon="close" label={t("kit.close")} onClick={onClose} disabled={busy} /></div>
-          {children && <div className="sf-sheet__body">{children}</div>}
+          {children && <div className="sf-sheet__body" ref={scrollStop}>{children}</div>}
           {foot && <div className="sf-sheet__foot">{foot}</div>}
         </>
       )}

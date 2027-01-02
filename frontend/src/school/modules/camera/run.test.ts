@@ -15,7 +15,11 @@ function room(change: { load?: () => Promise<void>; begin?: () => Promise<Run>; 
       c.tick();
       for (let k = 0; k < 12; k++) await Promise.resolve();
     }
-  }, finish: (why?: Why) => c.finish(why) };
+  }, still: async (seconds: number) => { // the whole page stands still, as on a busy computer or behind a closed lid; then the clock comes first and the answers after it
+    time += seconds * 1000;
+    c.tick();
+    for (let k = 0; k < 12; k++) await Promise.resolve();
+  }, pictures: 0, finish: (why?: Why) => c.finish(why) };
   const at = () => (time - zero) / 1000;
   const c = counting<{ close(): void }>({
     now: () => time,
@@ -27,7 +31,7 @@ function room(change: { load?: () => Promise<void>; begin?: () => Promise<Run>; 
       did.push("camera");
       await change.camera?.();
       (r.open = true), (r.openedAt = at());
-      return { picture: async () => (await change.picture?.(), { close() {} }), close: () => (did.push("closed"), (r.open = false), (r.closedAt = at())) };
+      return { picture: async () => (r.pictures++, await change.picture?.(), { close() {} }), close: () => (did.push("closed"), (r.open = false), (r.closedAt = at())) };
     },
     count: async () => (await change.count?.(), { ...r.sees, bodies: [] }),
     tell: (now) => void told.push(now),
@@ -78,6 +82,36 @@ test("a slow service that does answer does not close the camera", async () => {
     while (late.length && late[0].due <= s) late.shift()!.answer();
   }
   assert.ok(r.open && r.why === "goes on");
+});
+
+test("a page that stood still itself asks at once, and does not take its own sleep for the silence of the service", async () => {
+  for (const seconds of [13, 60]) {
+    const r = room();
+    await r.wait(5);
+    const before = r.beats.length;
+    await r.still(seconds);
+    assert.deepEqual([r.open, r.why, r.beats.length], [true, "goes on", before + 1], `after ${seconds} seconds`);
+    await r.wait(20);
+    assert.deepEqual([r.open, r.why], [true, "goes on"]);
+  }
+});
+
+test("after such a sleep the camera counts nothing until the service has said yes again: a no closes it, and so does silence", async () => {
+  let asleep = false, answer: undefined | (() => void), refuse: undefined | ((e: unknown) => void);
+  const yes = { run: "r1", lesson: LESSON }, sleeper = () => room({ life: () => (asleep ? new Promise<Run>((done, failed) => ((answer = () => done(yes)), (refuse = failed))) : Promise.resolve(yes)) });
+  for (const how of ["yes", "no", "silence"]) {
+    asleep = false;
+    const r = sleeper();
+    await r.wait(5);
+    asleep = true;
+    await r.still(13);
+    const counted = r.pictures;
+    await r.wait(3);
+    assert.deepEqual([r.pictures, r.open], [counted, true], "the sign of the class may be gone by now: no picture is taken");
+    if (how === "yes") answer!(), (asleep = false), await r.wait(3), assert.ok(r.open && r.pictures > counted, "and it goes on");
+    if (how === "no") refuse!(no("camera_lesson_over")), await r.wait(0.25), assert.ok(!r.open && r.pictures === counted);
+    if (how === "silence") await r.wait(10), assert.deepEqual([r.open, r.why, r.pictures], [false, "camera_silent", counted]);
+  }
 });
 
 test("the camera answers when all is over: it is closed at once", async () => {

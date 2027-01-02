@@ -3,7 +3,7 @@ import { call, upload, useCall, type Refused } from "../../kit/api";
 import { Badge, Bars, Btn, Cards, Face, Find, Fold, Go, Line, Lines, Link, Need, None, Note, OneFold, Page, Quiet, Sheet, Tile, Views, colourOf, useCompact } from "../../kit/simple";
 import { go } from "../../kit/router";
 import { useStart } from "../../kit/start";
-import { subjectName, useTexts } from "../../kit/texts";
+import { comma, subjectName, useTexts } from "../../kit/texts";
 import { Busy, FileDrop, Progress, Select, TextInput, Wrong, tell } from "../../kit/ui";
 import { Access, CodeSheet, LockedNote } from "./Account";
 import { ClassForm, SetUp } from "./School";
@@ -110,7 +110,7 @@ function OneStudent({ pupil, klass, classes, onClose, again }: { pupil: Pupil; k
             {known.length > 0 && <Bars label={t("sm.stu.level")} wide="7em" rows={known.map((s) => ({ name: subjectName(t, s.name), value: (s.share ?? 0) * 100, text: percent(s.share ?? 0), colour: colourOf(s.name) }))} />}
             <Link href={`/reports/student/${pupil.id}`}>{t("sm.stu.report")}</Link>
           </Fold>
-          <Fold icon="target" label={t("sm.stu.hard")} value={!report.data ? wait : hard.length ? hard.slice(0, 2).map((x) => x.name).join(", ") : t("sm.stu.nothing_hard")}>
+          <Fold icon="target" label={t("sm.stu.hard")} value={!report.data ? wait : hard.length ? hard.slice(0, 2).map((x) => x.name).join(comma()) : t("sm.stu.nothing_hard")}>
             {hard.length > 2 ? <Lines>{hard.slice(0, 8).map((x) => <Line key={x.code} name={x.name} sub={subjectName(t, x.subject)} />)}</Lines> : undefined}
           </Fold>
           <Fold icon="help" label={t("sm.stu.helps")} value={t("sm.stu.helps_who")}><Quiet>{t("sm.stu.helps_why")}</Quiet></Fold>

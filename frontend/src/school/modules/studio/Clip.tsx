@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTexts } from "../../kit/texts";
 import { Icon } from "../../kit/ui";
+import { drawCut, eachPicture, here } from "../classroom/cutout";
 import { useFile, type From, type Made } from "./api";
 
 /** The side of the cut-out picture: a little more than a tile of the page, so that a laptop draws ten of them at once. */
@@ -19,35 +20,28 @@ export function Clip({ avatar, item, label, from }: { avatar: string; item: Made
   const stopped = useRef(matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   useEffect(() => {
-    const v = film.current, c = cut.current, x = c?.getContext("2d", { willReadFrequently: true });
-    if (!url || !v || !c || !x) return;
-    let id = 0, shown = -1;
+    const v = film.current, c = cut.current;
+    if (!url || !v || !c) return;
     const draw = () => {
-      if (v.readyState < 2 || !v.videoWidth || v.currentTime === shown) return;
-      shown = v.currentTime;
-      const two = v.videoHeight > 1.5 * v.videoWidth, high = two ? v.videoHeight / 2 : v.videoHeight;
-      if (!two) x.drawImage(v, 0, 0, SIDE, SIDE);
-      else {
-        x.drawImage(v, 0, high, v.videoWidth, high, 0, 0, SIDE, SIDE);
-        const outline = x.getImageData(0, 0, SIDE, SIDE).data;
-        x.drawImage(v, 0, 0, v.videoWidth, high, 0, 0, SIDE, SIDE);
-        const colour = x.getImageData(0, 0, SIDE, SIDE);
-        for (let i = 3; i < colour.data.length; i += 4) colour.data[i] = outline[i - 3];
-        x.putImageData(colour, 0, 0);
-      }
+      if (v.readyState < 2 || !v.videoWidth) return;
+      if (v.videoHeight > 1.5 * v.videoWidth) drawCut(v, c, SIDE);
+      else c.getContext("2d")?.drawImage(v, 0, 0, SIDE, SIDE); // a film without an outline
       setDrawn(true);
     };
-    const loop = () => (draw(), (id = requestAnimationFrame(loop)));
+    const gone = here(c), end = eachPicture(v, draw);
     const seen = new IntersectionObserver(([e]) => {
-      cancelAnimationFrame(id);
-      if (!e.isIntersecting) return v.pause();
-      loop();
-      if (!stopped.current) void v.play().catch(() => undefined);
+      if (!e.isIntersecting) v.pause();
+      else if (!stopped.current) void v.play().catch(() => undefined);
     });
     seen.observe(c);
-    v.addEventListener("loadeddata", draw); // its first picture stands there before anybody has scrolled to it
-    draw();
-    return () => (seen.disconnect(), v.removeEventListener("loadeddata", draw), cancelAnimationFrame(id), v.pause());
+    draw(); // its first picture stands there before anybody has scrolled to it
+    return () => {
+      seen.disconnect();
+      end();
+      v.pause();
+      if (!v.isConnected) (v.removeAttribute("src"), v.load()); // else the browser keeps the film and its decoder for a while
+      gone();
+    };
   }, [url]);
 
   const press = () => {

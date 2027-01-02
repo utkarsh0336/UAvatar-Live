@@ -1,0 +1,20 @@
+{
+  "about": "The words of this module for the data map of module 14 (docs/school/security/README.md). A new table or column needs its word here.",
+  "tables": {
+    "online.room": {
+      "what": {"en": "The room of a lesson on the line of the picture, and which student may speak now", "he": "החדר של השיעור בקו התמונה, ואיזה תלמיד רשאי לדבר עכשיו", "ar": "غرفة الدرس على خط الصورة، وأي طالب يُسمح له بالكلام الآن"},
+      "self": {"en": "Who may speak is emptied when the lesson ends.", "he": "השדה של מי שרשאי לדבר מתרוקן בסוף השיעור.", "ar": "يُفرَّغ حقل من يُسمح له بالكلام عند انتهاء الدرس."},
+      "group": "lessons", "where": "this_pc", "keep": "class_live", "clock": "opened_at",
+      "columns": {"id": "key", "school_id": "key", "session_id": "key", "name": "key", "speaker_id": "key", "opened_at": "time", "closed_at": "time", "changed_at": "time"}
+    }
+  },
+  "files": {
+    "online_voice": {
+      "group": "lessons",
+      "where": "memory",
+      "keep": "technical",
+      "what": {"en": "The voice of a student whom the teacher lets speak to the class, and the picture of the AI teacher on its way to the screens.", "he": "הקול של תלמיד שהמורה מאפשר לו לדבר לכיתה, ותמונת המורה הדיגיטלי בדרכה למסכים.", "ar": "صوت الطالب الذي يسمح له المعلم بالتحدث إلى الصف، وصورة المعلم الآلي في طريقها إلى الشاشات."},
+      "self": {"en": "It is only passed on, never recorded or kept.", "he": "זה רק מועבר הלאה, ולעולם לא מוקלט או נשמר.", "ar": "يُمرَّر فقط، ولا يُسجَّل ولا يُحفظ أبدًا."}
+    }
+  }
+}

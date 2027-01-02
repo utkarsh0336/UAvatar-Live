@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { call, useCall } from "../../kit/api";
 import { Btn, Line, Lines, Note, Quiet, Say, Sheet } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, TextInput, Wrong, tell } from "../../kit/ui";
 import { fetchFile } from "../safety/offers";
 import { useDo } from "./office";
@@ -14,7 +14,7 @@ export interface Look { id: string; what: string[]; until: string; seen: number;
 
 /** UAvatar would like to look closer. Only the office says yes, for that and for so long; it can end it at any moment, and every look stands in the log. */
 export function Closer({ asked, looks, again, onClose }: { asked: Question[]; looks: Look[]; again: () => void; onClose: () => void }) {
-  const { t, date } = useTexts(), { busy, wrong, run } = useDo(), q = asked.find((a) => a.answer === null), what = (w: string[]) => w.map((x) => t(`sm.look.${x}`)).join(", ");
+  const { t, date } = useTexts(), { busy, wrong, run } = useDo(), q = asked.find((a) => a.answer === null), what = (w: string[]) => w.map((x) => t(`sm.look.${x}`)).join(comma());
   const send = (path: string, body: unknown, said: string) => run(() => call("POST", path, body)).then((ok) => ok && (tell(t(said)), again()));
   return (
     <Sheet title={t("sm.look")} sub={t("sm.look.rule")} onClose={onClose} busy={busy}

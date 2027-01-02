@@ -1,6 +1,7 @@
 /* School Master: only what kit/simple.css does not have */
-.sm-lesson { display: flex; align-items: center; gap: 16px; padding: 14px 18px 16px; font-size: 1.0625rem; font-weight: 600; line-height: 1.3; }
+.sm-lesson { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; min-width: 0; padding: 14px 18px 16px; font-size: 1.0625rem; font-weight: 600; line-height: 1.3; }
 .sm-lesson > b { font-size: 1.5rem; font-weight: 700; }
+.sm-lesson > span { flex: 1 1 min-content; min-width: 0; overflow-wrap: anywhere; }
 .sm-lesson small { display: block; color: var(--sf-mut); font-size: 0.875rem; font-weight: 400; }
 /* teachers, students, rooms, the schedule */
 .sm-tea { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; flex: 1 1 auto; }
@@ -46,13 +47,13 @@ html[data-compact] .sm-plan__col > .sm-plan__one { flex-basis: auto; }
 .sm-plan__one.is-large > b { flex: 1 1 auto; font-size: 1.25rem; }
 .sm-plan__one.is-large > .sm-plan__what { flex: 1 0 100%; order: 3; margin-block-start: -6px; }
 .sm-plan__what { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; font-size: 0.9375rem; }
-.sm-plan__what > span { overflow: hidden; color: var(--sf-mut); text-overflow: ellipsis; white-space: nowrap; }
+.sm-plan__what > span { color: var(--sf-mut); line-height: 1.25; overflow-wrap: anywhere; } /* with larger letters it takes a second line: no name ends in dots */
 .sm-plan__what .sf-dot { display: inline-block; margin-inline-end: 8px; }
 .sm-plan__what > strong { font-weight: 600; }
 .sm-plan__done { color: var(--sf-good); line-height: 0; }
 .sm-plan__one.is-off { background: transparent; border-color: var(--sf-line); }
 .sm-plan__one.is-off > b, .sm-plan__one.is-off .sm-plan__what > span { color: var(--sf-mut); text-decoration: line-through; }
-.sm-plan__what > small { overflow: hidden; color: var(--sf-ink); font-size: 0.875rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.sm-plan__what > small { color: var(--sf-ink); font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; }
 .sm-plan__new { color: var(--sf-acc, var(--uav-accent)); line-height: 0; }
 .sm-plan__free { margin: 0; padding: 12px 4px; color: var(--sf-mut); font-weight: 600; }
 .sm-may { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }

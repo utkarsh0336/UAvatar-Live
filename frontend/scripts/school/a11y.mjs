@@ -3,26 +3,51 @@
  * it opens a page as somebody, goes through it with the Tab key and looks at every stop, and writes Chrome's own accessibility tree down as the text that is read aloud.
  */
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const fromFile = () => { try { return Number(Buffer.from(readFileSync(join(repo, ".module")).filter((b) => b !== 0)).toString("latin1").match(/\d{1,2}/)?.[0] ?? 0); } catch { return 0; } };
 const number = Number(basename(repo).match(/^M(\d\d)/)?.[1] ?? fromFile());
 export const BASE = process.env.BASE_URL ?? `http://127.0.0.1:${process.env.SCHOOL_PAGE ?? 5300 + number}/school.html`;
-export const COMPUTER = { width: 1366, height: 768 }, PHONE = { width: 390, height: 844 }, ZOOM = { width: 320, height: 256 }; // 1280 x 1024 at 400 %
+const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+const SERVICE = process.env.API_URL ?? "http://127.0.0.1:8950";
+export const COMPUTER = { width: 1366, height: 768 }, PHONE = { width: 390, height: 844 }, ZOOM = { width: 320, height: 256 }, SIDE = { width: 844, height: 390 }; // 1280 x 1024 at 400 %
 
-/** One browser at a time on a PC, as in verify-school.mjs. No sound, and a drawn microphone and camera: the real ones are never opened. */
+/** One browser at a time on a PC, as in verify-school.mjs; BROWSER_PLACE is a file whose place() waits for room, on a PC where more than one fits. No sound, a drawn microphone and camera
+ * (the real ones are never opened), and no graphics card. */
 export async function start() {
-  for (let said = false; ; said = true) {
+  if (process.env.BROWSER_PLACE) await (await import(pathToFileURL(process.env.BROWSER_PLACE))).place();
+  else for (let said = false; ; said = true) {
     const door = createServer().unref();
     if (await new Promise((free) => door.once("error", () => free(false)).listen(5299, "127.0.0.1", () => free(true)))) break;
     if (!said) console.log("Another session is looking at its pages. Waiting ...");
     await new Promise((next) => setTimeout(next, 2000));
   }
-  return chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: ["--mute-audio", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", ...(process.env.CI ? ["--no-sandbox"] : [])] });
+  return chromium.launch({ channel: process.env.BROWSER ?? "chrome", headless: true, args: ["--mute-audio", "--disable-gpu", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", ...(process.env.CI ? ["--no-sandbox"] : [])] });
+}
+
+/** Asks the service itself, as this practice person. */
+export async function ask(who, method, path, body) {
+  const r = await fetch(SERVICE + path, { method, headers: { "X-Stand-In": who, "content-type": "application/json" }, body: body && JSON.stringify(body) }), text = await r.text();
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 200)}`);
+  return text ? JSON.parse(text) : undefined;
+}
+/** A practice lesson of Haifa that runs: for the pages of a class. It has to be ended again. */
+export async function aClass() {
+  const T = "teacher@haifa", today = await ask(T, "GET", "/classroom/today"), group = today.classes.find((k) => k.name === "8A");
+  const session = await ask(T, "POST", "/classroom/sessions", { class_id: group.id, lesson_id: today.lessons[0].id, avatar_id: today.avatars[0]?.id });
+  await ask(T, "POST", `/classroom/sessions/${session.id}/do`, { what: "start" });
+  return { id: session.id, group, end: () => ask(T, "POST", `/classroom/sessions/${session.id}/do`, { what: "end" }).catch(() => undefined) };
+}
+
+/** These pieces of work side by side in the one browser, `side` at a time. Each has a device of its own (a context), and the focus of one page is not the focus of another. */
+export async function beside(work, side = Number(process.env.SIDE) || 3) {
+  const left = [...work];
+  await Promise.all(Array.from({ length: side }, async () => { while (left.length) await left.shift()(); }));
 }
 
 /** A new device of this person with this page. `forced`: as with the high contrast of Windows. */
@@ -36,6 +61,11 @@ export async function open(browser, who, path, { language = "en", viewport = COM
   }, [language, who]);
   await context.addInitScript(inPage);
   const page = await context.newPage(), bad = [];
+  page.loads = 0;
+  // Vite loads a page anew when somebody writes a file of it: what was seen from the first moment of that to its end does not count.
+  page.on("request", (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) { page.loads++; page.loading = true; } });
+  page.on("load", () => (page.loading = false));
+  page.on("console", (m) => m.text().startsWith("[vite] hot updated") && page.loads++); // or it changes a part of the page and leaves the rest: buttons are new ones then
   page.on("pageerror", (e) => bad.push(`mistake in the page: ${e.message.slice(0, 160)}`));
   page.setDefaultTimeout(25_000);
   await page.goto(`${BASE}#${path}`);
@@ -47,6 +77,15 @@ export async function visit(page, path) {
   await page.evaluate((p) => { if (location.hash === `#${p}`) location.hash = "/-"; }, path); // the same page once more: as if it were new
   await page.evaluate((p) => void (location.hash = p), path);
   await calm(page);
+}
+/** What axe-core finds against WCAG 2.2 A and AA, and with `open` also what it could not decide (words on a picture or on a run of colours). */
+export async function axe(page, { open = false } = {}) {
+  await page.evaluate((code) => window.axe ?? void (0, eval)(code), AXE);
+  return page.evaluate(async (open) => {
+    const r = await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"], resultTypes: ["violations", "incomplete"] });
+    const say = (v, n) => { const d = [...n.any, ...n.all, ...n.none].map((c) => c.data).find((x) => x?.contrastRatio); return `${v.id}: ${d ? `${d.contrastRatio}:1, ${d.fgColor} on ${d.bgColor}` : v.help} at ${n.target.join(" ")} "${document.querySelector(n.target[0])?.textContent?.trim().slice(0, 40) ?? ""}"`; };
+    return [...r.violations.flatMap((v) => v.nodes.map((n) => say(v, n))), ...(open ? r.incomplete.flatMap((v) => v.nodes.map((n) => `not decided, ${say(v, n)}`)) : [])];
+  }, open);
 }
 /** Nothing is loaded any more. A page with an open line to the class is never quiet: then a short while is enough. */
 export async function calm(page) {
@@ -97,7 +136,10 @@ function inPage() {
     const own = e.closest("label") ?? e.labels?.[0];
     return at.filter((x) => x && (e.contains(x) || x.contains(e) && x !== document.body && x !== document.documentElement && !x.matches("main, .sf-body, .sf-app") || own?.contains(x))).length / 5;
   };
-  const land = (e) => { const l = e.closest("dialog, nav, main, aside, header, footer, section.sf-drop, [role=dialog], [role=toolbar], .sf-tools"); return l ? path(l).split(" > ").pop() : "body"; };
+  /** What lies over the middle of it. */
+  const over_ = (e, r) => { const x = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return x ? path(x).split(" > ").pop() : `the edge of the screen, at ${Math.round(r.left)},${Math.round(r.top)}`; };
+  // a message ("Saved") lies over the page for a while and is no part of a row in it
+  const land = (e) => { const l = e.closest("dialog, nav, main, aside, header, footer, section.sf-drop, [role=dialog], [role=toolbar], .sf-tools, .ks-messages"); return l ? path(l).split(" > ").pop() : "body"; };
   let marks = 0;
   window.a11y = {
     /** What has the focus now. */
@@ -109,7 +151,7 @@ function inPage() {
       let down = 0; // where it stands in the page, also when the page has moved since the stop before
       for (let x = e.parentElement; x; x = x.parentElement) down += x.scrollTop;
       const inline = e.tagName === "A" && getComputedStyle(e).display === "inline";
-      return { id: e.dataset.a11y, tag: e.tagName.toLowerCase(), type: e.getAttribute("type") ?? "", role: e.getAttribute("role") ?? "", name: nameOf(e), path: path(e), land: land(e), x: box.left, y: box.top + down, w: box.width, h: box.height, ring: ring(e), seen: seen(e, box), inline, place: e.getAttribute("tabindex") === "-1" };
+      return { id: e.dataset.a11y, tag: e.tagName.toLowerCase(), type: e.getAttribute("type") ?? "", role: e.getAttribute("role") ?? "", name: nameOf(e), path: path(e), land: land(e), x: box.left, y: box.top + down, w: box.width, h: box.height, ring: ring(e), seen: seen(e, box), over: seen(e, box) ? "" : over_(e, box), inline, place: e.getAttribute("tabindex") === "-1" };
     },
     /** What can be pressed with the mouse and not be reached with the keyboard: React keeps the handler at the element. */
     mouseOnly() {
@@ -133,6 +175,34 @@ function inPage() {
       }).map((e) => ({ id: e.dataset.a11y, radio: e.type === "radio" ? e.name : "", path: path(e), name: nameOf(e) }));
     },
     radio: (id) => document.querySelector(`[data-a11y="${id}"]`)?.name ?? "",
+    /** The colours of what is no text (WCAG 1.4.11), which axe does not look at: the edge of a field, a sign without words, and the chosen one beside the others. Each has to stand out by 3:1. */
+    marks() {
+      const out = [], root = modal() ?? document.body, all = (q) => [...root.querySelectorAll(q)].filter((e) => shown(e) && !e.disabled && !e.closest("[inert], [aria-hidden=true]")), n1 = (x) => Math.round(x * 10) / 10;
+      const edges = (e) => { const s = getComputedStyle(e), g = ground(e), behind = ground(e.parentElement), b = parseFloat(s.borderTopWidth) && s.borderTopStyle !== "none" ? over(rgba(s.borderTopColor), behind) : null; const rings = [...s.boxShadow.matchAll(/(rgba?\([^)]*\)|color\([^)]*\))\s+0px\s+0px\s+0px\s+([\d.]+)px( inset)?/g)].filter((m) => +m[2] >= 1).map((m) => over(rgba(m[1]), m[3] ? g : behind)); return { g, behind, lines: [b, ...rings].filter(Boolean), weight: s.fontWeight, colour: over(rgba(s.color), g) }; };
+      for (const e of all("input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=hidden], [type=color]), select, textarea")) {
+        const x = edges(e), best = Math.max(contrast(x.g, x.behind), ...x.lines.map((l) => contrast(l, x.behind)));
+        if (best < 3) out.push(`the edge of a field is ${n1(best)}:1: ${path(e)} "${nameOf(e).slice(0, 40)}"`);
+      }
+      for (const e of all("button, a[href]")) {
+        if (words(e) || !e.querySelector("svg")) continue;
+        const svg = e.querySelector("svg"), g = ground(svg), best = contrast(over(rgba(getComputedStyle(svg).color), g), g);
+        if (best < 3) out.push(`a sign without words is ${n1(best)}:1: ${path(e)} "${nameOf(e).slice(0, 40)}"`);
+      }
+      for (const a of ["aria-pressed", "aria-checked", "aria-selected"]) for (const on of all(`[${a}=true]`)) {
+        const off = [...(on.parentElement.parentElement ?? on.parentElement).querySelectorAll(`[${a}=false]`)].find((e) => e !== on && e.className.split(" ")[0] === on.className.split(" ")[0] && shown(e));
+        if (!off) continue;
+        let best = 0;
+        for (const q of [null, ":scope > span"]) {
+          const p = q ? on.querySelector(q) : on, o = q ? off.querySelector(q) : off;
+          if (!p || !o) continue;
+          const x = edges(p), y = edges(o), line = (z) => Math.max(1, ...z.lines.map((l) => contrast(l, z.behind)));
+          best = Math.max(best, contrast(x.g, y.g), line(x) >= 3 && line(y) < 3 ? line(x) : 0, line(x) >= 3 && contrast(x.lines[0] ?? x.g, y.lines[0] ?? y.g) >= 3 ? line(x) : 0);
+        }
+        if (on.querySelector("svg path")?.getAttribute("d") !== off.querySelector("svg path")?.getAttribute("d") && on.querySelectorAll("svg").length !== off.querySelectorAll("svg").length || on.classList.contains("sf-chip--many")) best = 21; // another sign stands in it: a tick and no plus
+        if (best < 3) out.push(`chosen and not chosen differ by ${n1(best)}:1: ${path(on)} "${nameOf(on).slice(0, 40)}"`);
+      }
+      return [...new Set(out)];
+    },
     /** Wider than the screen, cut off, or lying over something: for 320 px and for larger spaces between letters. */
     narrow() {
       const out = [], w = document.documentElement.clientWidth, root = modal() ?? document.body;
@@ -145,13 +215,21 @@ function inPage() {
         let inside = true;
         for (let x = e.parentElement; x; x = x.parentElement) if (/auto|scroll/.test(getComputedStyle(x).overflowX) && x.scrollWidth > x.clientWidth) inside = false;
         if ((r.right > w + 1 || r.left < -1) && inside && !aside(e) && (text || e.matches("button, a, input, img"))) out.push(`beside the screen: ${path(e)} "${words(e).slice(0, 40)}" ${Math.round(r.left)}..${Math.round(r.right)}`);
+        if (text && !aside(e) && !/inline/.test(s.display)) { // words that leave their own box and lie over what stands beside it
+          const range = document.createRange(), box = e.closest("button, a, .sf-card, td, th") ?? e, b = box.getBoundingClientRect();
+          for (const n of e.childNodes) if (n.nodeType === 3 && n.textContent.trim()) { range.selectNodeContents(n); const t = range.getBoundingClientRect(), where = s.overflowX === "visible"; if (where && inside && t.width && (t.right > b.right + 3 || t.left < b.left - 3)) { out.push(`runs out of its box: ${path(e)} "${words(e).slice(0, 40)}"`); break; } }
+        }
         if (text && !aside(e)) {
           if (e.scrollWidth > e.clientWidth + 2 && /hidden|clip/.test(s.overflowX) && s.display !== "inline") out.push(`cut at the side: ${path(e)} "${words(e).slice(0, 40)}"`);
           if (e.scrollHeight > e.clientHeight + 4 && /hidden|clip/.test(s.overflowY) && s.display !== "inline") out.push(`cut below: ${path(e)} "${words(e).slice(0, 40)}"`);
-          for (let x = e.parentElement; x && x !== root; x = x.parentElement) { const o = getComputedStyle(x); if (/hidden|clip/.test(o.overflowX + o.overflowY)) { const b = x.getBoundingClientRect(); if (r.right > b.right + 3 || r.left < b.left - 3 || r.bottom > b.bottom + 4) { out.push(`cut by ${path(x)}: ${path(e)} "${words(e).slice(0, 40)}"`); break; } } if (/auto|scroll/.test(o.overflowX + o.overflowY)) break; }
+          for (let x = e.parentElement; x && x !== root; x = x.parentElement) { const o = getComputedStyle(x); if (o.display === "contents") continue; /* it has no box and cuts nothing */ if (/hidden|clip/.test(o.overflowX + o.overflowY)) { const b = x.getBoundingClientRect(); if (r.right > b.right + 3 || r.left < b.left - 3 || r.bottom > b.bottom + 4) { out.push(`cut by ${path(x)}: ${path(e)} "${words(e).slice(0, 40)}"`); break; } } if (/auto|scroll/.test(o.overflowX + o.overflowY)) break; }
         }
       }
-      const h = innerHeight, bars = [...root.querySelectorAll("*")].filter((e) => shown(e) && /fixed|sticky/.test(getComputedStyle(e).position) && !e.matches("dialog, .ks-skip, .ks-messages")).map((e) => [path(e), e.getBoundingClientRect()]).filter(([, r]) => r.width > w * 0.5 && r.height > h * 0.3).map(([p, r]) => `a bar of ${Math.round((r.height / h) * 100)} % of the height: ${p}`);
+      // a picture that stays beside the page while it is scrolled takes no room from it: nothing else stands in its column
+      const beside = (e) => { const r = e.getBoundingClientRect(); return getComputedStyle(e).position === "sticky" && [...(e.parentElement?.children ?? [])].every((x) => x === e || !shown(x) || x.getBoundingClientRect().left >= r.right - 1 || x.getBoundingClientRect().right <= r.left + 1); };
+      // and a page that is itself laid over the whole screen (the class of a student) is no bar: everything stands in it
+      const whole = (e) => e.parentElement?.matches("main") && [...e.parentElement.children].every((x) => x === e || !shown(x));
+      const h = innerHeight, bars = [...root.querySelectorAll("*")].filter((e) => shown(e) && /fixed|sticky/.test(getComputedStyle(e).position) && !e.matches("dialog, .ks-skip, .ks-messages") && !beside(e) && !whole(e)).map((e) => [path(e), e.getBoundingClientRect()]).filter(([, r]) => r.width > w * 0.5 && r.height > h * 0.3).map(([p, r]) => `a bar of ${Math.round((r.height / h) * 100)} % of the height: ${p}`);
       return [...new Set(out), ...bars, ...(document.documentElement.scrollWidth > w + 1 ? [`the page is ${document.documentElement.scrollWidth - w} px too wide`] : [])];
     },
   };
@@ -180,7 +258,7 @@ export function faults(stops, { rtl = false } = {}) {
   stops.forEach((s, i) => {
     if (!s.name) out.push(`without a name: ${call(s)}`);
     if (!s.place && s.ring < 3) out.push(`the focus cannot be seen (${s.ring}): ${call(s)}`);
-    if (!s.seen && s.w > 2) out.push(`hidden behind something: ${call(s)}`);
+    if (!s.seen && s.w > 2) out.push(`hidden behind ${s.over}: ${call(s)}`);
     if (!s.inline && !s.place && s.w > 2 && (s.w < 24 || s.h < 24)) out.push(`smaller than 24 px (${Math.round(s.w)} x ${Math.round(s.h)}): ${call(s)}`);
     const p = stops[i - 1];
     if (!p || p.land !== s.land || p.place) return;

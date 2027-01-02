@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { call, useCall } from "../../kit/api";
 import { Badge, Btn, Chips, Line, Lines, None, Note, Quiet, Say, Sheet, type Kind } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, TextInput, Wrong } from "../../kit/ui";
 import { printPage } from "../safety/offers";
 import { useDo } from "./bits";
@@ -74,7 +74,7 @@ export function Looks({ rows, onClose }: { rows: Look[]; onClose: () => void }) 
   if (one) return <OneLook look={one} until={date(one.until, hour)} onClose={() => (rows.length === 1 ? onClose() : setOpen(""))} />;
   return (
     <Sheet title={t("um.looks")} onClose={onClose} foot={<Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn>}>
-      <Lines label={t("um.looks")}>{rows.map((r) => <Line key={r.id} icon="eye" name={r.school} sub={`${r.what.map((w) => t(`um.ask.${w}`)).join(", ")} · ${t("um.looks.until", { at: date(r.until, hour) })}`} onClick={() => setOpen(r.id)} />)}</Lines>
+      <Lines label={t("um.looks")}>{rows.map((r) => <Line key={r.id} icon="eye" name={r.school} sub={`${r.what.map((w) => t(`um.ask.${w}`)).join(comma())} · ${t("um.looks.until", { at: date(r.until, hour) })}`} onClick={() => setOpen(r.id)} />)}</Lines>
     </Sheet>
   );
 }

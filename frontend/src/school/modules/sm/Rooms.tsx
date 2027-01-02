@@ -2,7 +2,7 @@ import { useState } from "react";
 import { call, useCall } from "../../kit/api";
 import type { Me } from "../../kit/pages";
 import { Ask, Badge, Btn, Cards, Chips, Face, Fold, Lines, Link, Many, None, Note, OneFold, Page, Quiet, Say, Sheet, Tall, Tile, useCompact } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, Select, TextInput, Wrong, tell } from "../../kit/ui";
 import { THINGS, fullName, useClasses, useDo, useRoomName, type Klass, type Pupil, type Room, type Thing } from "./office";
 
@@ -59,7 +59,7 @@ function OneRoom({ room, me, classes, since, onClose, again, onCode }: { room: R
       <Wrong error={wrong} />
       <OneFold>
         <Lines>
-          <Fold icon="plug" label={t("sm.room.devices")} value={things?.length ? [t("sm.room.thing.computer"), ...THINGS.filter((x) => things.includes(x)).map((x) => t(`sm.room.thing.${x}`))].join(", ") : t(things ? "sm.room.thing.computer" : "sm.room.not_said")}>
+          <Fold icon="plug" label={t("sm.room.devices")} value={things?.length ? [t("sm.room.thing.computer"), ...THINGS.filter((x) => things.includes(x)).map((x) => t(`sm.room.thing.${x}`))].join(comma()) : t(things ? "sm.room.thing.computer" : "sm.room.not_said")}>
             <Things value={things ?? []} set={setThings} />
             <div className="sf-row"><Btn icon="key" busy={busy} onClick={code}>{t("sm.room.new_code")}</Btn><Btn kind="warn" onClick={() => setAsk(true)}>{t("sm.room.remove")}</Btn></div>
             <Link href="/masters/devices">{t("sm.all_details")}</Link>

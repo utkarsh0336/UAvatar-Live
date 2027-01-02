@@ -48,3 +48,54 @@ export function cutOut(video: HTMLVideoElement, to: CanvasRenderingContext2D): b
   to.drawImage(g.canvas, 0, 0);
   return true;
 }
+
+/** The same by the processor, where there is no graphics chip: every picture is read back twice. */
+function slowly(video: HTMLVideoElement, to: CanvasRenderingContext2D) {
+  const { width, height } = to.canvas, wide = video.videoWidth, half = video.videoHeight / 2;
+  to.drawImage(video, 0, half, wide, half, 0, 0, width, height);
+  const mask = to.getImageData(0, 0, width, height).data;
+  to.drawImage(video, 0, 0, wide, half, 0, 0, width, height);
+  const colour = to.getImageData(0, 0, width, height);
+  for (let i = 3; i < colour.data.length; i += 4) colour.data[i] = mask[i - 3];
+  to.putImageData(colour, 0, 0);
+}
+
+/** For a clip that stands on a page by itself: the picture that the video shows now, cut out, on this canvas, `side` wide (without it as wide as the film). False: there is no picture yet. */
+export function drawCut(video: HTMLVideoElement, on: HTMLCanvasElement | null, side = video.videoWidth): boolean {
+  const to = video.readyState >= 2 && video.videoWidth ? on?.getContext("2d", { willReadFrequently: !byChip() }) : null;
+  if (!on || !to) return false;
+  const high = Math.round((side * video.videoHeight) / 2 / video.videoWidth);
+  if (on.width !== side || on.height !== high) Object.assign(on, { width: side, height: high });
+  if (!cutOut(video, to)) slowly(video, to);
+  return true;
+}
+
+/** Calls `draw` once for each new picture of a film, and never for the same one again. What it gives back ends it. */
+export function eachPicture(video: HTMLVideoElement, draw: () => void): () => void {
+  const tells: boolean = "requestVideoFrameCallback" in video;
+  let id = 0, shown = -1;
+  const next = () => void (id = tells ? video.requestVideoFrameCallback(now) : requestAnimationFrame(now));
+  const now = () => {
+    if (tells || video.currentTime !== shown) ((shown = video.currentTime), draw());
+    next();
+  };
+  next();
+  for (const what of ["loadeddata", "seeked"]) video.addEventListener(what, draw); // the first one stands there before it plays
+  return () => {
+    if (tells) video.cancelVideoFrameCallback(id);
+    else cancelAnimationFrame(id);
+    for (const what of ["loadeddata", "seeked"]) video.removeEventListener(what, draw);
+  };
+}
+
+let clips = 0;
+/** Each clip on a page says that it is there. What comes back says that it goes: its canvas is emptied, and with the last one the graphics chip is given back. Whoever still needs the chip (the class) simply gets it anew. */
+export function here(on: HTMLCanvasElement | null): () => void {
+  clips++;
+  return () => {
+    if (on && !on.isConnected) Object.assign(on, { width: 0, height: 0 });
+    if (--clips || !chip) return;
+    chip.g.getExtension("WEBGL_lose_context")?.loseContext();
+    chip = undefined;
+  };
+}

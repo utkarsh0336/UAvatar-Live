@@ -58,6 +58,9 @@
 /* in the dialog "Done" never scrolls away, also with 200 % text */
 .uav-dialog .ac-panel__end { position: sticky; bottom: calc(-1 * var(--ac-edge)); margin-block-end: calc(-1 * var(--ac-edge)); padding-block: var(--uav-s-3) var(--ac-edge); background: var(--uav-surface); border-block-start: 1px solid var(--uav-border); }
 
+/* a screen so low (400 % zoom, a phone on its side) has no room for a foot that stays */
+@media (max-height: 400px) { .uav-dialog .ac-panel__end { position: static; } .uav-dialog:has(.ac-panel) { scroll-padding-block: 0; } }
+
 /* ---------- The page /access ---------- */
 .ac-page { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--uav-s-5); align-items: start; }
 .ac-page .ac-panel { margin: 0; }
@@ -108,18 +111,12 @@ html[data-text-size] :is(.ks-main, .uav-dialog) .uav-btn { max-width: 100%; whit
 html[data-text-size] .ks-pill { max-width: 100%; min-width: 0; white-space: normal; text-align: start; }
 html[data-text-size] .ks-main { max-width: max(1180px, 73.75rem); }
 html[data-text-size] .ks-main--narrow { max-width: max(720px, 45rem); }
-/* With large text the page needs its room earlier: the menu goes above it and a table becomes cards, as on a phone (WCAG 1.4.4, 1.4.10). */
+/* With large text the page needs its room earlier: the menu goes above it (WCAG 1.4.4, 1.4.10). A table becomes cards by itself when it does not fit: cards() in kit/focus.ts. */
 @media (max-width: 1100px) { html[data-text-size="1.25"] .ac-page { grid-template-columns: 1fr; } }
 /* The frame itself (menu, bell, person) goes over to its phone form by itself with large text: watchCompact in kit/simple.tsx. */
 @media (max-width: 1680px) {
   html[data-text-size="2"] .ks-header { flex-wrap: wrap; padding-inline: var(--uav-s-4); }
   html[data-text-size="2"] .ac-page { grid-template-columns: 1fr; }
-  html[data-text-size="2"] .ks-table, html[data-text-size="2"] .ks-table tbody, html[data-text-size="2"] .ks-table tr, html[data-text-size="2"] .ks-table td { display: block; }
-  html[data-text-size="2"] .ks-table { position: relative; }
-  html[data-text-size="2"] .ks-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  html[data-text-size="2"] .ks-table tr + tr { border-block-start: 8px solid var(--uav-bg); }
-  html[data-text-size="2"] :is(.ks-table td, .ks-table .ks-number) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--uav-s-4); text-align: end; }
-  html[data-text-size="2"] .ks-table td::before { content: attr(data-title); color: var(--uav-muted); font-size: var(--uav-fs-sm); text-align: start; }
 }
 /* a phone: the head breaks into lines, and scrolls away with the page instead of standing on half of it */
 @media (max-width: 820px) {

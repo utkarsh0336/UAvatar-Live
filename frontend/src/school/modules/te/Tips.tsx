@@ -2,7 +2,7 @@ import { useState } from "react";
 import { call, useCall, type Refused } from "../../kit/api";
 import { go } from "../../kit/router";
 import { Btn, Chips, Fold, Ic, Lines, Link, Note, OneFold, Page, Quiet, Sheet, Tile } from "../../kit/simple";
-import { subjectName, useTexts } from "../../kit/texts";
+import { comma, subjectName, useTexts } from "../../kit/texts";
 import { Busy, tell, TextInput, Wrong } from "../../kit/ui";
 import { Finished, percent, useDay, type Ahead } from "./parts";
 
@@ -46,7 +46,7 @@ export function Tips() {
     );
   }
   const values = { topic: i.name, name: i.class_name, n: i.names.length, right: i.right, of: i.of, lessons: i.lessons, share: percent(i.share, language) };
-  const slot = ahead?.slots.find((s) => s.class_id === i.class_id), when = slot ? t("te.tips.for", { name: i.class_name, when: `${day(slot.day)}, ${slot.at}` }) : t("te.class_n", { name: i.class_name });
+  const slot = ahead?.slots.find((s) => s.class_id === i.class_id), when = slot ? t("te.tips.for", { name: i.class_name, when: `${day(slot.day)}${comma()}${slot.at}` }) : t("te.class_n", { name: i.class_name });
   const title = t(`te.tips.${i.kind}`, values);
   const decide = (decided: "do" | "away") => call<Ideas>("POST", "/reports/ideas", { kind: i.kind, class_id: i.class_id, topic: i.topic, decided, ...(decided === "away" && { reason, note }) }).then((next) => {
     setWrong(undefined);

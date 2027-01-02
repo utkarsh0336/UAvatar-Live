@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { call, useCall } from "../../kit/api";
 import { Btn, Fold, Line, Lines, Need, Note, Page, Quiet, Say, Sheet, type IcName, type Kind } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, Wrong } from "../../kit/ui";
 import { Doors } from "../safety/offers";
 import { useDo } from "./bits";
@@ -13,6 +13,7 @@ interface Copies {
   keeper: boolean; last: { at: string; seconds: number; bytes: number } | null; proof: { at: string; until_back: number } | null; days: number; night: string;
   place: "other_disk" | "same_disk" | "away" | "unknown"; running: { what: "copy" | "proof" } | null; failed: string; state: "good" | "look" | "bad";
 }
+interface Update { began: string; ended: string | null; before: string; version: string; result: "running" | "done" | "went_back" | "failed"; step: string }
 const KIND: Record<Thing["state"], Kind> = { works: "good", slow: "warn", down: "bad", off: "off", not_set_up: "off", not_checked: "off" };
 
 /** Canvas "UmHealth": is everything all right? Only what this computer has really measured; what nobody measures yet is called so. */
@@ -23,7 +24,8 @@ export function Health() {
   if (!state.data || !schools.data) return <Busy />;
   const s = state.data, pages = s.things.find((x) => x.what === "pages"), ms = typeof pages?.numbers.ms === "number" ? pages.numbers.ms : null;
   const ours = s.things.filter((x) => x.group === "school" || x.group === "pc"), broken = ours.filter((x) => x.state === "down" || x.state === "slow"), off = schools.data.reduce((n, x) => n + x.rooms - x.rooms_here, 0);
-  const share = s.availability.length ? Math.min(...s.availability.map((a) => a.share)) : null, percent = new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 2 }), days = Math.max(0, ...s.availability.map((a) => a.days));
+  // the Arabic percent carries a mark that turns its whole line from left to right
+  const share = s.availability.length ? Math.min(...s.availability.map((a) => a.share)) : null, percent = (x: number) => new Intl.NumberFormat(language, { style: "percent", maximumFractionDigits: 2 }).format(x).replace(/\u200e/g, ""), days = Math.max(0, ...s.availability.map((a) => a.days));
   const check = () => run(() => call("POST", "/machines/check", {}), t("um.health.checked")).then((ok) => ok && (state.again(), schools.again()));
   const close = <Btn kind="primary" onClick={() => setOpen("")}>{t("kit.close")}</Btn>;
   const say = (kind: Kind, key: string) => <Say kind={kind}>{t(`um.health.${key}`)}</Say>;
@@ -31,12 +33,12 @@ export function Health() {
     <Page title={t("kit.tab.um.health")} act={<Btn icon="sync" busy={busy} onClick={check}>{t("um.health.check")}</Btn>}>
       <Wrong error={no} />
       {s.alarms.open ? <Note kind="bad" title={t("um.health.alarms", { n: s.alarms.open })} act={<Btn kind="primary" small href="/machines">{t("um.health.look")}</Btn>} />
-        : broken.length ? <Note kind={broken.some((x) => x.state === "down") ? "bad" : "warn"} title={t("um.health.broken", { what: broken.map((x) => t(`machines.what.${x.what}`)).join(", ") })} act={<Btn kind="primary" small onClick={() => setOpen("pcs")}>{t("um.health.look")}</Btn>} />
+        : broken.length ? <Note kind={broken.some((x) => x.state === "down") ? "bad" : "warn"} title={t("um.health.broken", { what: broken.map((x) => t(`machines.what.${x.what}`)).join(comma()) })} act={<Btn kind="primary" small onClick={() => setOpen("pcs")}>{t("um.health.look")}</Btn>} />
           : off ? <Note kind="warn" title={t("um.health.only_rooms", { n: off })} act={<Btn kind="primary" small onClick={() => setOpen("pcs")}>{t("um.health.look")}</Btn>} />
             : <Note kind="good" title={t("um.health.all_well")} />}
       <Doors n={2} least={168} label={t("kit.tab.um.health")} doors={[
         { key: "fast", icon: "speed", name: t("um.health.answers"), sub: ms === null ? t("um.health.not_measured") : t("um.health.pages_after", { n: ms }), foot: ms === null ? say("off", "unknown") : say(ms < 1000 ? "good" : "warn", ms < 1000 ? "fast" : "slow"), open: () => setOpen("fast") },
-        { key: "up", icon: "pulse", name: t("um.health.up"), sub: share === null ? t("um.health.not_measured") : t("um.health.up_share", { share: percent.format(share) }), foot: share === null ? say("off", "unknown") : say(share >= 0.99 ? "good" : "warn", share >= 0.99 ? "good" : "look"), open: () => setOpen("up") },
+        { key: "up", icon: "pulse", name: t("um.health.up"), sub: share === null ? t("um.health.not_measured") : t("um.health.up_share", { share: percent(share) }), foot: share === null ? say("off", "unknown") : say(share >= 0.99 ? "good" : "warn", share >= 0.99 ? "good" : "look"), open: () => setOpen("up") },
         { key: "pcs", icon: "server", kind: off || broken.length ? "warn" : "acc", name: t("um.health.pcs"), sub: off ? t("um.health.rooms_off", { n: off }) : t("um.health.all_on"), foot: say(off || broken.length ? "warn" : "good", off || broken.length ? "look" : "good"), open: () => setOpen("pcs") },
         { key: "copy", icon: "shield", kind: copies.data?.state === "good" ? "acc" : "warn", name: t("um.health.copy"),
           sub: !copies.data ? "…" : copies.data.last ? t("um.copies.at", { at: date(copies.data.last.at, WHEN) }) : t("um.copies.none"),
@@ -44,20 +46,21 @@ export function Health() {
             : !copies.data.last ? say("warn", "missing") : <Say kind={copies.data.state === "bad" ? "bad" : "warn"}>{t(copies.data.state === "look" && copies.data.place === "same_disk" ? "um.copies.same" : "um.copies.late")}</Say>,
           open: () => setOpen("copy") },
       ]} />
-      {list.data && <Need icon="target" kind="acc" text={t("um.health.list", { n: list.data.counts.works, of: list.data.total })} act={t("um.health.look")} href="/acceptance" />}
+      {!!list.data?.total && <Need icon="target" kind="acc" text={t("um.health.list", { n: list.data.counts.works, of: list.data.total })} act={t("um.health.look")} href="/acceptance" />}
+      <Need icon="cam" kind="acc" text={t("online.title")} act={t("um.health.look")} href="/online" />
       {open === "fast" && (
         <Sheet title={t("um.health.answers")} sub={t("um.health.answers_sub")} onClose={() => setOpen("")} foot={close}>
           <Lines label={t("um.health.answers")}>
             {ours.filter((x) => typeof x.numbers.ms === "number").map((x) => <Line key={x.what} icon="ok" name={t(`machines.what.${x.what}`)} right={<b className="sf-big">{t("um.health.ms", { n: x.numbers.ms as number })}</b>} />)}
             <Line icon="face" name={t("um.health.ai_answer")} sub={s.answers.n ? t("um.health.ai_answer_of", { n: s.answers.n, slow: (s.answers.slow / 1000).toFixed(1) }) : t("um.health.ai_answer_why")}
-              right={s.answers.n ? <b className="sf-big">{t("um.health.seconds", { n: (s.answers.middle / 1000).toFixed(1) })}</b> : <Say kind="off">{t("um.health.not_measured")}</Say>} />
+              right={s.answers.n ? <b className="sf-big" style={{ whiteSpace: "nowrap" }}>{s.answers.middle < 100 ? t("um.health.under_second") : t("um.health.seconds", { n: (s.answers.middle / 1000).toFixed(1) })}</b> : <Say kind="off">{t("um.health.not_measured")}</Say>} />
             {s.things.filter((x) => x.group === "module1").map((x) => <Line key={x.what} icon="chip" name={t(`machines.what.${x.what}`)} right={<Say kind={KIND[x.state]}>{t(`um.health.state.${x.state}`)}</Say>} />)}
           </Lines>
         </Sheet>
       )}
       {open === "up" && (
         <Sheet title={t("um.health.up")} sub={t("um.health.up_days", { n: days })} onClose={() => setOpen("")} foot={<><Btn href="/um/audit/incidents">{t("um.health.incidents")}</Btn>{close}</>}>
-          {s.availability.length ? <Lines label={t("um.health.up")}>{s.availability.map((a) => <Line key={a.what} icon={a.share === 1 ? "ok" : "alert"} name={t(`machines.what.${a.what}`)} sub={t("um.health.checks", { n: a.good, of: a.checks })} right={<b className="sf-big">{percent.format(a.share)}</b>} />)}</Lines> : <Quiet>{t("um.health.not_measured")}</Quiet>}
+          {s.availability.length ? <Lines label={t("um.health.up")}>{s.availability.map((a) => <Line key={a.what} icon={a.share === 1 ? "ok" : "alert"} name={t(`machines.what.${a.what}`)} sub={t("um.health.checks", { n: a.good, of: a.checks })} right={<b className="sf-big">{percent(a.share)}</b>} />)}</Lines> : <Quiet>{t("um.health.not_measured")}</Quiet>}
           <Quiet>{t("um.health.only_running")}</Quiet>
         </Sheet>
       )}
@@ -110,9 +113,24 @@ function Computers({ schools, things, at, close, onClose }: { schools: School[];
         <Fold icon={rooms > here ? "alert" : "ok"} label={t("um.health.rooms")} value={t("um.health.rooms_now", { off: rooms - here, on: here })}>
           <Lines>{schools.filter((s) => s.rooms > s.rooms_here).map((s) => <Line key={s.id} name={s.name} right={<span className="sf-quiet">{t("um.health.off_of", { n: s.rooms - s.rooms_here, of: s.rooms })}</span>} />)}</Lines>
         </Fold>
+        <Updates />
         {things.filter((x) => x.what in PC).map((x) => <Line key={x.what} icon={PC[x.what]} name={t(`machines.what.${x.what}`)} sub={sub(x)} right={<Say kind={KIND[x.state]}>{t(`um.health.state.${x.state}`)}</Say>} />)}
       </Lines>
       <Quiet>{t("um.health.no_restart")}</Quiet>
     </Sheet>
+  );
+}
+
+const LONG = 3 * 3600e3; // an update takes minutes, and its copy before it at most some hours: one that still "runs" after that was broken off with the server itself
+/** The updates of the server, as it wrote them down itself: the last one on the line, the ones before it under it. Nothing is started from here. */
+function Updates() {
+  const { t, date } = useTexts(), { data, error } = useCall<{ there: boolean; updates: Update[] }>("/machines/updates"), all = data?.updates.slice(0, 5) ?? [];
+  const what = (u: Update) => (u.result === "running" && Date.now() - Date.parse(u.began) > LONG ? "broke_off" : u.result), how = (u: Update) => t(`um.updates.${what(u)}`), at = (u: Update) => date(u.ended ?? u.began, WHEN);
+  const where = (u: Update) => !["done", "running"].includes(what(u)) && u.step && t("um.updates.stopped_at", { step: t(`um.updates.step.${u.step.replace(/ /g, "_")}`) });
+  return (
+    <Fold icon={all[0] && !["done", "running"].includes(what(all[0])) ? "alert" : "sync"} label={t("um.updates.title")}
+      value={error ? t("um.health.unknown") : !data ? "…" : all[0] ? t("um.updates.last", { at: at(all[0]), how: how(all[0]) }) : t(data.there ? "um.updates.none" : "um.updates.no_server")}>
+      {all.length > 0 && <Lines label={t("um.updates.title")}>{all.map((u) => <Line key={u.began} name={t("um.updates.version", { v: u.version })} sub={where(u) || at(u)} right={<Say kind={({ done: "good", running: "wait", went_back: "warn", broke_off: "warn", failed: "bad" } as const)[what(u)]}>{how(u)}</Say>} />)}</Lines>}
+    </Fold>
   );
 }

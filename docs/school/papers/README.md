@@ -5,7 +5,9 @@ Architecture, guides and the list of licences, written by module 16. Prices, off
 - `guides/`: short guides for teachers (`teacher`), the school office (`office`) and UAvatar's admin (`admin`), each in English, Hebrew and Arabic (`<who>.<language>.md`). First version of 27 December 2026; the app shows them on the page "Guides".
 - `MODES.md`: what works online, on a weak line and offline. `OFFLINE-TEST.md`: how the plug was pulled by program, and the numbers.
 - `LANGUAGES.md`: English, Hebrew and Arabic: what there is, what is missing, what the native readers do, how the ear is measured.
+- `ACCESSIBILITY.md`: keyboard, screen reader, contrast, 400 % zoom and large text: what was checked by program, what was repaired, what is open, and what only people can say.
 - `LINKS.md`: what the owner orders, creates and types for Google, Microsoft, Moodle, a school program and digital books.
+- `ONLINE.md`: an online class: the two lines for his picture, a new version of an avatar and the way back, what to do when something fails, what has to be loaded for LiveKit.
 - `CLASSROOM-PC.md`: which computer, screen, loudspeaker and microphone a classroom needs, and how it is set up.
 - `SERVER.md`: first start on a server, updates and the way back, and what to do when something is wrong. `LOAD.md`: how many students at once, as measured. `TARGETS.md`: how fast and how reliable it has to be.
 

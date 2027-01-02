@@ -3,7 +3,7 @@ import { call, useCall } from "../../kit/api";
 import { MENU, type Mod } from "../../kit/menu";
 import type { Me } from "../../kit/pages";
 import { Ask, Badge, Btn, Face, Find, Fold, Line, Lines, Note, OneFold, Page, Quiet, Say, Sheet, Tag, type IcName } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { LANGUAGES } from "../../kit/texts-core";
 import { Busy, Select, TextInput, Wrong, tell } from "../../kit/ui";
 import { Doors } from "../safety/offers";
@@ -38,9 +38,9 @@ export function Roles({ me }: { me: Me }) {
   const error = [staff, mine, duties].find((x) => x.error && !x.data);
   if (error) return <Wrong error={error.error} again={error.again} />;
   if (!staff.data || !mine.data || !duties.data) return <Busy />;
-  const narrow = new Set(duties.data.flatMap((d) => d.people.map((p) => p.id))), here = staff.data.filter((s) => !s.left_on).map((s) => ({ ...s, narrow: narrow.has(s.id) })), names = (role: Kind) => { const p = inRole(here, role); return p.length > 2 ? t("sm.roles.people", { n: p.length }) : p.map((s) => s.shown_name).join(", ") || t("sm.roles.nobody"); };
+  const narrow = new Set(duties.data.flatMap((d) => d.people.map((p) => p.id))), here = staff.data.filter((s) => !s.left_on).map((s) => ({ ...s, narrow: narrow.has(s.id) })), names = (role: Kind) => { const p = inRole(here, role); return p.length > 2 ? t("sm.roles.people", { n: p.length }) : p.map((s) => s.shown_name).join(comma()) || t("sm.roles.nobody"); };
   const close = () => setOpen(""), role = open in ROLES ? (open as Kind) : undefined, again = () => (staff.again(), duties.again());
-  const guard = duties.data.find((d) => d.kind === "guard")!, own = duties.data.filter((d) => d.kind === "own"), duty = open === "guard" ? guard : own.find((d) => d.id === open), held = (d: Duty) => (d.people.length > 2 ? t("sm.roles.people", { n: d.people.length }) : d.people.map((p) => p.name).join(", ") || t("sm.roles.nobody"));
+  const guard = duties.data.find((d) => d.kind === "guard")!, own = duties.data.filter((d) => d.kind === "own"), duty = open === "guard" ? guard : own.find((d) => d.id === open), held = (d: Duty) => (d.people.length > 2 ? t("sm.roles.people", { n: d.people.length }) : d.people.map((p) => p.name).join(comma()) || t("sm.roles.nobody"));
   return (
     <Page title={t("kit.tab.sm.roles")}>
       <Doors n={4} label={t("kit.tab.sm.roles")} doors={[
@@ -175,7 +175,7 @@ function SignIn({ onClose }: { onClose: () => void }) {
           <Lines label={t("sm.roles.sign")}>
             <Line icon="shield" name={t("sm.roles.two")} sub={t("sm.roles.two_who")} right={<Say kind="good">{t("sm.roles.always")}</Say>} />
             {without.length > 0 ? (
-              <Fold icon="alert" label={t("sm.roles.without")} value={t("sm.roles.people", { n: without.length })}><Quiet>{without.slice(0, 8).map((p) => p.name).join(", ")}{without.length > 8 && ` ${t("sm.privacy.more_found", { n: without.length - 8 })}`}</Quiet><Quiet>{t("sm.roles.without_what")}</Quiet></Fold>
+              <Fold icon="alert" label={t("sm.roles.without")} value={t("sm.roles.people", { n: without.length })}><Quiet>{without.slice(0, 8).map((p) => p.name).join(comma())}{without.length > 8 && ` ${t("sm.privacy.more_found", { n: without.length - 8 })}`}</Quiet><Quiet>{t("sm.roles.without_what")}</Quiet></Fold>
             ) : <Line icon="ok" name={t("sm.roles.all_two")} />}
             <Line icon="key" name={t("sm.roles.accounts")} href="/people/accounts" />
           </Lines>

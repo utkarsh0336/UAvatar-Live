@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { call, useCall } from "../../kit/api";
 import { Badge, Btn, Chips, Find, Fold, Ic, Line, Lines, Many, Note, OnOff, Page, Quiet, Say, Sheet, type IcName, type Kind } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, Wrong, tell } from "../../kit/ui";
 import { Doors, fetchFile, useSpan } from "../safety/offers";
 import { useDo, fullName, type Pupil } from "./office";
@@ -80,7 +80,7 @@ function Yes({ agreed, marks, again, onClose }: { agreed: Agreed; marks: string;
   if (step === "attention") return <Attention agreed={agreed} onClose={() => setStep("")} done={saved} />;
   if (step) return <Signed who={step} apart={agreed.attention !== null} onClose={() => setStep("")} done={saved} />;
   const figures: [Kind, number, string][] = [["good", agreed.yes, t("sm.privacy.said")], ["warn", agreed.open.length, t("sm.privacy.open")], ["bad", agreed.back.length, t("sm.privacy.back")]];
-  const names = (rows: Said[]) => rows.length > 3 ? t("sm.students_n", { n: rows.length }) : rows.map((r) => r.name).join(", ") || t("sm.privacy.none");
+  const names = (rows: Said[]) => rows.length > 3 ? t("sm.students_n", { n: rows.length }) : rows.map((r) => r.name).join(comma()) || t("sm.privacy.none");
   return (
     <Sheet title={t("sm.privacy.yes")} onClose={onClose} foot={<><Btn onClick={() => setStep("stop")}>{t("sm.privacy.stop")}</Btn><Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn></>}>
       <div className="sm-care-figures">{figures.map(([kind, n, text]) => <span key={kind} className={`sm-care-figure sm-care-figure--${kind}`}><b>{n}</b>{text}</span>)}</div>
@@ -91,7 +91,7 @@ function Yes({ agreed, marks, again, onClose }: { agreed: Agreed; marks: string;
           <div><Btn small icon="print" onClick={() => printPaper(t, "parents", language, marks, agreed.attention !== null)}>{t("sm.privacy.letter")}</Btn></div>
         </Fold>
         <Fold icon="undo" label={t("sm.privacy.back_long")} value={names(agreed.back)}>
-          {agreed.back.length > 0 && <Lines>{agreed.back.slice(0, 8).map((s) => <Line key={s.id} name={`${s.name}, ${s.class_name}`} sub={`${t("sm.privacy.not", { what: s.stopped.map((f) => t(`sm.privacy.fn.${f}`)).join(", ") })}${s.back_at ? ` · ${date(s.back_at, day)}` : ""}`} right={<Btn small onClick={() => setStep(s)}>{t("sm.privacy.letter_new")}</Btn>} />)}</Lines>}
+          {agreed.back.length > 0 && <Lines>{agreed.back.slice(0, 8).map((s) => <Line key={s.id} name={`${s.name}${comma()}${s.class_name}`} sub={`${t("sm.privacy.not", { what: s.stopped.map((f) => t(`sm.privacy.fn.${f}`)).join(comma()) })}${s.back_at ? ` · ${date(s.back_at, day)}` : ""}`} right={<Btn small onClick={() => setStep(s)}>{t("sm.privacy.letter_new")}</Btn>} />)}</Lines>}
         </Fold>
         {agreed.attention && <Line lead={<Badge icon="eye" />} name={t("sm.privacy.fn.attention")} sub={t("sm.privacy.yes_n", { n: agreed.attention.length, of: agreed.yes + agreed.open.length + agreed.back.length })} onClick={() => setStep("attention")} />}
       </Lines>
@@ -152,7 +152,7 @@ function Requests({ rows, again, onClose }: { rows: Asked[]; again: () => void; 
   const saved = (say: string) => (tell(say), again(), setStep(""));
   if (step === "new") return <NewRequest onClose={() => setStep("")} done={saved} />;
   if (step) return <Answer r={step} onClose={() => setStep("")} done={saved} />;
-  const who = (r: Asked) => [r.who || t("sm.privacy.gone"), r.class_name].filter(Boolean).join(", ");
+  const who = (r: Asked) => [r.who || t("sm.privacy.gone"), r.class_name].filter(Boolean).join(comma());
   return (
     <Sheet title={t("sm.privacy.ask")} sub={t("sm.privacy.in_30")} onClose={onClose} foot={<><Btn icon="plus" onClick={() => setStep("new")}>{t("sm.privacy.write_down")}</Btn><Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn></>}>
       {rows.length ? (
@@ -182,7 +182,7 @@ function Answer({ r, onClose, done }: { r: Asked; onClose: () => void; done: (sa
     delete: <><Btn busy={busy} onClick={() => say("no", t("sm.privacy.kept"))}>{t("sm.privacy.say_no")}</Btn><Btn kind="danger" busy={busy} onClick={() => say("yes", t("sm.privacy.agreed"))}>{t("sm.privacy.say_yes")}</Btn></>,
   }[r.kind];
   return (
-    <Sheet title={r.kind === "delete" ? t("sm.privacy.delete_ask", { name: r.who }) : t(`sm.privacy.kind.${r.kind}`)} sub={[r.who, r.class_name].filter(Boolean).join(", ")} onClose={onClose} busy={busy} foot={foot}>
+    <Sheet title={r.kind === "delete" ? t("sm.privacy.delete_ask", { name: r.who }) : t(`sm.privacy.kind.${r.kind}`)} sub={[r.who, r.class_name].filter(Boolean).join(comma())} onClose={onClose} busy={busy} foot={foot}>
       <Wrong error={wrong} />
       {r.kind === "delete" ? <Note kind="warn" title={t("sm.privacy.what.delete")}>{t("sm.privacy.second_needed")}</Note> : <Quiet>{t(`sm.privacy.what.${r.kind}`)}</Quiet>}
     </Sheet>

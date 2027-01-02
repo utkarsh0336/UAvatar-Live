@@ -257,5 +257,8 @@
   "classroom.asked.room_quiet": "Nobody was heard. Hold the button while you speak.",
   "classroom.note.room_two": "Two spoke at the same time.",
   "classroom.note.room_loud": "It was too loud in the room.",
-  "classroom.note.room_quiet": "Nobody was heard."
+  "classroom.note.room_quiet": "Nobody was heard.",
+  "classroom.asked.no_answers": "Your teacher answers questions. Your teacher has yours.",
+  "classroom.asked.no_answers.simple": "Your teacher has your question.",
+  "classroom.note.no_answers": "The AI teacher does not answer questions in your school. This one is yours."
 }

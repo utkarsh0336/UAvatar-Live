@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } f
 import { call } from "../../kit/api";
 import { link } from "../../kit/router";
 import { useTexts } from "../../kit/texts";
-import { helper, helping, type How } from "./attention";
+import { helper, helping, shown, type Helping, type How } from "./attention";
 import { useOwn } from "./own";
 import mira from "./face/mira.svg";
 import "./camera.css";
@@ -50,13 +50,16 @@ export function usePop(button: RefObject<HTMLElement | null>, pop: RefObject<HTM
 /**
  * `<Offered name="camera.Helper" session={id} teacher={name of the AI teacher} small />`: the second AI helper of a live class, a small round face at the end of the lower edge.
  * It says with a dot and with words what is really on now, and never more. It is quiet: only the AI teacher speaks. A press tells who this is, what it notices, what is never kept,
- * and how to say no. `small`: 48 px, else as large as its place allows (`--helper`).
+ * and how to say no. `small`: 48 px, else as large as its place allows (`--helper`). `state`: how the lesson stands. While the human teacher leads
+ * ("taken_over") it is there only when a camera really sees something; and with each new state it asks at once what is on.
  */
-export function Helper({ session, teacher = "", small }: { session: string; teacher?: string; small?: boolean }) {
-  const { t } = useTexts(), { how, lost } = useHow(session), own = useOwn(), id = useId(), button = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null);
-  const open = usePop(button, pop, id), who = helper(teacher), name = t(`camera.helper.${who}`), here = own.step === "on" && own.session === session;
-  const does = how || lost ? helping(how, here) : [], first = does[0];
-  const says = (what: string) => t(`camera.helper.${what}`, { name }), live = !!how?.live;
+export function Helper({ session, teacher = "", small, state = "" }: { session: string; teacher?: string; small?: boolean; state?: string }) {
+  const human = state === "taken_over", { how, lost } = useHow(session, state), own = useOwn(), does = how || lost ? helping(how, own.step === "on" && own.session === session) : [];
+  return shown(does, human) ? <Round how={how} does={does} teacher={teacher} small={small} human={human} /> : null;
+}
+function Round({ how, does, teacher, small, human }: { how?: How; does: Helping[]; teacher: string; small?: boolean; human: boolean }) {
+  const { t } = useTexts(), id = useId(), button = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null), open = usePop(button, pop, id);
+  const who = helper(teacher), name = t(`camera.helper.${who}`), first = does[0], says = (what: string) => t(`camera.helper.${what}`, { name }), live = !!how?.live;
   return (
     <div className="cam-helper" data-small={small || undefined} data-does={first}>
       <button type="button" ref={button} aria-expanded={open} aria-label={`${t("camera.helper.label", { name })}${first ? `. ${says(first)}` : ""}`} title={first && says(first)}>
@@ -67,7 +70,7 @@ export function Helper({ session, teacher = "", small }: { session: string; teac
       <span className="ks-hidden" role="status">{first && first !== "off" && first !== "quiet" ? says(first) : ""}</span>
       <div ref={pop} id={id} popover="auto" className="cam-pop" role="dialog" aria-label={t("camera.helper.label", { name })}>
         <p className="cam-pop__who"><img src={FACE[who]} alt="" /><b>{t("camera.helper.label", { name })}</b></p>
-        <p>{t(teacher ? "camera.helper.who" : "camera.helper.who_alone", { name, teacher })}</p>
+        <p>{t(teacher && !human ? "camera.helper.who" : "camera.helper.who_alone", { name, teacher })}</p>
         {does.map((what) => <p key={what} className="cam-pop__now" data-does={what}><i aria-hidden="true" /><b>{says(what)}</b></p>)}
         <Notes how={how} />
         <p>{t("camera.helper.never", { name })}</p>

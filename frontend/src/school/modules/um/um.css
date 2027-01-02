@@ -66,7 +66,7 @@ html[data-compact] .um-table .sf-say { font-size: 0.875rem; }
 .um-care-words { font: inherit; }
 /* help */
 .um-words { display: grid; gap: 6px; }
-.um-words textarea { min-height: 7em; padding: 12px; resize: vertical; line-height: 1.5; }
+.um-words textarea { font: inherit; min-height: 7em; padding: 12px; resize: vertical; line-height: 1.5; }
 .um-talk { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .um-talk > li { max-width: 88%; padding: 10px 14px; border: 1px solid var(--sf-line); border-radius: 14px; }
 .um-talk > li[data-ours] { justify-self: end; border-color: transparent; background: var(--sf-acc-soft, #eaf1ff); }

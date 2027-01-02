@@ -81,7 +81,7 @@ export function Parts() {
           title={t("languages.parts.lists")}
           rows={[{ id: "1", name: "Noam Peretz", n: 12 }, { id: "2", name: "Lina Khoury", n: 7 }]}
           rowKey={(r) => r.id}
-          columns={[{ title: t("languages.files.name"), cell: (r) => r.name }, { title: t("kit.chart.how_many"), cell: (r) => r.n, number: true }]}
+          columns={[{ title: t("languages.files.name"), cell: (r) => <bdi>{r.name}</bdi> }, { title: t("kit.chart.how_many"), cell: (r) => r.n, number: true }]}
         />
         <Pager page={page} pages={12} onPage={setPage} />
       </Card>

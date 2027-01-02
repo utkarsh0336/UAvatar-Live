@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LiveFace } from "../../../teacher/offers";
 import { call, type Refused } from "../../kit/api";
+import { scrollStop } from "../../kit/focus";
 import { Offered } from "../../kit/offers";
 import { useTexts } from "../../kit/texts";
 import { moreTime } from "../../kit/parts";
@@ -351,11 +352,11 @@ export function Stage({ lesson, sound, small, quiz, helper }: { lesson: Lesson; 
       {lesson.state === "taken_over" && !lesson.answer && <p className="cl-banner cl-banner--theirs" lang={language} dir={dir}>{t("classroom.banner.taken_over")}</p>}
       {lesson.line === "lost" && <p className="cl-banner cl-banner--line" lang={language} dir={dir}>{t("classroom.banner.line")}</p>}
       {lesson.answer?.a.practice && shown.kind === "answer" && <p className="cl-tag" lang={language} dir={dir}>{t("classroom.practice.title")} {t(`classroom.practice.${lesson.answer.a.practice}`)}</p>}
-      <figcaption className="cl-caption" aria-live="polite" dir="auto">
+      <figcaption className="cl-caption" aria-live="polite" dir="auto" ref={scrollStop}>
         {hangs && <p className="ks-hidden" dir="auto">{hangs}</p>}
         {caption && <Offered name="access.Captions" text={own ?? caption} lang={own ? script.own!.language : script.language} otherwise={<p dir="auto"><Said text={own ?? caption} /></p>} />}
       </figcaption>
-      {helper && <div className="cl-helper" lang={language} dir={dir}><Offered name="camera.Helper" session={session.id} teacher={name} /></div>}
+      {helper && <div className="cl-helper" lang={language} dir={dir}><Offered name="camera.Helper" session={session.id} teacher={name} state={lesson.state} /></div>}
     </figure>
   );
 }

@@ -181,3 +181,10 @@
   .hl-pair__two { grid-template-columns: minmax(0, 1fr); gap: var(--uav-s-6); }
   .hl-pair > header .uav-btn { inline-size: 100%; }
 }
+
+/* wider letters on a narrow phone: two buttons were cut */
+.hl-top__end { flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .hl-top__end .uav-btn, .hl-lesson .uav-btn { flex: 0 1 auto; min-width: 0; white-space: normal; }
+  .hl-lesson > div { flex-basis: 100%; min-width: 0; }
+}

@@ -4,7 +4,7 @@ import { Offered } from "../../kit/offers";
 import type { Me } from "../../kit/pages";
 import { link } from "../../kit/router";
 import { Ask, Badge, Btn, Chips, Count, Face, Fold, Ic, Line, Lines, None, OnOff, Page, Quiet, Say, Sheet, Tag, Tile, type IcName } from "../../kit/simple";
-import { setLanguage, useTexts } from "../../kit/texts";
+import { comma, setLanguage, useTexts } from "../../kit/texts";
 import { LANGUAGES, type Language } from "../../kit/texts-core";
 import { Busy, tell, TextInput, Wrong } from "../../kit/ui";
 import { clockNow, Practice, Recorder, sendVoice, Stage, useLesson, type Asked, type Script, type Session, type Written } from "../classroom/offers";
@@ -56,7 +56,7 @@ export function Live({ me }: { me: Me }) {
   return (
     <Page title={t("te.live")}>
       <div className="te-fill">
-        <None icon="live" title={t("te.live.none")} act={<Btn kind="primary" icon="play" href="/te/setup">{t("te.live.begin")}</Btn>}>{next && t("te.live.next", { name: next.class_name, when: `${day(next.day)}, ${next.at}` })}</None>
+        <None icon="live" title={t("te.live.none")} act={<Btn kind="primary" icon="play" href="/te/setup">{t("te.live.begin")}</Btn>}>{next && t("te.live.next", { name: next.class_name, when: `${day(next.day)}${comma()}${next.at}` })}</None>
       </div>
     </Page>
   );
@@ -109,7 +109,7 @@ function Lesson({ me, id }: { me: Me; id: string }) {
   if (!s || !lesson.script) return <Busy />;
   const name = s.avatar_name;
   if (state === "ended") {
-    return <Page title={t("te.live")} sub={`${s.class_name}, ${s.lesson_title}`}><Tile className="te-grow"><Finished title={t("te.live.over")} act={<><Btn kind="primary" icon="chart" href="/te/reports">{t("te.live.how")}</Btn><Btn href="/te">{t("te.classes")}</Btn></>}>{t("te.live.over_sub")}</Finished></Tile></Page>;
+    return <Page title={t("te.live")} sub={`${s.class_name}${comma()}${s.lesson_title}`}><Tile className="te-grow"><Finished title={t("te.live.over")} act={<><Btn kind="primary" icon="chart" href="/te/reports">{t("te.live.how")}</Btn><Btn href="/te">{t("te.classes")}</Btn></>}>{t("te.live.over_sub")}</Finished></Tile></Page>;
   }
   const waiting = questions.filter((q) => q.state === "waiting" || q.state === "not_sure"), hands = people.filter((p) => p.hand_up).sort((a, b) => (a.hand_at ?? "").localeCompare(b.hand_at ?? ""));
   const quiz = quizzes.data?.find((q) => q.session_id === id && q.state === "open"), mine = state === "taken_over", off = mine && lesson.muted;
@@ -127,12 +127,13 @@ function Lesson({ me, id }: { me: Me; id: string }) {
   const back = () => void act(...(lesson.muted ? ["unmute"] : []), "give_back", "go_on");
   const shared = <><Key icon="chat" name={t("te.live.questions")} n={waiting.length} onClick={() => setOpen("questions")} /><Key icon="users" name={t("te.live.students")} onClick={() => setOpen("students")} /></>;
   return (
-    <Page title={t("te.live")} sub={`${s.class_name}, ${s.lesson_title}`} act={<>
+    <Page title={t("te.live")} sub={`${s.class_name}${comma()}${s.lesson_title}`} act={<>
       <Btn icon="globe" className="te-globe" label={t("te.live.language")} onClick={() => setOpen("language")} />
       <Btn icon="full" onClick={() => bigScreen().show(id)}>{t("te.live.screen")}</Btn>
       <Btn icon="stop" onClick={() => setOpen("end")}>{t("te.live.end")}</Btn>
     </>}>
       <div className="te-line"><Offered name="box.Class" me={me} lesson={lesson} /></div>
+      <Offered name="online.Door" session={id} state={state} />
       <Wrong error={wrong} />
       {/* what a screen reader says by itself: who raises a hand, how many ask, who answered. Each line only when it changes, never the seconds that run */}
       <div className="ks-hidden" role="status" aria-atomic="false">
@@ -325,8 +326,9 @@ function Students({ open, onClose, people, waiting, choose }: { open: boolean; o
       <ul className="te-people">
         {people.map((p, i) => (
           <li key={p.person_id}>
-            <button type="button" data-away={!p.here || undefined} onClick={() => choose(p)} aria-label={[full(p), !p.here && t("te.live.away"), p.hand_up && t("te.live.hand_up"), asks(p) && t("te.live.has_question")].filter(Boolean).join(", ")}>
-              <Face name={full(p)} size={52} />{p.hand_up ? <i data-kind="hand"><Ic name="hand" size={16} weight={2.2} /></i> : asks(p) && <i><Ic name="chat" size={16} weight={2.2} /></i>}<span dir="auto">{names[i]}</span>
+            <button type="button" data-away={!p.here || undefined} onClick={() => choose(p)}>
+              <Face name={full(p)} size={52} />{p.hand_up ? <i data-kind="hand"><Ic name="hand" size={16} weight={2.2} /></i> : asks(p) && <i><Ic name="chat" size={16} weight={2.2} /></i>}
+              <span className="ks-hidden">{[full(p), !p.here && t("te.live.away"), p.hand_up && t("te.live.hand_up"), asks(p) && t("te.live.has_question")].filter(Boolean).join(comma())}</span><span dir="auto" aria-hidden="true">{names[i]}</span>
             </button>
           </li>
         ))}

@@ -252,7 +252,9 @@ def _teacher(c, me: Person, page: Start, school: dict) -> None:
     _lessons_of(page, c, school, "t.person_id = %(me)s", {"me": me.id})
     # what waits for the teacher, with a number: it stands in the bell too. First a class that runs now, then the marks, then the ideas of module 6.
     hands, ideas, plans = offers.ask("classroom.waits", c, me.id, stand_in=0), offers.ask("reports.ideas", c, me, stand_in=0), offers.ask("reports.plans_due", c, me, stand_in=0)
+    evening = offers.ask("reports.evening_page", c, me, stand_in=0)
     page.steps = [s for s in (Step(key="hands", path="/te/live", module=2, n=hands) if hands else None,
+                              Step(key="evening", path="/reports/evening", module=6, n=evening) if evening else None,
                               Step(key="mark", path="/te/quizzes", module=5, n=mark) if mark else None,
                               Step(key="start_lesson", path="/te/setup", module=2),
                               Step(key="ideas", path="/te/tips", module=6, n=ideas) if ideas else None,

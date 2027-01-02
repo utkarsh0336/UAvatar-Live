@@ -1,9 +1,11 @@
 """He talks with the class: live sentences in his voice, spoken questions, answers to his own questions, what the human teacher asks of him, the reminder, and his live face."""
 from __future__ import annotations
 
+import threading
 import time
 
 import pytest
+from pydantic import BaseModel, Field
 
 from school import db
 from school.modules.classroom import answers, bridge, helps, judge, offers, remind, says, teacher
@@ -69,8 +71,10 @@ def test_he_says_what_the_teacher_types(speaking, service, client, as_):  # noqa
         until(board, "hello")
         out = post(client, as_, speaking, "say", text="Please open your books.").json()
         said = until(board, "answer")["data"]
-    assert said["by"] == "teacher" and said["asked"] == "" and [p["text"] for p in said["parts"]] == ["Please open your books."] and said["parts"][0]["seconds"] == 1.2
-    assert 1.5 < out["clock"]["wait"] <= 2.3 and said["seconds"] == 2.25, "the lesson waits as long as he speaks"
+        at_once = "seconds" in said["parts"][0]  # else he had not spoken it within six seconds (a full computer): then the class waits as long as one reads it, and hears the right length afterwards
+        lasts = said["seconds"] if at_once else until(board, "longer", 30.0)["data"]["seconds"]
+    assert said["by"] == "teacher" and said["asked"] == "" and [p["text"] for p in said["parts"]] == ["Please open your books."] and said["parts"][0].get("seconds", 1.2) == 1.2
+    assert lasts == 2.25 and 1.5 < out["clock"]["wait"] <= (2.3 if at_once else 2.8), "the lesson waits as long as he speaks"
     assert any(s.get("text") == "Please open your books." and s["own"] is False for s in service.said), "in the voice in which he gives this lesson"
     do(client, as_, speaking, "stop")
     assert post(client, as_, speaking, "say", text="And be quiet.").status_code == 200, "also while the lesson stands still"
@@ -99,11 +103,14 @@ def test_an_answer_that_begins_before_its_end_is_spoken(speaking, service, clien
     """The class hears the first sentence at once. When the last one is there, the lesson waits exactly as long as he speaks."""
     parts = [{"text": f"Sentence number {n}.", "audio": ""} for n in range(4)]
     row = {"id": speaking["id"], "teacher": "module1", "trainer_id": "eitan"}
-    service.slow = 0.4
+    service.one_by_one = threading.Semaphore(1)  # he has spoken the first sentence, and not yet the second: on every PC, however busy it is
     live_ = bridge.voiced(teacher.Module1("eitan"), row["id"], parts, "en")
-    first, whole = bridge.seconds(row["id"], live_, 0.6)
-    assert first[0].get("seconds") == 1.2 and not whole
-    assert all(p["seconds"] == 1.2 for p in bridge.seconds(row["id"], live_, 5)[0])
+    assert bridge.sound(row["id"], live_[0]["audio"]) == wav(1.2)
+    first, whole = bridge.seconds(row["id"], live_)
+    assert [p.get("seconds") for p in first] == [1.2, None, None, None] and not whole and all(p["audio"] for p in first)
+    service.one_by_one.release(3)
+    said, whole = bridge.seconds(row["id"], live_, 15)
+    assert [p["seconds"] for p in said] == [1.2] * 4 and whole
 
 
 # --- by voice ---------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -186,6 +193,31 @@ def test_the_first_right_answer_is_praised_and_he_goes_on(speaking, service, cli
     seen = client.get(f"/classroom/sessions/{speaking['id']}/answers", headers=as_("teacher@haifa")).json()
     assert (seen["right"], seen["not_yet"], seen["here"]) == (2, 0, 2)
     assert {p["answers"] for p in client.get(f"/classroom/sessions/{speaking['id']}/people", headers=as_("teacher@haifa")).json() if p["here"]} == {1}
+
+
+class SayBefore(BaseModel):
+    """What the avatar's service took before 2 January 2027 (trainer/service/lessons.py): it knows no `manner`, and like every part of the contract it passes over what it does not know."""
+    text: str = Field(min_length=1, max_length=500)
+    tone: str = Field("", max_length=20)
+    own: bool = True
+    pace: float = Field(1.0, ge=0.6, le=1.6)
+    language: str = Field("", max_length=10)
+
+
+def test_his_voice_is_warm_after_a_right_answer_and_clear_when_he_shall_go_slower(speaking, service, client, as_):  # noqa: F811
+    """`manner` is only what the moment adds: warm when the answer was checked and is right, clear when the teacher asked him to go slower. Else the word is not sent at all."""
+    said = lambda text: [s.get("manner") for s in service.said if s.get("text") == text]  # noqa: E731
+    say = lambda text: post(client, as_, speaking, "say", text=text)  # noqa: E731
+    step, name = asks(client, as_, speaking), by_email("student1@haifa.example").name
+    assert say("Please open your books.").status_code == 200 and said("Please open your books.") == [None]
+    assert do(client, as_, speaking, "slower").status_code == 200 and say("Look at the board.").status_code == 200 and said("Look at the board.") == ["clear"]
+    at(speaking, step["start"] + step["seconds"] + 0.3)
+    assert post(client, as_, speaking, "answers", "student1@haifa", step=step["id"], way="choice", text="5").json()["aloud"] is True
+    assert said(f"Yes, {name}, that is right.") == ["warm"], "also when he goes slower"
+    assert do(client, as_, speaking, "usual").status_code == 200 and say("Now close them.").status_code == 200 and said("Now close them.") == [None]
+    for sent in [s for s in service.said if "text" in s]:
+        before = SayBefore(**sent)
+        assert before.text == sent["text"] and "manner" not in before.model_dump(), "an older service speaks it as it always did"
 
 
 def test_an_answer_that_is_not_right_stays_between_him_and_the_student(speaking, client, as_):

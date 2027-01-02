@@ -4,7 +4,7 @@ import { Offered } from "../../kit/offers";
 import { go } from "../../kit/router";
 import { Badge, Btn, Cards, Chips, Faces, Fold, Go, Ic, Line, Lines, None, Note, OneFold, Page, Quiet, Sheet, Stage, Tile, type IcName } from "../../kit/simple";
 import { useStart } from "../../kit/start";
-import { subjectName, useTexts } from "../../kit/texts";
+import { comma, subjectName, useTexts } from "../../kit/texts";
 import { LANGUAGES } from "../../kit/texts-core";
 import { Busy, Select, tell, TextInput, Wrong } from "../../kit/ui";
 import type { Session } from "../classroom/offers";
@@ -72,7 +72,7 @@ export function Setup() {
       setOpen("");
       if (!later) return tab?.show(session.id), go(`/te/live?id=${session.id}`);
       setMade(session);
-      setWhen(`${day(later.day, today)}, ${later.at}`);
+      setWhen(`${day(later.day, today)}${comma()}${later.at}`);
       setStep("done");
     } catch (e) {
       tab?.drop();
@@ -94,7 +94,7 @@ export function Setup() {
               return (
                 <Tile key={k.id} mid onClick={() => (setKlass(k.id), setAvatar(""), setStep("topic"))} className="te-pick">
                   <b dir="auto">{k.name}</b>
-                  {next && <span className="sf-quiet">{t("te.setup.next", { when: `${day(next.day, today)}, ${next.at}` })}</span>}
+                  {next && <span className="sf-quiet">{t("te.setup.next", { when: `${day(next.day, today)}${comma()}${next.at}` })}</span>}
                   <Faces names={[...names, ...Array(Math.max(0, k.students - names.length)).fill("")]} />
                 </Tile>
               );
@@ -118,7 +118,7 @@ export function Setup() {
             {two.map((s) => <Pick key={s.day + s.at} icon="calendar" name={day(s.day, today)} sub={s.at} onClick={() => void make({ day: s.day, at: s.at })} />)}
             <Pick icon="clock" name={t("te.setup.another")} sub={t("te.setup.another_sub")} onClick={() => setOpen("day")} />
           </Cards>
-          <Tile><Line icon="gear" name={t("te.setup.rest")} sub={chosen ? `${LANGUAGES.find((l) => l.code === (language || chosen.language))?.name ?? chosen.language}, ${t("te.minutes", { n: Math.max(1, Math.round(chosen.minutes)) })}` : undefined} right={<Btn small onClick={() => setOpen("rest")}>{t("te.setup.look")}</Btn>} /></Tile>
+          <Tile><Line icon="gear" name={t("te.setup.rest")} sub={chosen ? `\u2068${LANGUAGES.find((l) => l.code === (language || chosen.language))?.name ?? chosen.language}\u2069, ${t("te.minutes", { n: Math.max(1, Math.round(chosen.minutes)) })}` : undefined} right={<Btn small onClick={() => setOpen("rest")}>{t("te.setup.look")}</Btn>} /></Tile>
         </>
       )}
       {step === "done" && made && (
@@ -238,7 +238,7 @@ function Rest({ plan, from, name }: { plan: Plan; from?: Written; name: string }
           <Quiet>{t("te.rest.speaks_text")}</Quiet><div><Btn small href="/access/students">{t("te.rest.who")}</Btn></div>
         </Fold>
         <Fold icon="folder" label={t("te.rest.from")} value={from?.book ?? t("te.rest.practice")}>{from && <Quiet>{t("te.setup.pages", { pages: from.pages })}</Quiet>}<div><Btn small href="/te/books">{t("te.rest.books")}</Btn></div></Fold>
-        <Fold icon="steps" label={t("te.rest.steps")} value={`${t("te.minutes", { n: Math.max(1, Math.round(plan.minutes)) })}, ${t("te.rest.steps_n", { n: plan.steps })}`}>
+        <Fold icon="steps" label={t("te.rest.steps")} value={`${t("te.minutes", { n: Math.max(1, Math.round(plan.minutes)) })}${comma()}${t("te.rest.steps_n", { n: plan.steps })}`}>
           <ol className="te-lines">{plan.lines.map((l, i) => <li key={i} dir="ltr">{l}</li>)}</ol>
           <div>{from ? <Btn small icon="pen" href={`/lessons/${plan.id}`}>{t("te.rest.change")}</Btn> : <Btn small icon="sparkle" href="/lessons/new">{t("te.rest.new")}</Btn>}</div>
         </Fold>

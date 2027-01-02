@@ -202,3 +202,28 @@ def test_a_start_says_what_changed_and_never_a_value(monkeypatch, database):
     assert "10.0.0.77" not in kept and "SCHOOL_PROXY" in kept
     shown, hidden = logbook.readable(row["what"], row["detail"])
     assert shown["settings"] == "SCHOOL_PROXY" and not hidden
+
+
+def test_another_model_stands_in_the_log_at_the_next_start(monkeypatch, database):
+    """With the real um.models: the log names what changed, and the table keeps the names of the models."""
+    from school.modules.safety import starts
+
+    def newest():
+        with db.platform() as c:
+            return c.execute("select what, detail from core.platform_audit order by n desc limit 1").fetchone()
+    for name in ("SCHOOL_MIND", "SCHOOL_MIND_MODEL", "SCHOOL_MIND_KEY", "TRAINER_VOICE_HE"):
+        monkeypatch.delenv(name, raising=False)
+    starts.note()
+    starts.note()
+    assert newest()["what"] == "safety.started", "the same as last time"
+    monkeypatch.setenv("SCHOOL_MIND", "ollama")
+    monkeypatch.setenv("SCHOOL_MIND_MODEL", "qwen3.5:4b")
+    monkeypatch.setenv("SCHOOL_MIND_KEY", "top-secret-key")
+    monkeypatch.setenv("TRAINER_VOICE_HE", "windows")
+    starts.note()
+    row = newest()
+    assert row["what"] == "safety.setup_changed" and row["detail"]["models"] == "answers, voice he"
+    with db.platform() as c:
+        kept = c.execute("select models, settings::text as s from safety.started").fetchone()
+    assert kept["models"]["answers"] == "qwen3.5:4b" and "top-secret" not in str(kept)
+    assert logbook.readable(row["what"], row["detail"])[0]["models"] == "answers, voice he"

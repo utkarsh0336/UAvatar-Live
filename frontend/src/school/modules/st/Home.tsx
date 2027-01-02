@@ -4,7 +4,7 @@ import type { Me } from "../../kit/pages";
 import { go } from "../../kit/router";
 import { Badge, Btn, Cards, Line, Lines, Link, Need, None, Note, Page, Part, Sheet, Stage, Tag, Tile } from "../../kit/simple";
 import { useStart, type StartPage, type TodayLesson } from "../../kit/start";
-import { subjectName, useTexts } from "../../kit/texts";
+import { comma, subjectName, useTexts } from "../../kit/texts";
 import { Busy, TextInput, tell, Wrong } from "../../kit/ui";
 import type { Script, Session } from "../classroom/offers";
 import type { OwnQuiz } from "./paper";
@@ -93,7 +93,7 @@ function Now({ call: s, page }: { call: Session; page: StartPage }) {
 /** Nothing runs: the next class, without a button that would lead nowhere. */
 function Coming({ lesson: l, today, may, open }: { lesson: Planned; today: string; may: boolean; open: () => void }) {
   const { t } = useTexts();
-  const when = `${useDay()(l.day, today)}, ${l.at}`;
+  const when = `${useDay()(l.day, today)}${comma()}${l.at}`;
   return (
     <Tile none className="st-hero" label={l.title || subjectName(t, l.subject)}>
       <Stage pose="explains" fill x={42} size={1.5} lines={[subjectName(t, l.subject), { gold: l.at }]} />

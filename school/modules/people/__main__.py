@@ -2,8 +2,8 @@
 
     python -m school.modules.people platform <e-mail> "<name>"
 
-It makes the person if there is none, and prints a start code that works once, for 14 days. With it he chooses a password at the sign-in ("First time here")
-and sets up the second factor; without the second factor he cannot get in.
+It makes the person if there is none, and prints a start code that works once, for 14 days. With it the admin chooses a password at the sign-in ("Card from school")
+and sets up the second factor; without the second factor nobody gets in.
 
     python -m school.modules.people stop-all
 

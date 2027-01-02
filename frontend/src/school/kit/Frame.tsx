@@ -32,7 +32,7 @@ export function Frame({ me, mod, mods, change, address, title, leave, main, chil
 }) {
   const { t } = useTexts();
   const [open, setOpen] = useState<"" | "bell" | "me" | "more">("");
-  const { data } = useCall<{ steps: Waiting[] }>("/home/start");
+  const { data, again: ring } = useCall<{ steps: Waiting[] }>("/home/start");
   // Which pages somebody sees is UMaster's word ("Who sees what", module um). What is not in the menu does not open from its address either.
   const { data: sees, error: away } = useCall<Partial<Record<Mod, string[]>>>("/um/tabs");
   const tabs = sees || away ? MENU[mod].filter((tab) => !sees?.[mod] || sees[mod].includes(tab.key)) : [], [shown, rest] = dock(tabs);
@@ -41,6 +41,11 @@ export function Frame({ me, mod, mods, change, address, title, leave, main, chil
   const now = tabOf(mod, address), closed = !!now && !leads(address) && (address === now.path || address.startsWith(`${now.path}/`));
   const buttons = { bell: useRef<HTMLButtonElement>(null), me: useRef<HTMLButtonElement>(null) };
   useEffect(() => setOpen(""), [address, mod]);
+  // the bell asks again every three minutes while somebody looks: an app that stays open all day hears of what is new, and what was read leaves the bell
+  useEffect(() => {
+    const every = window.setInterval(() => document.visibilityState === "visible" && ring(), 180_000);
+    return () => window.clearInterval(every);
+  }, [ring]);
   const shut = () => {
     if (open === "bell" || open === "me") buttons[open].current?.focus();
     setOpen("");
@@ -61,7 +66,7 @@ export function Frame({ me, mod, mods, change, address, title, leave, main, chil
     <div className="sf-app">
       <a className="ks-skip" href="#content" onClick={(e) => (e.preventDefault(), main.current?.focus())}>{t("kit.to_content")}</a>
       <aside className="sf-side">
-        <a className="sf-side__top" href={link(MENU[mod][0].path)}><Mark /><span><b>{t(`kit.mod.${mod}`)}</b><small dir="auto">{me.school || "UAvatar"}</small></span></a>
+        <a className="sf-side__top" href={link(MENU[mod][0].path)}><Mark /><span><b><bdi>{t(`kit.mod.${mod}`)}</bdi></b><small dir="auto">{me.school || "UAvatar"}</small></span></a>
         <nav aria-label={t("kit.menu")}>
           <ul>{tabs.map((tab) => <li key={tab.key} className={tab.gap ? "is-new" : undefined}><a href={link(tab.path)} aria-current={tab === now ? "page" : undefined}><Ic name={tab.icon} /><span>{name(tab)}</span>{count(tab) > 0 && <Count n={count(tab)} say={t("kit.waits_n", { n: count(tab) })} />}</a></li>)}</ul>
         </nav>

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useCall } from "../../kit/api";
 import { Bars, Cards, Ic, Line, Lines, Link, Need, None, Num, Page, Part, Quiet, Sheet, Btn, Say, Stage, Tile, useCompact } from "../../kit/simple";
 import { figure, useStart } from "../../kit/start";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, Wrong } from "../../kit/ui";
 import { endOf, invite, Invitation, Thing, useDo, type Card, type Overview, type School } from "./bits";
 
@@ -70,10 +70,10 @@ export function Dash() {
         <Say kind="info" icon="lock">{t("um.learn_total")}</Say>
       </Sheet>
       <Sheet open={open === "all"} title={t("um.running")} onClose={close} foot={<Btn kind="primary" onClick={close}>{t("kit.close")}</Btn>}>
-        <Lines>{running.map((l, i) => <Line key={`${l.school_id}${l.class_name}${i}`} icon="live" name={`${l.class_name}, ${l.school}`} sub={l.subject} />)}</Lines>
+        <Lines>{running.map((l, i) => <Line key={`${l.school_id}${l.class_name}${i}`} icon="live" name={`${l.class_name}${comma()}${l.school}`} sub={l.subject} />)}</Lines>
       </Sheet>
       {typeof open === "object" && (
-        <Sheet title={`${open.class_name}, ${open.school}`} sub={open.subject} onClose={close} width={620} foot={<Btn kind="primary" onClick={close}>{t("kit.close")}</Btn>}>
+        <Sheet title={`${open.class_name}${comma()}${open.school}`} sub={open.subject} onClose={close} width={620} foot={<Btn kind="primary" onClick={close}>{t("kit.close")}</Btn>}>
           <Stage pose="points" lines={board(open)} live={open.paused ? undefined : t("um.live")} />
           <Quiet>{t("um.running_since", { at: date(open.since, { hour: "2-digit", minute: "2-digit" }) })} {t("um.running_rule")}</Quiet>
         </Sheet>

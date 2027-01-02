@@ -18,6 +18,8 @@ export interface Own {
 }
 let now: Own = { step: "off", session: "", word: "unknown" };
 const heard = new Set<() => void>();
+/** So long what was seen is still true. A busy computer looks less often, and then nobody knows, which is said too. */
+const OLD = 10_000;
 const set = (to: Partial<Own>) => ((now = { ...now, ...to }), heard.forEach((h) => h()));
 export const useOwn = () => useSyncExternalStore((h) => (heard.add(h), () => heard.delete(h)), () => now);
 
@@ -36,13 +38,14 @@ const goodbye = (session: string) =>
 
 export function switchOn(session: string) {
   if (stop) return;
-  let stream: MediaStream | undefined, eye: Eye | undefined, clock = 0, asked = false;
+  let stream: MediaStream | undefined, eye: Eye | undefined, clock: Worker | undefined, second = 0, asked = false, looked = 0;
   const tells = telling({
     now: () => performance.now(),
     say: (what) => call("POST", `/camera/attention/${session}`, { word: what }),
     over: (why) => {
       stop = undefined;
-      clearInterval(clock);
+      clock?.terminate();
+      clearInterval(second);
       removeEventListener("pagehide", close);
       eye?.close();
       stream?.getTracks().forEach((track) => track.stop()); // first the camera, then the words
@@ -55,11 +58,21 @@ export function switchOn(session: string) {
   addEventListener("pagehide", close);
   set({ step: "opening", session, word: "unknown", ended: undefined });
   const gone = () => stop !== tells.finish;
+  const sees = (what: Word) => {
+    tells.is(what);
+    if (now.step === "on" && what !== now.word) set({ word: what });
+  };
+  const tick = () => {
+    if (performance.now() - looked > OLD) sees("unknown");
+    tells.tick();
+  };
   void (async () => {
     await call("POST", `/camera/attention/${session}`, { word: "unknown" }); // every yes, before the browser asks for the camera
     asked = true;
     if (gone()) return goodbye(session);
-    clock = window.setInterval(tells.tick, 250);
+    clock = new Worker(new URL("./clock.ts", import.meta.url), { type: "module" }); // behind another page the timers of this one come once in a minute, and a no must be heard there too
+    clock.onmessage = tick;
+    second = window.setInterval(tick, 1000); // in case the clock itself does not start
     const { Eye } = await import("../../../seeing/eye");
     if (gone()) return;
     const opened = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: "user" } }).catch(() => undefined);
@@ -67,18 +80,21 @@ export function switchOn(session: string) {
     if (!opened) return tells.finish("camera_closed");
     stream = opened;
     opened.getVideoTracks()[0]?.addEventListener("ended", () => tells.finish("camera_gone"));
-    eye = new Eye(opened, {
-      models: ["faces", "things"],
-      model: (name) => model(name === "faces" ? "heads" : "people"),
-      every: 500, // twice a second is enough for "looks away for half a minute"
-      rest: 2000,
-      signs: (signs) => {
-        const what = word(signs);
-        tells.is(what);
-        if (now.step === "on" && what !== now.word) set({ word: what });
-      },
-      failed: () => tells.finish("camera_loading"),
-    });
+    /** One picture that could not be read is no reason to switch off what the student switched on: it begins anew, twice at most. */
+    const look = (again: number) => {
+      eye = new Eye(opened, {
+        models: ["faces", "things"],
+        model: (name) => model(name === "faces" ? "heads" : "people"),
+        every: 500, // twice a second is enough for "looks away for half a minute"
+        rest: 2000,
+        signs: (signs) => {
+          looked = performance.now();
+          sees(word(signs));
+        },
+        failed: (e) => !gone() && (again && !(e instanceof Refused && e.status >= 400) ? look(again - 1) : tells.finish("camera_loading")), // a network that is not there is not there the second time either
+      });
+    };
     set({ step: "on", stream: opened });
+    look(2);
   })().catch((e) => tells.finish(e instanceof Refused ? e : "camera_silent"));
 }

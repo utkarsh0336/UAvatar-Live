@@ -1,4 +1,5 @@
 /* Student: only what kit/simple.css does not have */
+.st-subject > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .st-subject { display: inline-flex; align-items: center; gap: 8px; color: var(--sf-mut); font-size: 0.9375rem; line-height: 1.35; }
 .st-blocks { display: flex; gap: 5px; inline-size: 100%; }
 .st-blocks i { flex: 1 1 0; box-sizing: border-box; height: 10px; border-radius: 5px; background: var(--sf-line2); }
@@ -123,15 +124,17 @@ main:has(> .st-call) + .ac-button--floating { inset-block: 8px auto; inset-inlin
 .st-cards [data-card="question"] { --b: #f1eafe; --c: #c3a8f3; }
 .st-cam { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; flex: 1 1 auto; text-align: center; }
 
-.st-call--before { align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; }
+.st-call.st-call--before { flex-direction: column; align-items: center; justify-content: safe center; gap: 16px; padding: 24px; overflow: auto; text-align: center; } /* also on a low screen and at 400 %: below each other, and it scrolls */
+.st-call--before > * { flex: none; max-inline-size: 100%; }
 .st-call--before h1 { margin: 0; color: inherit; font-size: 2.25rem; font-weight: 600; letter-spacing: -0.02em; }
 .st-call--before > p { margin: 0; color: #cfcad8; font-size: 1.125rem; }
 .st-call--before .uav-btn--ghost.uav-btn--ghost { color: #fff; } /* the purple of the page is too dark on black */
 .st-call--before .uav-btn--ghost.uav-btn--ghost:hover { background: rgba(255, 255, 255, 0.14); }
 
 /* the phone: he above, his words large below him, then the two signs and the bar */
+[dir="rtl"] .st-call__head h1 { text-align: right; } /* a title in Latin letters begins where the page begins */
 [data-compact] .st-call__head { min-height: 54px; padding-inline: 16px 60px; }
-[data-compact] .st-call__head h1 { font-size: 1.0625rem; }
+[data-compact] .st-call__head h1 { font-size: 1.0625rem; line-height: 1.2; overflow-wrap: anywhere; white-space: normal; } /* two lines and never dots */
 [data-compact] .st-call__head .sf-tag { display: none; }
 [data-compact] .st-call__line, [data-compact] .st-call__people { padding: 0 8px; }
 [data-compact] .st-call__mid { flex-direction: column; gap: 0; padding: 0; }
@@ -145,6 +148,7 @@ main:has(> .st-call) + .ac-button--floating { inset-block: 8px auto; inset-inlin
 [data-compact] .st-view .ac-caption.ac-caption--dark.ac-caption { padding: 8px 14px; background: #fff; }
 [data-compact] .st-view:has(.ac-caption[data-place="top"]) .cl-stage canvas { order: 1; }
 [data-compact] .st-hear, [data-compact] .st-said { inset-inline: 0; inset-block: calc(56.25vw + 12px) auto; margin-inline: auto; }
+[data-compact] .st-hear ~ [role="status"] > .st-said { inset-block-start: calc(56.25vw + 12px + 3.5rem); } /* what is said to him stands under the button for the voice and not on it */
 [data-compact] .st-tiles { position: static; gap: 8px; padding-inline: 12px; }
 [data-compact] .st-tile { flex: 1 1 0; block-size: 82px; }
 [data-compact] .st-call[data-panel] .st-tiles { display: none; }
@@ -165,9 +169,15 @@ main:has(> .st-call) + .ac-button--floating { inset-block: 8px auto; inset-inlin
 [data-compact] .st-cards button { font-size: 0.9375rem; }
 
 /* the phone on its side: he on the whole height, the bar beside him */
-@media (orientation: landscape) and (max-height: 480px) {
-  .st-call { flex-direction: row; }
-  .st-call .st-call__head, .st-call .st-tiles { display: none; }
+@media (orientation: landscape) and (max-height: 480px) and (min-width: 481px) {
+  .st-call:not(.st-call--before) { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+  /* the head stays, low: the title, whether the line holds, who is here and the help of module 8 are needed in every position of the phone and at 400 % */
+  .st-call .st-call__head { grid-area: 1 / 1; min-height: 44px; padding-inline: 52px 4px; }
+  .st-call .st-call__head h1 { font-size: 0.9375rem; }
+  main:has(> .st-call:not(.st-call--before)) + .ac-button--floating { inset-block: 0 auto; inset-inline: 4px auto; }
+  .st-call .st-call__mid { grid-area: 2 / 1; }
+  .st-call .st-call__bar { grid-area: 1 / 2 / 3 / 3; }
+  .st-call .st-tiles { display: none; }
   .st-call .st-call__mid { padding: 0; }
   .st-call .st-view .cl-stage canvas { flex: 1 1 0; min-height: 0; }
   .st-call .st-view .cl-caption, .st-call .st-view .cl-caption:has(> .ac-caption[data-place="top"]) { position: absolute; inset-inline: 4%; padding: 0; }
@@ -175,8 +185,33 @@ main:has(> .st-call) + .ac-button--floating { inset-block: 8px auto; inset-inlin
   .st-call .st-call__bar { padding: 6px; overflow: auto; }
   .st-call .st-call__bar > div { display: grid; grid-template-columns: 1fr 1fr; align-content: space-evenly; block-size: 100%; }
   .st-call .st-round > span, .st-call .st-round[data-kind="ask"] > span { inline-size: 44px; block-size: 44px; }
-  .st-call .st-more { inset-block-end: 10px; }
-  main:has(> .st-call) + .ac-button--floating { display: none; }
+  /* a panel stands beside the picture: below it there is no room, and it opened under the edge of the screen */
+  [data-compact] .st-call .st-call__mid { flex-direction: row; gap: 8px; }
+  [data-compact] .st-call .st-side { flex: 1 1 0; inline-size: auto; min-inline-size: 0; }
+  [data-compact] .st-call[data-panel] .st-call__left { flex: 1 1 0; }
+  [data-compact] .st-call[data-panel] .st-view { flex: 1 1 0; aspect-ratio: auto; }
+  [data-compact] .st-call .st-side .st-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* below the two signs in the corner of the picture: on a phone that stands upright they have a place under it, and that place is not on the screen here */
+  [data-compact] .st-call .st-view .st-hear, [data-compact] .st-call .st-view .st-said { inset-block: 52px auto; inset-inline: 12px auto; margin: 0; }
+  [data-compact] .st-call .st-view .st-hear ~ [role="status"] > .st-said { inset-block-start: calc(56px + 3.25rem); }
+  [data-compact] .st-call .cl-stage .cl-helper.cl-helper { top: auto; bottom: 8px; }
+  .st-call .st-more { inset-block-end: 10px; max-block-size: calc(100% - 20px); overflow: auto; }
+}
+/* 400 % zoom: a screen of 320 x 256. Nothing stands still there: the class is a page that scrolls, the picture first, then what he says, then the buttons, and a panel between them */
+@media (max-width: 480px) and (max-height: 400px) {
+  .st-call:not(.st-call--before) { position: static; min-height: 100dvh; }
+  .st-call.st-call--before { padding-block-start: 60px; } /* under the button of module 8 */
+  .st-call .st-call__head { flex-wrap: wrap; padding-block: 12px 4px; }
+  .st-call .st-call__head h1 { flex: 1 1 100%; }
+  .st-call .st-call__mid, .st-call .st-call__left, .st-call .st-view, .st-call[data-panel] .st-view { display: flex; flex-direction: column; flex: none; aspect-ratio: auto; overflow: visible; }
+  .st-call .st-view .cl-stage { flex: none; height: auto; overflow: visible; }
+  .st-call .st-view .cl-caption { flex: none; overflow: visible; }
+  .st-call .st-view :is(.st-hear, .st-said) { position: relative; inset: auto; margin: 0 auto 12px; }
+  .st-call .st-side { flex: none; overflow: visible; }
+  .st-call .st-side__body { flex: none; overflow: visible; }
+  .st-call .st-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-call .st-more { position: static; margin-block: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-call .st-call__bar > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 4px; }
 }
 
 /* ---------- quizzes ---------- */

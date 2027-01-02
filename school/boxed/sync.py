@@ -38,6 +38,10 @@ class Blocked(Exception):
     """The school has blocked this box: everything here goes."""
 
 
+class NoPlan(Exception):
+    """The school has no classes without internet (any more): no new packages. What lies here stays, and everything else goes on: up, down and clean. Its text is the code of the centre."""
+
+
 class Unknown(Exception):
     """The centre does not know this key (any more): a new code was made for this box. Nothing is deleted for it; the box waits for a person."""
 
@@ -56,6 +60,8 @@ class Centre:
             raise Away("broken answer") from e
         if answer.status_code == 403 and isinstance(said, dict) and said.get("code") == "box_blocked":
             raise Blocked
+        if answer.status_code == 403 and isinstance(said, dict) and said.get("code") in ("not_in_plan", "licence_over"):
+            raise NoPlan(said["code"])
         if answer.status_code == 401:
             raise Unknown
         if answer.status_code >= 400:  # also 403 school_stopped: it waits until the school is open again
@@ -333,6 +339,11 @@ class Sync:
             began, n, wrong = time.perf_counter(), 0, ""
             try:
                 n = work()
+            except NoPlan as e:  # the centre is there and has said no: that is no broken line
+                with db.pool().connection() as c:
+                    last = c.execute("select wrong from boxed.round where way = %s order by id desc limit 1", (way,)).fetchone()
+                if not last or last["wrong"] != str(e):  # once, and not with every look for new lessons
+                    self._note(way, 0, began, str(e))
             except Away as e:
                 wrong = str(e) or "no line"
             except (Blocked, Unknown) as e:

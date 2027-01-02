@@ -33,6 +33,11 @@ def closed_call(c: psycopg.Connection, school_id: object, method: str, address: 
     return rules.refusal(c, school_id, method, address)
 
 
+def call_of(method: str, address: str) -> tuple[str, bool] | None:
+    """For the same door: (function, whether an ended licence closes it too), without a look into the database. Two calls with the same pair get the same answer from `closed_call`."""
+    return rules.call_of(method, address)
+
+
 def hidden_pages(c: psycopg.Connection, school_id: object) -> dict[str, set[str]]:
     """The pages that show nothing because the plan does not have their function: {"te": {"reports", "tips"}}."""
     away: dict[str, set[str]] = {}

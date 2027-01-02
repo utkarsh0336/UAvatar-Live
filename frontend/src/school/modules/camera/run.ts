@@ -6,6 +6,8 @@ import { settled, type Counted, type Numbers } from "./counting.ts";
  * The models are loaded first, then the service is asked, then the camera is opened. From the answer of the service on, a sign of life goes out every 4 seconds, whether anything
  * is counted or not: with it the service asks for every yes and for the lesson again. A no closes the camera at once, and so do 12 seconds after the last sign of life that was answered
  * (two without an answer). The service keeps the sign on the big screen for 30 seconds: so the camera is never open longer than the sign stands there.
+ * Only time in which this page was awake counts as waiting: when the computer stood still or its lid was closed, nobody was silent. It asks at once then, and because the sign may be
+ * gone from the big screen meanwhile, no picture is taken until the service has said yes again.
  * Nothing is waited for without an end: loading may take 20 seconds, one count 10. Only the question of the browser "may this page use the camera?" waits for a person.
  */
 export interface Lesson {
@@ -54,6 +56,7 @@ export const FRESH = 10_000; // older numbers do not go out any more
 export const LOADING = 20_000; // the two models
 export const ASKING = 15_000; // the yes of the service
 export const ONE = 10_000; // one picture and its count
+const STOOD = 1_000; // of a longer pause between two ticks only so much counts: this page stood still, not the service
 
 /** For the practice picture, which has no clock of its own: whoever does not answer in time has failed. */
 export function within<T>(work: Promise<T>, ms: number, code: string): Promise<T> {
@@ -65,11 +68,14 @@ const said = (e: unknown): Exclude<Why, string | undefined> | undefined => (e &&
 
 export function counting<P extends Picture>(ways: Ways<P>) {
   let over = false, run = "", front = false, lesson: Lesson | undefined, eye: Eye<P> | undefined;
-  let heard = 0, sent = 0, waiting = 0, newest: { seen: Numbers; at: number } | undefined, told: Numbers | undefined;
+  let last = ways.now(), awake = 0; // how long this page was awake
+  let heard = 0, yes = 0, sent = 0, waiting = 0, newest: { seen: Numbers; at: number } | undefined, told: Numbers | undefined;
   let rest: { until: number; done: () => void } | undefined;
   let limit: { at: number; why: Why } | undefined;
   /** What runs now must be through in `ms`; without a number: nothing is waited for. */
-  const until = (ms = 0, why?: Why) => void (limit = ms ? { at: ways.now() + ms, why } : undefined);
+  const until = (ms = 0, why?: Why) => void (limit = ms ? { at: awake + ms, why } : undefined);
+  /** The last yes is so old that the sign may be gone from the big screen. */
+  const old = () => ways.now() - yes >= PATIENCE;
 
   const finish = (why?: Why) => {
     if (over) return;
@@ -80,7 +86,7 @@ export function counting<P extends Picture>(ways: Ways<P>) {
   };
 
   const life = async () => {
-    const at = ways.now(), seen = newest && at - newest.at < FRESH ? newest.seen : undefined;
+    const at = ways.now(), asked = awake, seen = newest && at - newest.at < FRESH ? newest.seen : undefined;
     sent = at;
     waiting++;
     if (seen) told = seen;
@@ -88,7 +94,8 @@ export function counting<P extends Picture>(ways: Ways<P>) {
       const answer = await ways.life(run, seen);
       lesson = answer.lesson;
       front = !!answer.front;
-      heard = Math.max(heard, at); // the moment it was sent: the service has heard it then or later
+      heard = Math.max(heard, asked); // the moment it was sent: the service has heard it then or later
+      yes = Math.max(yes, at);
     } catch (e) {
       const no = said(e);
       if (no && no.status >= 400 && no.status < 500) finish(no);
@@ -102,14 +109,16 @@ export function counting<P extends Picture>(ways: Ways<P>) {
   const tick = () => {
     if (over) return;
     const now = ways.now();
+    awake += Math.min(now - last, STOOD);
+    last = now;
     if (rest && now >= rest.until) {
       const { done } = rest;
       rest = undefined;
       done();
     }
-    if (limit && now >= limit.at) return finish(limit.why);
+    if (limit && awake >= limit.at) return finish(limit.why);
     if (!run) return;
-    if (now - heard >= PATIENCE) return finish("camera_silent");
+    if (awake - heard >= PATIENCE) return finish("camera_silent");
     const news = !!newest && (newest.seen.people !== told?.people || newest.seen.hands !== told?.hands || newest.seen.front !== told?.front || newest.seen.aside !== told?.aside);
     if (now - sent >= BEAT || (news && !waiting && now - sent >= SOON)) void life();
   };
@@ -125,22 +134,28 @@ export function counting<P extends Picture>(ways: Ways<P>) {
     until();
     ({ run, lesson } = begun);
     front = !!begun.front;
-    heard = sent = ways.now();
+    heard = awake;
+    yes = sent = ways.now();
     ways.tell({ step: "opening", lesson });
     const opened = await ways.camera();
     if (over) return opened.close();
     eye = opened;
-    const last: Numbers[] = [];
+    const few: Numbers[] = [];
     while (!over) {
+      if (old()) {
+        await new Promise<void>((done) => (rest = { until: ways.now() + 250, done }));
+        continue;
+      }
       until(ONE, newest ? "camera_stuck" : "camera_loading");
       const began = ways.now(), picture = await eye.picture();
       if (over) return picture.close();
       const counted = await ways.count(picture, front); // the picture is gone after this
       if (over) return;
       until();
-      last.push({ people: counted.people, hands: counted.hands, ...(front && counted.front !== undefined && { front: counted.front, aside: counted.aside }) });
-      if (last.length > 3) last.shift();
-      newest = { seen: settled(last), at: ways.now() };
+      if (old()) continue; // a picture from before the sleep
+      few.push({ people: counted.people, hands: counted.hands, ...(front && counted.front !== undefined && { front: counted.front, aside: counted.aside }) });
+      if (few.length > 3) few.shift();
+      newest = { seen: settled(few), at: ways.now() };
       ways.tell({ step: "on", lesson, seen: newest.seen });
       await new Promise<void>((done) => (rest = { until: Math.max(ways.now(), began + 1000), done }));
     }

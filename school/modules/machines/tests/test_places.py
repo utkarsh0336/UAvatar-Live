@@ -44,8 +44,9 @@ class Cards:
 
 
 @pytest.fixture
-def cards(monkeypatch):
+def cards(monkeypatch, tmp_path):
     made = Cards()
+    monkeypatch.setenv("UAVATAR_TRAINER_DATA", str(tmp_path))  # module 1 of this computer may have had a good trial: then "modal" could be chosen here
     monkeypatch.setitem(places.PROVIDERS, "practice", made)
     monkeypatch.delenv("TRAINER_FACE", raising=False)
     yield made
@@ -162,7 +163,7 @@ def test_no_place_is_free(client, haifa, bergen, cards):
     face(haifa, third)
     face(bergen, other)
     places.round_()
-    assert len(cards.there) == 2 and face(haifa, third) == {"state": "waiting", "address": "", "wait": 0} and face(bergen, other)["state"] == "waiting"
+    assert len(cards.there) == 2 and face(haifa, third) == {"state": "waiting", "address": "", "wait": 0, "why": "full"} and face(bergen, other)["state"] == "waiting"
     with db.pool().connection() as c:
         c.execute("update core.session set state = 'ended', ended_at = now() where id = %s", (first,))
     places.round_()

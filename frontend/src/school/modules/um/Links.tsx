@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { call, useCall, type Refused } from "../../kit/api";
 import { Btn, Fold, Line, Lines, Many, None, Note, Page, Quiet, Say, Sheet, type IcName } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, Select, TextInput, Wrong, tell } from "../../kit/ui";
 import { Doors } from "../safety/offers";
 import { useDo } from "./bits";
@@ -66,7 +66,7 @@ function Wanted({ link, entry, schools, wishes, again, onClose }: { link: string
       <Note kind="wait" title={t("um.links.account")} act={entry ? <Btn small href="/links/clients">{t("um.links.entry")}</Btn> : undefined}>{t("um.links.account_why")}</Note>
       <Numbered link={link} />
       <Lines>
-        <Fold icon="school" label={t("um.links.asked")} value={wishes.map((w) => w.school).join(", ") || t("um.links.nobody")}>
+        <Fold icon="school" label={t("um.links.asked")} value={wishes.map((w) => w.school).join(comma()) || t("um.links.nobody")}>
           {wishes.length > 0 && <Lines>{wishes.map((w) => <Line key={w.school_id} name={w.school} right={<Btn small busy={busy} onClick={() => off(w)}>{t("um.links.off")}</Btn>} />)}</Lines>}
         </Fold>
         <Taken link={link} />
@@ -92,13 +92,13 @@ function Keys({ schools, again, onClose }: { schools: School[]; again: () => voi
   if (step === "new") return <NewKey schools={schools.filter((s) => s.interface === "on")} onClose={() => setStep("")} done={reload} />;
   if (step)
     return (
-      <Sheet title={t("um.links.take_ask")} sub={`${step.name}, ${step.school}`} onClose={() => setStep("")} busy={busy}
+      <Sheet title={t("um.links.take_ask")} sub={`${step.name}${comma()}${step.school}`} onClose={() => setStep("")} busy={busy}
         foot={<><Btn onClick={() => setStep("")}>{t("um.links.keep")}</Btn><Btn kind="danger" busy={busy} onClick={() => run(() => call("POST", `/links/keys/${step.id}/revoke?school=${step.school_id}`), t("um.links.taken_back")).then((ok) => ok && reload())}>{t("um.links.take_yes")}</Btn></>}>
         <Wrong error={no} />
         <Quiet>{t("um.links.take_what")}</Quiet>
       </Sheet>
     );
-  const reads = (k: Key) => t("um.links.reads", { what: k.scopes.map((s) => t(`um.links.may.${s}`)).join(", ") });
+  const reads = (k: Key) => t("um.links.reads", { what: k.scopes.map((s) => t(`um.links.may.${s}`)).join(comma()) });
   return (
     <Sheet width={600} title={t("um.links.programmers")} sub={t("um.links.keys_sub")} onClose={onClose} foot={<><Btn onClick={onClose}>{t("kit.close")}</Btn><Btn kind="primary" icon="plus" onClick={() => setStep("new")}>{t("um.links.make")}</Btn></>}>
       <Wrong error={error} again={() => setTurn((n) => n + 1)} />
@@ -117,7 +117,7 @@ function NewKey({ schools, onClose, done }: { schools: School[]; onClose: () => 
   const make = () => run(async () => setMade((await call<{ key: string }>("POST", `/links/keys?school=${school}`, { name: name.trim(), scopes: may })).key));
   if (made)
     return (
-      <Sheet title={t("um.links.made")} sub={`${name.trim()}, ${schools.find((s) => s.id === school)?.name}`} onClose={done} foot={<Btn kind="primary" icon="check" onClick={done}>{t("um.links.done")}</Btn>}>
+      <Sheet title={t("um.links.made")} sub={`${name.trim()}${comma()}${schools.find((s) => s.id === school)?.name}`} onClose={done} foot={<Btn kind="primary" icon="check" onClick={done}>{t("um.links.done")}</Btn>}>
         <Note kind="warn" title={t("um.links.copy_now")}>{t("um.links.only_once")}</Note>
         <div className="um-care-key"><code dir="ltr">{made}</code><Btn kind="soft" small icon="clip" onClick={() => navigator.clipboard.writeText(made).then(() => tell(t("um.links.copied")))}>{t("um.links.copy")}</Btn></div>
       </Sheet>

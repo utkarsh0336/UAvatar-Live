@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { call, useCall, type Refused } from "../../kit/api";
 import { Ask, Badge, Bars, Btn, Cards, Chips, Face, Fold, Ic, Line, Lines, Link, Many, None, Note, OneFold, OnOff, Page, Quiet, Sheet, Tag, Tile, type IcName } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { LANGUAGES, type Language } from "../../kit/texts-core";
 import { Busy, tell, TextInput, Wrong } from "../../kit/ui";
 import { ClassTabs, Figure, Finished, percent, useAsked, useClass, type ClassReport } from "./parts";
@@ -67,8 +67,8 @@ function useWritten() {
   return (item: Item, g: Given | Item["key"]) => {
     const option = (i: number) => (item.kind === "picture" ? t(`learning.picture.${item.body.options?.[i]}`) : item.body.options?.[i] ?? "");
     const picked = "choice" in g && g.choice !== undefined ? [g.choice] : "choices" in g && g.choices ? g.choices : "right" in g && g.right !== undefined ? [g.right].flat() : undefined;
-    if (picked) return picked.map(option).join(", ");
-    if (g.pairs) return g.pairs.map((to, i) => `${item.body.left?.[i]} → ${item.body.right?.[to]}`).join(", ");
+    if (picked) return picked.map(option).join(comma());
+    if (g.pairs) return g.pairs.map((to, i) => `${item.body.left?.[i]} → ${item.body.right?.[to]}`).join(comma());
     if ("ideas" in g && g.ideas) return g.ideas.map((x) => x.says).join(". ");
     return g.value ?? ("text" in g ? g.text : "") ?? "";
   };
@@ -84,7 +84,7 @@ export function Quizzes() {
   const quizzes = rows.data.map((q) => (q.kind === "own" ? { ...q, title: t("te.level.own") } : q)), first = quizzes.find((q) => q.waiting && q.state === "closed"), waiting = quizzes.filter((q) => q.state === "closed").reduce((n, q) => n + q.waiting, 0), shown = all ? quizzes : quizzes.slice(0, FIRST);
   return (
     <Page title={t("te.quizzes")} act={<Btn kind="primary" icon="plus" onClick={() => setMaking(true)}>{t("te.quiz.new")}</Btn>}>
-      {first && <Note kind="warn" icon="quiz" title={t("te.need.mark", { n: waiting })} act={<Btn kind="primary" onClick={() => setMarking(first)}>{t("te.quiz.mark_them")}</Btn>}>{first.title}, {first.class_name}</Note>}
+      {first && <Note kind="warn" icon="quiz" title={t("te.need.mark", { n: waiting })} act={<Btn kind="primary" onClick={() => setMarking(first)}>{t("te.quiz.mark_them")}</Btn>}><bdi>{first.title}</bdi>, <bdi>{first.class_name}</bdi></Note>}
       {!quizzes.length && <div className="te-fill"><None icon="quiz" title={t("te.quiz.none")}>{t("te.quiz.none_sub")}</None></div>}
       {quizzes.length > 0 && <div className={shown.length > 2 ? "te-full" : undefined}><Cards n={3} grow={shown.length > 2} least={170}>{shown.map((q) => <QuizCard key={q.id} q={q} onClick={() => setOpen(q)} />)}</Cards></div>}
       <div className="sf-row sf-row--wrap">{quizzes.length > shown.length && <Btn icon="down" onClick={() => setAll(true)}>{t("te.show_all", { n: quizzes.length })}</Btn>}<Link onClick={() => setOwn(true)}>{t("te.level.own")}</Link><Link href="/learning/bank">{t("te.quiz.bank")}</Link><Link href="/learning/papers">{t("te.quiz.papers")}</Link><Link href="/links/rooms">{t("links.rooms.title")}</Link></div>
@@ -167,7 +167,7 @@ function MarkAll({ q, onClose }: { q: Quiz; onClose: () => void }) {
   const word = (p: number) => t(p === most ? "te.mark.right" : p === 0 ? "te.mark.not_yet" : p === 1 && most > 2 ? "te.mark.start" : "te.mark.partly");
   const lacks = (a?.mark.why.missing ?? []).map((i) => item?.key.ideas?.[i]?.says).filter(Boolean);
   return (
-    <Sheet title={t(done ? "te.mark.all" : "te.mark.title")} sub={a ? `${t("te.of", { n: at + 1, of: queue!.length })}, ${t("te.mark.points", { n: most })}` : `${q.title}, ${q.class_name}`} onClose={onClose}
+    <Sheet title={t(done ? "te.mark.all" : "te.mark.title")} sub={a ? `${t("te.of", { n: at + 1, of: queue!.length })}${comma()}${t("te.mark.points", { n: most })}` : `${q.title}${comma()}${q.class_name}`} onClose={onClose}
       foot={a ? <>{at > 0 && <Btn kind="ghost" onClick={() => setAt(at - 1)}>{t("kit.back")}</Btn>}<Btn kind="primary" after="right" disabled={points === undefined} onClick={next}>{t("te.live.q_next")}</Btn></>
         : done && <><Btn onClick={onClose}>{t("te.live.later")}</Btn><Btn kind="primary" icon="check" onClick={() => setGiving(true)}>{t("te.quiz.give_marks", { name: q.class_name })}</Btn></>}>
       <Wrong error={wrong ?? error} />
@@ -177,7 +177,7 @@ function MarkAll({ q, onClose }: { q: Quiz; onClose: () => void }) {
         <>
           <div className="te-who"><Face name={who} size={48} /><span className="te-now__t"><b dir="auto">{who}</b><small dir="auto">{item.text}</small></span></div>
           <p className="te-would" dir="auto">{written(item, a.given) || t("te.mark.empty")}</p>
-          <p className="te-proposal"><Ic name="sparkle" size={20} /><span><b>{t("te.mark.proposes", { n: a.mark.points })}</b> {lacks.length > 0 && <span dir="auto">{t("te.mark.missing", { what: lacks.join(", ") })}</span>}</span></p>
+          <p className="te-proposal"><Ic name="sparkle" size={20} /><span><b>{t("te.mark.proposes", { n: a.mark.points })}</b> {lacks.length > 0 && <span dir="auto">{t("te.mark.missing", { what: lacks.join(comma()) })}</span>}</span></p>
           <div className="te-marks" role="group" aria-label={t("te.mark.title")}>{choices.map((p) => <button key={p} type="button" aria-pressed={points === p} onClick={() => setPoints(p)}><b>{p}</b>{word(p)}</button>)}</div>
           <Lines key={a.id}><Fold icon="chat" label={t("te.mark.word")} value={note ? <span dir="auto">{note}</span> : t("te.mark.word_none")}><TextInput label={t("te.mark.word")} value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} dir="auto" /></Fold></Lines>
         </>
@@ -225,7 +225,7 @@ function Make({ klass, topic, student, onClose, made }: { klass: string; topic: 
   const pool = about.filter((q) => q.language === spoken), rest = pool.filter((q) => !taken.includes(q.id) && !left.includes(q.id)), now = rest[0], most = Math.min(MOST, pool.length);
   const some = (choices.data?.topics ?? []).filter((x) => (bank.data ?? []).some((q) => q.topic_id === x.id));
   const take = () => (setTaken([...taken, now.id]), (taken.length + 1 >= most || rest.length === 1) && setStep("who"));
-  const title = (choices.data?.topics ?? []).filter((x) => picked.includes(x.id)).map(name).join(", ").slice(0, 120), lesson = choices.data?.lessons.find((l) => l.class_id === who);
+  const title = (choices.data?.topics ?? []).filter((x) => picked.includes(x.id)).map(name).join(comma()).slice(0, 120), lesson = choices.data?.lessons.find((l) => l.class_id === who);
   const follow = own && place === "home", count = follow ? Math.min(5, pool.length) : taken.length;
   const save = async (give: boolean) => {
     const end = new Date();
@@ -246,7 +246,7 @@ function Make({ klass, topic, student, onClose, made }: { klass: string; topic: 
     : <><Btn disabled={!who} onClick={() => save(false)}>{t("te.quiz.keep")}</Btn>{(place === "home" || lesson) && <Btn kind="primary" icon="check" disabled={!who} onClick={() => save(true)}>{t(place === "home" ? "te.quiz.give" : "te.live.ask")}</Btn>}</>;
   const error = choices.error ?? bank.error;
   return (
-    <Sheet title={t(step === "what" ? "te.quiz.new" : step === "questions" ? "te.quiz.good" : "te.quiz.who")} sub={step === "questions" ? t("te.quiz.n_of", { n: Math.min(taken.length + 1, most), of: most }) : step === "who" ? `${title}, ${t("te.questions_n", { n: count })}` : undefined} onClose={onClose} foot={foot}>
+    <Sheet title={t(step === "what" ? "te.quiz.new" : step === "questions" ? "te.quiz.good" : "te.quiz.who")} sub={step === "questions" ? t("te.quiz.n_of", { n: Math.min(taken.length + 1, most), of: most }) : step === "who" ? `${title}${comma()}${t("te.questions_n", { n: count })}` : undefined} onClose={onClose} foot={foot}>
       <Wrong error={wrong ?? error} />
       {!error && (!choices.data || !bank.data) && <Busy />}
       {step === "what" && choices.data && bank.data && (
@@ -275,7 +275,7 @@ function Whom({ klass, some, set }: { klass: string; some: string[]; set: (ids: 
   const { t } = useTexts(), { data, error, again } = useCall<ClassReport>(`/reports/class/${klass}`), here = data?.students.filter((s) => !s.left_on) ?? [], names = here.filter((s) => some.includes(s.id)).map((s) => s.name);
   return (
     <Lines>
-      <Fold icon="users" label={t("te.level.whom")} value={!some.length ? t("te.level.whole") : names.length && names.length < 3 ? names.join(", ") : t("te.students_n", { n: some.length })}>
+      <Fold icon="users" label={t("te.level.whom")} value={!some.length ? t("te.level.whole") : names.length && names.length < 3 ? names.join(comma()) : t("te.students_n", { n: some.length })}>
         <Wrong error={error} again={again} />
         {!data && !error && <Busy />}
         <Many label={t("te.level.whom")} value={some} options={here.map((s) => ({ value: s.id, label: s.name }))} set={set} />
@@ -309,7 +309,7 @@ function OwnExercises({ onClose, made }: { onClose: () => void; made: () => void
   const page = data?.class_id === k.open?.id ? data : undefined, ready = page?.students.filter((s) => s.questions > 0) ?? [];
   const give = () => call("POST", "/learning/own", { class_id: page!.class_id, subject_id: page!.subject_id, students: ready.map((s) => s.id), due: page!.due }).then(() => (tell(t("te.level.given"), "good"), made(), onClose()), setWrong);
   const turn = (s: OwnRow, on: boolean) => call("PUT", "/learning/own/student", { class_id: page!.class_id, subject_id: page!.subject_id, person_id: s.id, on }).then(() => (setWrong(undefined), again()), setWrong);
-  const says = (s: OwnRow) => (s.questions ? `${t("te.questions_n", { n: s.questions })}, ${t("te.level.time", { n: s.minutes })}` : t(`te.level.state.${s.state === "off" ? "off" : s.ready}`));
+  const says = (s: OwnRow) => (s.questions ? `${t("te.questions_n", { n: s.questions })}${comma()}${t("te.level.time", { n: s.minutes })}` : t(`te.level.state.${s.state === "off" ? "off" : s.ready}`));
   return (
     <Sheet title={t("te.level.own")} sub={t("te.level.own_sub")} width={640} onClose={onClose} foot={page && !ready.length ? <Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn> : <><Btn onClick={onClose}>{t("te.live.later")}</Btn><Btn kind="primary" icon="check" disabled={!ready.length} onClick={give}>{t("te.level.give", { n: ready.length })}</Btn></>}>
       <div className="sf-row sf-row--wrap"><ClassTabs classes={k.classes} value={k.open?.id ?? ""} set={(id) => (setSubject(""), k.set(id))} />{page && page.subjects.length > 1 && <Chips label={t("te.quiz.about")} value={page.subject_id} options={page.subjects.map((s) => ({ value: s.id, label: s.name }))} set={setSubject} />}</div>

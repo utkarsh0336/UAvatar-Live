@@ -3,6 +3,7 @@
     python -m school.boxed join https://school.example ABCD-EFGH   makes this PC a box, with the code from the office (it works once, for a day)
     python -m school.boxed start                                   runs it, until `stop`
     python -m school.boxed stop                                    ends it; what lies on the disk is sealed again
+    python -m school.boxed seal                                    after a power cut: seals what lay open, without a start. While the box runs it does nothing
     python -m school.boxed look                                    does it run, what still waits, when it last reached the centre
     python -m school.boxed sync                                    the running box goes to the centre now, not in some seconds
     python -m school.boxed remove                                  takes everything of it away from this PC; refused while something still waits (--lose takes it away all the same)
@@ -81,14 +82,18 @@ def start(place: Place) -> int:
     if place.pid():
         say("It runs already.")
         return 1
+    if not sealed_by_now(place):
+        say("The last end of the box still seals its disk. Try it again in a minute.")
+        return 1
     about, key = place.read(), place.key()
-    for old in ("stop", "failed"):
+    for old in ("stop", "failed", "running"):
         (place.folder / old).unlink(missing_ok=True)
-    place.running.write_text(str(os.getpid()), "ascii")
+    place.begins("box", os.getpid())
     closer = subprocess.Popen([sys.executable, "-m", "school.boxed", "--folder", str(place.folder), "_close"], cwd=REPO, stdin=subprocess.PIPE,
                               **({"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}))
     code = 1
     try:
+        place.begins("seal", closer.pid)
         from psycopg.conninfo import make_conninfo
 
         from school.db import SERVICE
@@ -204,8 +209,39 @@ def _close(place: Place) -> int:
     return 0
 
 
+def sealed_by_now(place: Place, seconds: float = 180) -> bool:
+    """Waits for the small program that seals the disk after an end, also after one that was no stop."""
+    end = time.monotonic() + seconds
+    while place.works("seal"):
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def seal_up(place: Place) -> int:
+    """After a power cut. Windows can call it at every sign-in (install.ps1): then nothing readable lies there until somebody starts the box, which may be days later."""
+    if place.works():
+        say("It runs, or its disk is being sealed now: nothing to do.")
+        return 0
+    if (place.folder / "blocked").exists():
+        place.wipe()
+    elif not (place.folder / "key").exists():
+        say("This PC is not a box.")
+        return 1
+    elif place.lies_open():
+        place.running.unlink(missing_ok=True)
+        place.begins("seal", os.getpid())
+        place.close(place.key())
+    place.running.unlink(missing_ok=True)
+    say("Everything on the disk is sealed.")
+    return 0
+
+
 def stop(place: Place) -> int:
-    if not place.pid() and not place.running.exists():
+    if not place.works():
+        if place.running.exists() or place.lies_open():  # a power cut: nobody is there who would seal it
+            return seal_up(place)
         say("It does not run.")
         return 0
     (place.folder / "stop").write_text("", "ascii")
@@ -236,7 +272,7 @@ def look(place: Place) -> int:
     about = place.read()
     if not place.pid():
         say(f"\"{about['name']}\" of {about['school']}: it does not run. " + ("Its database is sealed." if (place.folder / "database.sealed").exists() else "It has not run yet." if not place.database.exists() else
-                                                                            "It ended without sealing (power cut?): start it once."))
+                                                                            f"It ended without sealing (power cut?): start it once, or: {WORD} seal"))
         if (place.folder / "failed").exists():
             say("The last start did not work: " + (place.folder / "failed").read_text("utf-8"))
         return 1
@@ -259,7 +295,7 @@ def remove(place: Place, lose: bool) -> int:
             return 1
         if stop(place):
             return 1
-    elif (place.folder / "database.sealed").exists() and not lose:
+    elif ((place.folder / "database.sealed").exists() or place.database.exists()) and not lose:
         say("It does not run, so nobody knows whether something still waits here. Start it once, or add --lose.")
         return 1
     place.wipe()
@@ -282,7 +318,7 @@ def main() -> int:
     j.add_argument("--certificate", default="")
     j.add_argument("--certificate-key", default="")
     j.add_argument("--practice", action="store_true")
-    for word in ("start", "stop", "look", "sync", "_close"):
+    for word in ("start", "stop", "seal", "look", "sync", "_close"):
         words.add_parser(word)
     words.add_parser("remove").add_argument("--lose", action="store_true")
     o = p.parse_args()
@@ -298,7 +334,7 @@ def main() -> int:
         (place.folder / "sync").write_text("", "ascii")
         say("It goes to the centre now.")
         return 0
-    return {"start": start, "stop": stop, "look": look, "_close": _close}[o.word](place)
+    return {"start": start, "stop": stop, "seal": seal_up, "look": look, "_close": _close}[o.word](place)
 
 
 if __name__ == "__main__":

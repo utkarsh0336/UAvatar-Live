@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { call, useCall } from "../../kit/api";
 import { go } from "../../kit/router";
 import { Ask, Badge, Btn, Cards, Chips, Fold, Line, Lines, Link, Many, None, Note, OneFold, Page, Quiet, Say, Sheet, Steps, type Kind } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, Select, TextInput, Wrong } from "../../kit/ui";
 import { tell } from "../../kit/ui-more";
 import { daysTo, endOf, invite, Invitation, LAW, Thing, useDo, useNames, type Card, type Licence, type Overview, type Plan, type School } from "./bits";
@@ -59,7 +59,7 @@ function Country({ code }: { code: string }) {
 }
 
 function One({ school: s, licence: l, set, card, changed, onClose }: { school: School; licence?: Licence; set: (w: Win) => void; card: (c: Card) => void; changed: () => void; onClose: () => void }) {
-  const { t, date } = useTexts(), { country } = useNames(), { busy, no, run } = useDo(), where = [s.city, country(s.country)].filter(Boolean).join(", "), open = s.admins.find((a) => a.until);
+  const { t, date } = useTexts(), { country } = useNames(), { busy, no, run } = useDo(), where = [s.city, country(s.country)].filter(Boolean).join(comma()), open = s.admins.find((a) => a.until);
   const on = () => void run(() => call("POST", `/um/schools/${s.id}/go-on`), t("um.s.goes_on", { school: s.name })).then((ok) => ok && changed());
   return (
     <Sheet title={s.name} sub={where} lead={<Badge icon="school" size={52} />} onClose={onClose} busy={busy}
@@ -71,7 +71,7 @@ function One({ school: s, licence: l, set, card, changed, onClose }: { school: S
       {open && <Note kind="info" icon="key" title={t("um.s.invited", { name: open.name })} act={<Btn kind="soft" small busy={busy} onClick={() => void run(async () => (card(await invite(s.id, open.id)), onClose()))}>{t("um.act.again")}</Btn>} />}
       <OneFold>
         <Lines>
-          <Fold icon="users" label={t("um.s.people")} value={`${t("um.s.students", { n: s.students })}, ${t("um.s.teachers", { n: s.teachers })}`}>
+          <Fold icon="users" label={t("um.s.people")} value={`${t("um.s.students", { n: s.students })}${comma()}${t("um.s.teachers", { n: s.teachers })}`}>
             {s.admins.map((a) => <Line key={a.id} icon="key" name={a.name} sub={t("um.s.admin")} right={a.login.includes("@") ? <Btn kind="soft" small icon="pen" href={`mailto:${a.login}`}>{t("um.s.write")}</Btn> : undefined} />)}
             <Link href="/people/schools">{t("um.s.signin")}</Link>
           </Fold>
@@ -101,7 +101,7 @@ function Edit({ school: s, set, changed, onClose }: { school: School; set: (w: W
         <TextInput label={t("um.f.name")} value={name} maxLength={80} data-first onChange={(e) => setName(e.target.value)} />
         <div className="um-pair">
           <TextInput label={t("um.f.city")} optional value={city} maxLength={80} onChange={(e) => setCity(e.target.value)} />
-          <Select label={t("um.f.zone")} value={zone} onChange={(e) => setZone(e.target.value)} options={[...new Set([zone, ...zones()])].map((z) => ({ value: z, label: z.split("/").slice(1).join(", ").replaceAll("_", " ") }))} />
+          <Select label={t("um.f.zone")} value={zone} onChange={(e) => setZone(e.target.value)} options={[...new Set([zone, ...zones()])].map((z) => ({ value: z, label: z.split("/").slice(1).join(comma()).replaceAll("_", " ") }))} />
         </div>
         <Taught value={languages} set={setLanguages} tongue={tongue} />
       </form>
@@ -129,7 +129,7 @@ function Access({ school: s, onClose }: { school: School; onClose: () => void })
   const { t, date } = useTexts(), asks = useCall<Asked[]>(`/um/schools/${s.id}/asks`), { busy, no, run } = useDo();
   const [what, setWhat] = useState<string[]>([]), [why, setWhy] = useState(""), [hours, setHours] = useState<"1" | "24">("1"), open = asks.data?.find((a) => a.answer === null), last = asks.data?.[0];
   const ask = (e: FormEvent) => (e.preventDefault(), void run(() => call("POST", `/um/schools/${s.id}/asks`, { what, why, hours: Number(hours) }), t("um.ask.sent")).then((ok) => ok && asks.again()));
-  const names = (a: Asked) => a.what.map((w) => t(`um.ask.${w}`)).join(", ");
+  const names = (a: Asked) => a.what.map((w) => t(`um.ask.${w}`)).join(comma());
   return (
     <Sheet title={t("um.ask.title", { school: s.name })} onClose={onClose} busy={busy}
       foot={open ? <><Btn busy={busy} onClick={() => void run(() => call("DELETE", `/um/asks/${open.id}`), t("um.ask.back")).then((ok) => ok && asks.again())}>{t("um.ask.take_back")}</Btn><Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn></>

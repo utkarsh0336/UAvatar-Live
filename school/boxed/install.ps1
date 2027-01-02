@@ -5,7 +5,7 @@
 #
 # -Centre, -Code   the address of the school on the internet, and the code from its office (it works once, for a day). Without them it asks.
 # -To              where it goes; usually the folder UAvatar-box of this Windows account
-# -AtSignIn        the box starts by itself when this account signs in to Windows
+# -AtSignIn        the box starts by itself when this account signs in to Windows. Without it, a sign-in only seals what a power cut left open
 # -Certificate, -CertificateKey   so that the tablets of the room can reach this PC. Without them only the browser on this PC can (the big screen and the teacher)
 # -Remove          takes everything away again. It says no while something still waits for the centre
 # This file has only plain letters, because old PowerShell reads others wrongly.
@@ -45,7 +45,7 @@ foreach ($part in "program", "python", "packages", "postgres") {
 Copy-Item (Join-Path $PSScriptRoot "install.ps1") $To
 Copy-Item (Join-Path $PSScriptRoot "files.json") $To
 
-# box.cmd: the words start, stop, look, sync and remove, with the Python and the database of this folder and no other
+# box.cmd: the words start, stop, seal, look, sync and remove, with the Python and the database of this folder and no other
 $lines = @("@echo off", "setlocal", "set `"UAVATAR_SCHOOL_HOME=%~dp0`"", "set `"UAVATAR_BOX=%~dp0box`"", "set `"UAVATAR_BOX_WORD=%~f0`"", "set `"PYTHONPATH=%~dp0program;%~dp0packages`"", "set PYTHONUTF8=1", "set PYTHONUNBUFFERED=1",
            "set PYTHONNOUSERSITE=1", "set PYTHONDONTWRITEBYTECODE=1", "cd /d `"%~dp0program`"", "if `"%1`"==`"check`" (`"%~dp0python\python.exe`" -m school.boxed.pack --check `"%~dp0.`") else (`"%~dp0python\python.exe`" -m school.boxed %*)")
 [IO.File]::WriteAllLines($box, $lines, [Text.Encoding]::ASCII)
@@ -62,16 +62,16 @@ if ($Practice) { $more += "--practice" }
 & $box join $Centre $Code $more
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
-if ($AtSignIn) {
-    $shell = New-Object -ComObject WScript.Shell
-    $made = $shell.CreateShortcut($link)
-    $made.TargetPath = $box
-    $made.Arguments = "start"
-    $made.WindowStyle = 7
-    $made.Description = "The box of the classroom"
-    $made.Save()
-    Write-Host "It starts by itself when this account signs in to Windows."
-}
+# At every sign-in to Windows: it starts, or, without -AtSignIn, it only seals what a power cut left open
+$shell = New-Object -ComObject WScript.Shell
+$made = $shell.CreateShortcut($link)
+$made.TargetPath = $box
+$made.Arguments = $(if ($AtSignIn) { "start" } else { "seal" })
+$made.WindowStyle = 7
+$made.Description = "The box of the classroom"
+$made.Save()
+if ($AtSignIn) { Write-Host "It starts by itself when this account signs in to Windows." }
+else { Write-Host "At every sign-in it seals what a power cut left open." }
 if (-not $NoStart) {
     Start-Process -FilePath $box -ArgumentList "start" -WindowStyle Hidden
     Write-Host "It starts now. The first time it takes a minute: then http$(if ($Certificate) { 's' })://127.0.0.1:$Port/school.html"

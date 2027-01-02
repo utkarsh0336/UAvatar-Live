@@ -10,6 +10,7 @@ import random
 import struct
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -31,6 +32,13 @@ class Day:
     arrive: float  # so long it takes until everybody has signed in
     over: asyncio.Event = field(default_factory=asyncio.Event)
     began: float = 0.0
+    face: bool = False  # the screens want his live face: large on the big screen, small on the devices of the students (classroom/clock.ts, wish)
+    still: bool = False  # the teacher presses nothing, while an accident is measured (accidents.py)
+
+    async def measured(self) -> None:
+        """A lesson never ends in the middle of an accident."""
+        while self.still:
+            await asyncio.sleep(0.2)
 
 
 @dataclass
@@ -52,6 +60,8 @@ class Somebody:
         self.line = Browser(day.place, day.book, self.chance.randrange(1000))
         self.screen: Screen | None = None
         self.last = -1
+        self.wants = "none"
+        self.line_at = self.face_at = 0.0  # when its line opened last, and when the last picture came
 
     async def call(self, what: str, method: str, path: str, body: object = None, fine: tuple[int, ...] = ()) -> object | None:
         return await self.line.call(f"{self.role}: {what}", method, path, body, fine)
@@ -101,12 +111,21 @@ class Somebody:
         while not self.day.over.is_set():
             said = await self.call("live: ticket", "POST", "/classroom/ticket", {"session_id": self.group.session, "screen": screen})
             if said:
-                self.screen = Screen(self.came)
+                self.wants = {"board": "full", "student": "half"}.get(screen, "none") if self.day.face else "none"
+                self.screen = Screen(self.came, self.wants)
                 await self.screen.run(self.day.place, f"/classroom/live/{self.group.session}?ticket={said['ticket']}&after={self.last}", self.day.book)
             await asyncio.sleep(0.5)
 
     def came(self, m: dict, when: float) -> None:
+        if m["kind"] == "face":
+            return
+        if m["kind"] == "picture":
+            self.face_at = time.monotonic()
+            self.day.book.pictures[self.wants] += 1
+            self.day.book.pictures[f"{self.wants} bytes"] += m["bytes"]
+            return
         if m["kind"] == "hello":
+            self.line_at = time.monotonic()
             self.last = max(self.last, m["data"]["from"])
             self.also(self.call("lesson: state", "GET", f"/classroom/sessions/{self.group.session}"))
         self.last = max(self.last, m["n"])
@@ -152,7 +171,7 @@ class Student(Somebody):
             if self.chance.random() < 0.75:
                 up = not up
                 await self.call("hand", "POST", f"{at}/hand", {"up": up}, fine=(409,))
-            else:
+            elif not self.day.still:  # an answer stops the clock for its sentences, and "slower" lets it go slower
                 await self.call("asks with a picture", "POST", f"{at}/ask", {"way": "picture", "picture": self.chance.choice(("example", "not_understood", "slower"))}, fine=(409, 429))
 
     def heard(self, m: dict) -> None:
@@ -190,6 +209,36 @@ class Teacher(Somebody):
         self.group.ready.set()
         self.also(self.teaches())
 
+    async def second(self) -> float | None:
+        """The second of the lesson now, as the service tells it: of three answers the quickest, because the first one after a new start takes seconds, and nobody knows when in them it
+        looked at the clock. Asked again until it answers: it may have been killed a moment ago."""
+        answers: list[tuple[float, float, dict]] = []
+        for _ in range(40):
+            began = time.monotonic()
+            if said := await self.line.call("the second of the lesson", "GET", f"/classroom/sessions/{self.group.session}"):
+                answers.append((time.monotonic() - began, began, said["clock"]))
+                if len(answers) == 3:
+                    break
+            await asyncio.sleep(0.1 if said else 0.5)
+        if not answers:
+            return None
+        took, began, clock = min(answers, key=lambda a: a[0])
+        self.waits, self.rate = clock["wait"], clock["rate"] or 1.0
+        return clock["t"] + (time.monotonic() - began - took / 2) * self.rate * clock["playing"]
+
+    async def runs(self) -> None:
+        """The lesson runs, no button of the teacher is on its way, and no answer holds the clock."""
+        await asyncio.sleep(0.5)
+        while self.pressing:
+            await asyncio.sleep(0.1)
+        await self.press("go_on", "running")
+        for _ in range(60):
+            await asyncio.sleep(0.5)
+            if await self.second() is not None and not self.waits:
+                return
+
+    pressing, waits, rate = False, 0.0, 1.0  # waits: seconds that an answer still holds the clock. rate: of the clock, below 1 after a student has asked for "slower"
+
     async def press(self, what: str, want: str) -> None:
         self.group.want, self.group.pressed = want, time.perf_counter()
         await self.call("a button of the lesson", "POST", f"/classroom/sessions/{self.group.session}/do", {"what": what}, fine=(409,))
@@ -205,13 +254,18 @@ class Teacher(Somebody):
         left = left if isinstance(left, int) else len(left)
         while time.monotonic() < end - 22:
             await asyncio.sleep(self.chance.uniform(5, 9))
+            if self.day.still:
+                continue
+            self.pressing = True
             await self.press("stop", "paused")
             await asyncio.sleep(self.chance.uniform(2, 4))
             await self.press("go_on", "running")
+            self.pressing = False
             if n < left:
                 n += 1
                 await self.call("a button of the quiz", "POST", f"/learning/quizzes/{self.group.quiz}/do", {"what": "show", "n": n})
         await asyncio.sleep(max(0.0, end - time.monotonic()))
+        await self.day.measured()
         await self.press("end", "ended")
         await asyncio.sleep(3)
 
@@ -234,14 +288,19 @@ class Board(Somebody):
         await self.call("QR", "GET", f"/classroom/sessions/{self.group.session}/qr?address=http://127.0.0.1/school.html")
 
 
-async def spend(day: Day, groups: list[Group]) -> None:
-    """The whole day: arrive, have a lesson, leave."""
+async def spend(day: Day, groups: list[Group], meanwhile: Callable | None = None) -> None:
+    """The whole day: arrive, have a lesson, leave. `meanwhile(day, teacher, people)`: what happens to the first class in the middle of it (accidents.py)."""
     day.began = time.monotonic()
     teachers = [Teacher(day, g, g.facts["teacher"], "teacher") for g in groups]
     students = [Student(day, g, s, "student") for g in groups for s in g.facts["students"]]
     everybody = [asyncio.create_task(p.run()) for p in (*teachers, *students)]
+    if meanwhile:
+        first = groups[0]
+        everybody.append(asyncio.create_task(meanwhile(day, teachers[0], lambda: [p for p in (*teachers, *students, *(t.big for t in teachers if hasattr(t, "big"))) if p.group is first])))
     try:
-        await asyncio.sleep(day.arrive + day.seconds + 4)
+        await asyncio.sleep(day.arrive + day.seconds)
+        await day.measured()
+        await asyncio.sleep(4)
     finally:
         day.over.set()
         for t in everybody:

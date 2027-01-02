@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ComponentProps, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { Icon, type IconName } from "../../components/Icon";
 import type { Refused } from "./api";
-import { giveBack } from "./focus";
+import { cards, giveBack } from "./focus";
 import { useTexts } from "./texts";
 
 import { Dialog as Box } from "../../components/Dialog";
@@ -171,9 +171,14 @@ export interface Column<T> {
 }
 /** On a phone each row becomes a card with the titles beside the values. */
 export function Table<T>({ title, columns, rows, rowKey }: { title: string; columns: Column<T>[]; rows: T[]; rowKey: (row: T) => string }) {
+  // A button in a row also says what the row is about ("Card, button, Tareq"): in a list of 160 rows a screen reader read 160 times "Card".
+  const id = useId(), body = useRef<HTMLTableSectionElement>(null);
+  useEffect(() => {
+    for (const row of body.current?.rows ?? []) for (const b of row.querySelectorAll("td:not(:first-child) :is(button, a[href])")) if ((b.getAttribute("aria-describedby") ?? id).startsWith(id)) b.setAttribute("aria-describedby", row.cells[0].id);
+  });
   if (!rows.length) return <Empty />;
   return (
-    <table className="ks-table">
+    <table className="ks-table" ref={cards}>
       <caption className="ks-hidden">{title}</caption>
       <thead>
         <tr>
@@ -184,11 +189,11 @@ export function Table<T>({ title, columns, rows, rowKey }: { title: string; colu
           ))}
         </tr>
       </thead>
-      <tbody>
-        {rows.map((row) => (
+      <tbody ref={body}>
+        {rows.map((row, i) => (
           <tr key={rowKey(row)}>
-            {columns.map((c) => (
-              <td key={c.title} data-title={c.title} className={c.number ? "ks-number" : ""}>
+            {columns.map((c, n) => (
+              <td key={c.title} id={n ? undefined : `${id}-${i}`} data-title={c.title} className={c.number ? "ks-number" : ""}>
                 {c.cell(row)}
               </td>
             ))}

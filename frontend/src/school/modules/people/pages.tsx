@@ -2,7 +2,7 @@ import { useState } from "react";
 import { call, leaving, Refused, standIn, useCall } from "../../kit/api";
 import type { Me, Page } from "../../kit/pages";
 import { useTexts } from "../../kit/texts";
-import { Busy, Button, Card, Dialog, Notice, PageHead, Pill, Select, Table, TextInput, Wrong } from "../../kit/ui";
+import { Busy, Button, Card, Dialog, Notice, PageHead, Pill, Select, Table, TextInput, Wrong, tell } from "../../kit/ui";
 import { MyAccount } from "./Mine";
 import { cardLink, Login, Printout, Qr } from "./parts";
 
@@ -37,7 +37,7 @@ function Accounts() {
   const [made, setMade] = useState<Made>();
   const [wrong, setWrong] = useState<Refused>();
   const [ends, setEnds] = useState<Row>();
-  const stop = (row: Row) => call("POST", `/people/accounts/${row.id}/stop`).then(() => (setWrong(undefined), again()), setWrong).finally(() => setEnds(undefined));
+  const stop = (row: Row) => call("POST", `/people/accounts/${row.id}/stop`).then(() => (setWrong(undefined), again(), tell(t("sm.acc.stopped", { name: row.name }))), setWrong).finally(() => setEnds(undefined));
   const give = (row: Row) => call<Made>("POST", `/people/accounts/${row.id}/start`).then((m) => (setWrong(undefined), setMade(m), again()), setWrong);
   const shown = (data ?? []).filter((r) => (!kind || r.kind === kind) && (!find || `${r.name} ${r.uid} ${r.login}`.toLowerCase().includes(find.toLowerCase())));
   const state = (r: Row) =>

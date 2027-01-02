@@ -1,0 +1,14 @@
+/* On the dark stage of a class and on a light page: its own ground in both */
+.on-door { display: grid; gap: 4px; inline-size: fit-content; max-inline-size: min(100%, 60ch); padding: 10px 16px; border-radius: 16px; background: var(--uav-surface); color: var(--sf-ink, #17141f); line-height: 1.35; }
+.on-door p { display: flex; align-items: center; gap: 10px; margin: 0; font-weight: 600; }
+.on-door small { padding-inline-start: 30px; color: var(--sf-ink2, inherit); font-size: 0.9375rem; }
+.on-speak { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; inline-size: fit-content; max-inline-size: 100%; padding: 10px 16px; border-radius: 16px; background: var(--uav-surface); color: var(--sf-ink, #17141f); }
+.on-speak p { margin: 0; font-weight: 600; }
+.on-speak[data-open] { box-shadow: 0 0 0 3px var(--sf-bad, #b42318); }
+/* Its place on the stage of a class: under his name, and under the button for the voice while that is there. On a phone below the board and not on it; on a very small screen in the page itself */
+.on-place { position: absolute; z-index: 2; inset-inline: 14px; inset-block-start: 56px; display: grid; gap: 8px; pointer-events: none; }
+.on-place > * { pointer-events: auto; }
+.st-hear ~ .on-place { inset-block-start: 112px; }
+[data-compact] .st-view > .on-place { inset-block-start: calc(56.25vw + 12px); justify-items: center; }
+[data-compact] .st-view > .st-hear ~ .on-place { inset-block-start: calc(56.25vw + 12px + 3.5rem); }
+@media (max-height: 420px) { .on-place.on-place, [data-compact] .st-view > .on-place { position: relative; inset: auto; margin-block: 8px; } }

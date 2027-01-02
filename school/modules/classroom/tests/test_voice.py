@@ -5,10 +5,13 @@ from __future__ import annotations
 import copy
 import io
 import json
+import sys
 import threading
 import time
+import traceback
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -31,9 +34,13 @@ class Service:
 
     def __init__(self, folder) -> None:  # noqa: ANN001
         self.folder, self.orders, self.said, self.states, self.heard = folder, [], [], {}, {"text": "What does 3x mean?", "sure": 0.9}
+        # states: by avatar and lesson, as in the real service: two avatars speak the same lesson into two folders
         self.gate = threading.Event()  # a lesson is ready only when this is set
         self.gate.set()
-        self.slow, self.practice, self.ear, self.broken = 0.0, True, True, ""
+        self.practice, self.ear, self.broken = True, True, ""
+        self.looks: list[str] = []
+        self.busy, self.late = 0.0, 0.0  # seconds: every look waits so long for its answer, and so does an order that was taken
+        self.one_by_one: threading.Semaphore | None = None  # a sentence is spoken only when it lets one through
         service = self
 
         class Answers(BaseHTTPRequestHandler):
@@ -47,20 +54,25 @@ class Service:
                 self.wfile.write(body)
 
             def do_GET(self) -> None:
+                service.looks.append(self.path)
+                time.sleep(service.busy)
                 part = self.path.strip("/").split("/")
                 if part[:1] == ["avatars"] and len(part) == 2:
                     return self.give(200, json.dumps({"id": part[1], "name": "Eitan"}).encode())
                 if part[-1] == "class":
                     return self.give(200, json.dumps({"voice": "windows", "speaks": ["en"], "hears": ["en"] if service.ear else []}).encode())
-                state = service.states.get(part[-1]) if "lessons" in part else None
+                state = service.states.get((part[1], part[-1])) if "lessons" in part else None
                 return self.give(200, json.dumps(state).encode()) if state else self.give(404, b"{}")
 
             def do_POST(self) -> None:
                 body, part = self.rfile.read(int(self.headers["Content-Length"])), self.path.split("?")[0].strip("/").split("/")
                 if "lessons" in part:
-                    return self.give(202, json.dumps(service.order(part[1], part[3], json.loads(body))).encode())
+                    taken = json.dumps(service.order(part[1], part[3], json.loads(body))).encode()
+                    time.sleep(service.late)
+                    return self.give(202, taken)
                 if part[-1] == "say":
-                    time.sleep(service.slow)
+                    if service.one_by_one:
+                        service.one_by_one.acquire(timeout=30)
                     service.said.append(json.loads(body))
                     return self.give(200, wav(1.2), "audio/wav", X_Practice="1" if service.practice else "0")
                 if part[-1] == "hear":
@@ -72,15 +84,15 @@ class Service:
         self.url = f"http://127.0.0.1:{self.server.server_port}"
 
     def order(self, avatar: str, lesson: str, order: dict) -> dict:
-        self.orders.append(copy.deepcopy(order))
-        old = self.states.get(lesson)
+        self.orders.append(copy.deepcopy(order) | {"of": lesson})
+        old = self.states.get((avatar, lesson))
         if old and old["key"] == order["key"]:
             return old
         place = f"school/{lesson}/try-{len([o for o in self.orders]):02}/"
-        state = self.states[lesson] = {"lesson": lesson, "key": order["key"], "state": "speaking", "folder": place, "practice": self.practice, "voice": "windows"}
+        state = self.states[avatar, lesson] = {"lesson": lesson, "key": order["key"], "state": "speaking", "folder": place, "practice": self.practice, "voice": "windows"}
 
         def speak() -> None:
-            self.gate.wait(10)
+            self.gate.wait(60)
             try:
                 finish()
             except Exception as e:  # noqa: BLE001 - a mistake of this stand-in has to be seen
@@ -130,18 +142,45 @@ def script(client, as_, lesson, who="teacher@haifa") -> dict:
 
 def spoken(client, as_, lesson, seconds=30.0) -> dict:
     """The script as soon as it has his voice."""
-    end = time.monotonic() + seconds
+    end, took = time.monotonic() + seconds, []
     while time.monotonic() < end:
+        began = time.monotonic()
         made = script(client, as_, lesson)
+        took.append(round(time.monotonic() - began, 1))
         if any(s["audio"] for s in made["steps"]):
             return made
         time.sleep(0.05)
-    raise AssertionError(f"the class never got his voice; {service_.broken or [(s['state'], s['folder']) for s in service_.states.values()]}")
+    with db.pool().connection() as c:
+        kept = c.execute("select spoken from classroom.talk where session_id = %s", (lesson["id"],)).fetchone()
+        locks = c.execute("select pid, state, wait_event_type, left(query, 90) as query from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and state <> 'idle'").fetchall()
+    raise AssertionError(f"the class never got his voice; asked {len(took)} times, the slowest {max(took)} s; {service_.broken or [(s['state'], s['folder'], s['key']) for s in service_.states.values()]}; the class has {kept}; orders {[(o['of'], o['key']) for o in service_.orders]}; "
+                         f"looks {service_.looks[-4:]} of {len(service_.looks)}; there {teacher._alive}; waiting for it {[(at, len(w)) for at, w in voice._following.items()]}; the database {locks}; the threads {busy_with()}; "
+                         f"the page reads {on_disk(kept['spoken'] if kept else '')}; kept {[(k[2:], round(time.time() - at, 1), made['voice']) for k, (at, made) in api._scripts.items() if k[0] == lesson['id']]}")
+
+
+def on_disk(spoken: str) -> dict:
+    """What the page finds in his folder, and where it looks."""
+    media, file = teacher.Media("eitan"), service_.folder / "avatars/eitan" / spoken / "lesson.json"
+    try:
+        there = file.stat().st_size, [bool(s.get("audio")) for s in json.loads(file.read_text("utf-8"))["steps"]]
+    except (OSError, ValueError) as e:
+        there = repr(e)
+    return {"looks in": str(teacher.trainer_data()), "service writes to": str(service_.folder), "path": str(media.path(spoken + "lesson.json")), "read": bool(media.read_json(spoken + "lesson.json")), "there": there}
+
+
+def busy_with() -> list[str]:
+    """Where each thread of the classroom stands: without it nobody can say afterwards why a class waited."""
+    out = []
+    for frame in sys._current_frames().values():
+        own = [f"{Path(f.filename).name}:{f.lineno} {f.name}" for f in traceback.extract_stack(frame) if "classroom" in f.filename and "tests" not in f.filename]
+        if own:
+            out.append(" < ".join(reversed(own)))
+    return out
 
 
 def test_a_planned_lesson_is_spoken_beforehand(service, client, as_, lesson):
     made = spoken(client, as_, lesson)
-    key = service.states[lesson["lesson_id"]]["key"]  # other planned lessons, left by the tests of other modules, are spoken beside it
+    key = service.states["eitan", lesson["lesson_id"]]["key"]  # other planned lessons, left by the tests of other modules, are spoken beside it
     order = next(o for o in service.orders if o["key"] == key)
     from trainer.contract.models import Lesson
     assert Lesson.model_validate(order["lesson"]).steps[0].audio == "", "its contract takes it, and no sound of another lesson goes with it"
@@ -157,12 +196,33 @@ def test_a_planned_lesson_is_spoken_beforehand(service, client, as_, lesson):
         assert client.get(path + other, headers=as_("student1@haifa")).status_code == 404, "the answers in lesson.json, and other lessons, are for no student"
     assert do(client, as_, lesson, "start").json()["state"] == "running"
     # on a busy computer the same order is sent again, and the service answers with the same try
-    assert service.states[lesson["lesson_id"]]["key"] == key and len(list(service.folder.glob(f"avatars/*/school/{lesson['lesson_id']}/try-*"))) == 1, "it was spoken once"
+    assert service.states["eitan", lesson["lesson_id"]]["key"] == key and len(list(service.folder.glob(f"avatars/eitan/school/{lesson['lesson_id']}/try-*"))) == 1, "it was spoken once"
 
 
-def test_his_voice_comes_in_the_middle_of_a_class(service, client, as_, lesson):
-    """The class starts with the words. When he has spoken the lesson, he begins the sentence again, and every screen hears of it."""
+def test_the_same_lesson_by_two_avatars_lies_in_two_folders(service, client, as_, request):
+    """A class of an earlier test still waited for the same lesson, by another avatar, and ordered it here. The stand-in told that one's "done" to Eitan's class too, which then had his voice
+    in a folder that is not there: "the class never got his voice; state done" (GitHub, 1 and 2 January 2027)."""
+    data, _ = choices(client, as_)
+    with db.pool().connection() as c:
+        body = c.execute("select body from core.lesson where id = %s", (data["lessons"][0]["id"],)).fetchone()["body"]
+    assert voice.order("another", data["lessons"][0]["id"], body, 1.0)
+    end = time.monotonic() + 20
+    while not list(service.folder.glob("avatars/another/school/*/try-*/state.json")):
+        assert time.monotonic() < end
+        time.sleep(0.02)
+    made = spoken(client, as_, request.getfixturevalue("lesson"), 15)
+    assert (service.folder / "avatars/eitan" / made["steps"][0]["audio"]).is_file(), "his own, and not the other one's"
+
+
+@pytest.fixture
+def not_yet(service):
+    """No lesson is ready before the test says so. It stands before `lesson`: that one is ordered as soon as it is planned, and on a busy computer it was spoken before the test began."""
     service.gate.clear()
+    return service
+
+
+def test_his_voice_comes_in_the_middle_of_a_class(not_yet, service, client, as_, lesson):
+    """The class starts with the words. When he has spoken the lesson, he begins the sentence again, and every screen hears of it."""
     running(client, as_, lesson)
     silent = script(client, as_, lesson)
     assert silent["voice"] == "" and "silent" in silent["teacher"]["practice"] and not any(s["audio"] for s in silent["steps"])

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../../components/Icon";
-import { topWindow } from "./focus";
+import { cards, topWindow } from "./focus";
 import { bytes, checkFiles, messages, nextTab, pageNumbers, scale, share, type FileFault, type FileRules } from "./parts";
 import { useTexts } from "./texts";
 
@@ -125,11 +125,13 @@ export function Progress({ label, value, max = 1, hint }: { label: string; value
 /** The pages of a long list. Nothing when everything fits on one page. With pageCount() and pageOf() of parts.ts, or with the numbers of the service. */
 export function Pager({ page, pages, onPage, label }: { page: number; pages: number; onPage: (page: number) => void; label?: string }) {
   const { t, language } = useTexts();
+  const id = useId();
   if (pages <= 1) return null;
-  const number = (n: number) => new Intl.NumberFormat(language).format(n);
+  const about = label ? id : undefined, number = (n: number) => new Intl.NumberFormat(language).format(n);
   return (
     <nav className="ks-pager" aria-label={label ?? t("kit.pager.label")}>
-      <button type="button" className="ks-pager__step" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label={t("kit.pager.previous")}>
+      {label && <span id={id} hidden>{label}</span>}{/* two lists on one page: "Next page" of which */}
+      <button type="button" className="ks-pager__step" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-describedby={about} aria-label={t("kit.pager.previous")}>
         <span className="ks-turn"><Icon name="arrowRight" size={16} /></span>
       </button>
       <ul>
@@ -138,7 +140,7 @@ export function Pager({ page, pages, onPage, label }: { page: number; pages: num
             <li key={`gap${i}`} aria-hidden="true" className="ks-pager__gap">…</li>
           ) : (
             <li key={p}>
-              <button type="button" aria-current={p === page ? "page" : undefined} aria-label={t("kit.pager.where", { page: number(p), pages: number(pages) })} onClick={() => onPage(p)}>
+              <button type="button" aria-current={p === page ? "page" : undefined} aria-describedby={about} aria-label={t("kit.pager.where", { page: number(p), pages: number(pages) })} onClick={() => onPage(p)}>
                 {number(p)}
               </button>
             </li>
@@ -146,7 +148,7 @@ export function Pager({ page, pages, onPage, label }: { page: number; pages: num
         )}
       </ul>
       <span className="ks-pager__where">{t("kit.pager.where", { page: number(page), pages: number(pages) })}</span>
-      <button type="button" className="ks-pager__step" disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label={t("kit.pager.next")}>
+      <button type="button" className="ks-pager__step" disabled={page >= pages} onClick={() => onPage(page + 1)} aria-describedby={about} aria-label={t("kit.pager.next")}>
         <span className="ks-flip"><Icon name="arrowRight" size={16} /></span>
       </button>
     </nav>
@@ -182,7 +184,23 @@ export function Messages() {
     const first = setTimeout(look, 150), i = now.length ? setInterval(look, 300) : 0;
     return () => (clearTimeout(first), clearInterval(i));
   }, [now]);
-  const all = shown.map((m) => (
+  // A message gives way: it stands at the top as long as it would lie over what has the keyboard, and at the bottom again when that is at the top
+  const [up, lift] = useState(false);
+  useEffect(() => {
+    if (!shown.length) return lift(false);
+    const look = () => {
+      const on = document.activeElement, a = on?.getBoundingClientRect();
+      if (!on || !a || on === document.body || on.matches("main, h1, h2") || on.closest(".ks-messages")) return;
+      const lies = [...document.querySelectorAll(".ks-message")].some((m) => { const b = m.getBoundingClientRect(); return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; });
+      if (lies) lift((u) => !u);
+    };
+    const first = requestAnimationFrame(look); // once it stands there
+    document.addEventListener("focusin", look);
+    return () => (cancelAnimationFrame(first), document.removeEventListener("focusin", look));
+  }, [shown, over]);
+  // in a window that ends at the edge of the screen (a phone) it stands above the buttons at its foot; a screen as low as that of 400 % zoom has no room for that
+  const foot = over?.querySelector(".sf-sheet__foot")?.getBoundingClientRect(), above = foot && !up && window.innerHeight > 400 && window.innerHeight - foot.bottom < 76 ? { insetBlockEnd: window.innerHeight - foot.top + 8 } : undefined;
+  const place = `ks-messages${up ? " ks-messages--up" : ""}`, all = shown.map((m) => (
     <div key={m.id} className={`ks-message ks-message--${m.kind}`}>
       <Icon name={m.kind === "good" ? "check" : "alert"} size={20} />
       <span>{m.text}</span>
@@ -191,7 +209,7 @@ export function Messages() {
       </button>
     </div>
   ));
-  return <><div className="ks-messages" role="status" aria-live="polite">{!over && all}</div>{over && createPortal(<div className="ks-messages" role="alert">{all}</div>, over)}</>;
+  return <><div className={place} role="status" aria-live="polite">{!over && all}</div>{over && createPortal(<div className={place} style={above} role="alert">{all}</div>, over)}</>;
 }
 
 export interface Bar {
@@ -219,7 +237,7 @@ export function BarChart({ title, rows, label, value, percent }: { title: string
         </button>
       </figcaption>
       {table ? (
-        <table className="ks-table">
+        <table className="ks-table" ref={cards}>
           <caption className="ks-hidden">{title}</caption>
           <thead>
             <tr>

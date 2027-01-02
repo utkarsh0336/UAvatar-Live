@@ -16,6 +16,13 @@ def sign_rule(school_id: object) -> dict | None:
     return gate.once(f"sign {school_id}", look) or None
 
 
+def models() -> dict[str, str]:
+    """Which models answer, speak, draw and recognise, by what they do: {"answers", "search", "ear en", "voice en", ..., "face", "pictures", "drawings", "camera"}. "none": nothing is set.
+    safety/starts.py asks at every start and writes into the log which of them are others than the last time. Never a key and never an address."""
+    from . import engines
+    return engines.chosen()
+
+
 def drop_duty(c: psycopg.Connection, person_id: object) -> None:
     """Somebody is no longer of the office: a role of the school's own goes with the rights."""
     c.execute("delete from um.duty_of where person_id = %s", (str(person_id),))

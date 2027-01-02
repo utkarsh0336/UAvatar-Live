@@ -12,7 +12,8 @@
 .lc-pills { display: flex; flex-wrap: wrap; gap: var(--uav-s-1); }
 .lc-actions { display: flex; flex-wrap: wrap; gap: var(--uav-s-2); }
 .lc-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--uav-s-5); align-items: start; }
-.lc-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--uav-s-2) var(--uav-s-5); margin: 0; }
+.lc-two > * { min-width: 0; }
+.lc-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--uav-s-2) var(--uav-s-5); margin: 0; }
 .lc-facts dt { color: var(--uav-muted); }
 .lc-facts dd { margin: 0; font-weight: var(--uav-fw-medium); }
 .lc-switches { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--uav-s-2); }
@@ -30,10 +31,11 @@
 .lc-head .uav-eyebrow:is(:lang(he), :lang(ar)) { text-transform: none; letter-spacing: normal; }
 .lc-total { display: flex; justify-content: flex-end; gap: var(--uav-s-5); font-size: var(--uav-fs-lg); font-weight: var(--uav-fw-semibold); padding-block-start: var(--uav-s-3); border-block-start: 2px solid var(--uav-ink); }
 .lc-number { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lc-facts .lc-number { white-space: normal; } /* "1 September 2026 – 31 August 2027" is wider than a phone with large letters */
 @media (max-width: 820px) {
   .lc-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lc-stat { padding: var(--uav-s-3) var(--uav-s-4); }
-  .lc-facts { grid-template-columns: 1fr; gap: var(--uav-s-1); }
+  .lc-facts { grid-template-columns: minmax(0, 1fr); gap: var(--uav-s-1); }
   .lc-facts dd { margin-block-end: var(--uav-s-2); }
 }
 /* An invoice on paper: only the invoice, without menu and buttons. */

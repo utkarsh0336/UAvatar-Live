@@ -119,7 +119,7 @@ function Students() {
             <>
               <p className="ac-note" role="status">{t("access.students.count", { n: rows.filter((r) => !same(r.settings, STANDARD)).length })}</p>
               <Table title={t("access.students.title")} rows={rows} rowKey={(r) => r.id} columns={[
-                { title: t("access.students.name"), cell: (r) => <b>{r.name}</b> },
+                { title: t("access.students.name"), cell: (r) => <b dir="auto">{r.name}</b> },
                 { title: t("access.part.captions"), cell: (r) => said.captions(r.settings) },
                 { title: t("access.text_size"), cell: (r) => (r.settings.text_size === 1 ? <span className="ac-muted">{t("access.said.standard")}</span> : percent(r.settings.text_size, language)) },
                 { title: t("access.said.contrast"), cell: (r) => yes(r.settings.contrast) },

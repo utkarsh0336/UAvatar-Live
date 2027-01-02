@@ -61,6 +61,7 @@ class Listener:
 _lock = threading.Lock()
 _bells: dict[str, set[Listener]] = {}  # by session
 _others: dict[str, list[Callable[[], None]]] = {}  # by session: who else hears the bell (bridge.py)
+on_open: list[Callable[[Person, str], None]] = []  # told when the big screen or the console of a class opens in this copy of the service (bridge.py)
 
 
 def ticket(person: Person, session: str, screen: str) -> str:
@@ -293,6 +294,9 @@ async def serve(socket: WebSocket, session_id: str, plain: str, after: int) -> N
         handed = room.read
         _ear.open()
         await socket.send_json({"n": 0, "kind": "hello", "data": {"screen": found.screen, "from": last}})
+        if found.screen != "student":
+            for tell in on_open:
+                loop.run_in_executor(None, tell, found.person, session_id)
         while last < handed and not gone.is_set():  # what the room had handed out before this screen came
             rows = await asyncio.to_thread(since, found.person, session_id, last, found.screen)
             for message in rows:

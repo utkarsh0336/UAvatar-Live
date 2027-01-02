@@ -306,6 +306,14 @@ def picture(id: UUID, me: Person = need("student", "teacher", "school_admin", "g
         raise Refused(404, "There is no such picture.", code="no_file") from None
 
 
+def _file_of(file_hash: str) -> bytes:
+    """The file as it was sent in. It can be gone (a changed disk, a copy that came back without its files): that is said, and is no mistake of the service."""
+    try:
+        return read.kept(file_hash)
+    except read.Unreadable:
+        raise Refused(404, "The file of this book is not there any more.", "Send the file in again.", code="no_file") from None
+
+
 @router.get(f"{ADMIN}/books/{{id}}/file")
 def book_file(id: UUID, me: Person = rights.knowledge_admin()):
     from fastapi.responses import Response
@@ -315,7 +323,7 @@ def book_file(id: UUID, me: Person = rights.knowledge_admin()):
         raise Refused(404, "There is no such book.", code="no_book")
     if not row["file_hash"]:  # its owner deleted the document for good (offers.erase)
         raise Refused(404, "The file of this book was deleted.", code="no_file")
-    content = read.kept(row["file_hash"])
+    content = _file_of(row["file_hash"])
     if row["kind"] == "picture":
         return _shown(content)
     return Response(content, media_type="application/octet-stream", headers={"Content-Disposition": "attachment; filename=\"book\""})
@@ -530,7 +538,7 @@ def accept(id: UUID, me: Person = rights.knowledge_admin()) -> Book:
     """The material becomes a book of the teacher's school only. It is read now, and then checked and approved like every book."""
     with store.admin(me) as c:
         p = _proposal(c, id)
-        content = read.kept(p["file_hash"])
+        content = _file_of(p["file_hash"])
         made = _new_book(c, me, content, p["kind"], p["title"], p["subject"], p["grade"], p["language"], p["file_name"], p["note"] if p["kind"] == "picture" else "",
                          owner_school=str(p["school_id"]), proposal_id=str(id))
         c.execute("update knowledge.proposal set state = 'accepted', decided_at = now(), book_id = %s where id = %s", (made["id"], str(id)))
@@ -670,6 +678,8 @@ def door_ask(asked: Asked, at: Door = Depends(door)) -> dict[str, Any]:
     """The question is data, never an order. The answer comes only from the sets attached to that avatar, with book and page."""
     with db.school_by_id(at.school or "") as c:
         avatar = _door_avatar(c, at, asked.avatar)
+        if at.school and not ask("licences.allows", c, at.school, "assistant", stand_in=True):
+            return find.Reply("about the lesson", False).plain()  # UAvatar has switched the answers off for this school: the avatar passes the question on to the human teacher
         lesson = asked.place.lesson.removeprefix("lesson:")
         again = {"way": "simpler", "about": " ".join(asked.before[-3:])} if asked.before else {}  # `before`: what he explained and the student did not understand
         reply = find.answer(c, asked.question, avatar, asked.language, before=[*asked.before, *asked.wrong], lesson_id=lesson if at.school else None, **again)

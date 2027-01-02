@@ -14,6 +14,39 @@ const STOP = "a[href], button, input, select, textarea, summary, [tabindex]";
 /** Everything in here that the Tab key reaches, in its order. */
 const stops = (root: Element) => [...root.querySelectorAll<HTMLElement>(STOP)].filter((e) => e.tabIndex >= 0 && !e.matches(":disabled") && e.checkVisibility());
 const words = (e: Element | null) => e?.textContent ?? "";
+/**
+ * `ref={scrollStop}`: a part that scrolls and has nothing in it to press is a stop of the Tab key itself as long as it does not fit, or its end is out of reach without a mouse (WCAG 2.1.1).
+ * Chrome does that by itself, Safari does not.
+ */
+export const scrollStop = (box: HTMLElement | null) => {
+  if (!box) return;
+  const look = () => {
+    const needed = box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY) && !stops(box).length;
+    if (needed !== (box.tabIndex === 0)) needed ? (box.tabIndex = 0) : box.removeAttribute("tabindex");
+  };
+  const sizes = new ResizeObserver(look), parts = () => [box, ...box.children].forEach((x) => sizes.observe(x)), more = new MutationObserver(() => (parts(), look()));
+  parts();
+  more.observe(box, { childList: true, subtree: true });
+  return () => (sizes.disconnect(), more.disconnect());
+};
+/**
+ * `ref={cards}` on a table: on a phone, and wherever it is wider than its place (large letters, letters further apart), each row stands as a card (kit.css, `data-cards`).
+ * It is measured and not guessed from the width of the screen: with text of 150 % on a computer the page was up to 525 px too wide.
+ */
+export const cards = (table: HTMLTableElement | null) => {
+  const place = table?.parentElement;
+  if (!table || !place) return;
+  const look = () => {
+    table.removeAttribute("data-cards");
+    const s = getComputedStyle(place), room = place.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    table.toggleAttribute("data-cards", window.innerWidth <= 820 || table.offsetWidth > room + 1);
+  };
+  const sizes = new ResizeObserver(look);
+  look();
+  sizes.observe(place);
+  sizes.observe(table);
+  return () => sizes.disconnect();
+};
 let timer = 0;
 /** For three seconds: when this one goes, the focus goes to the new heading if the window or the page has one now (the next step, the next question), else to what stands at its place. */
 function hold(it: HTMLElement, root: Element) {

@@ -974,7 +974,8 @@ def test_the_report_of_the_day_goes_up_by_itself_in_the_evening(client, as_, mad
     with db.pool().connection() as c:
         c.execute("delete from reports.sent where day = %s", (day,))
         at = lambda clock: c.execute("select (%s::date + %s::time) at time zone 'Asia/Jerusalem' as at", (day, clock)).fetchone()["at"]  # noqa: E731
-        early, late = at("17:50"), at("18:10")
+        at_dawn, early, late = at("06:00"), at("17:50"), at("18:10")
+    evening.look(at_dawn)  # what was missed on the day before is made up for first (test_evening.py); from here on it is about this day alone
     assert evening.look(early) == 0
     for who in ("teacher@haifa", "student1@haifa"):
         assert client.put("/reports/evening", headers=as_(who), json={"at": "19:00", "on": True}).status_code == 403

@@ -105,10 +105,17 @@ def details(language: str, detail: dict, clock: tzinfo = UTC) -> list[dict[str, 
     return [{"key": key(language, k), "value": said} for k, v in _in_order(detail) if (said := _moment(language, v, clock) if k == "at" else value(language, v, k)) != ""]
 
 
-def about(language: str, target: str, name: str, an_id: bool) -> str:
-    """Whom or what a line is about: the name, or the words of a target like "day teacher 2026-12-27"."""
+# What never had a name: a report to UAvatar, a request (to look into the school, to train), a moved day. What happened says it all there; "name not known here" would look like a loss.
+NO_NAME = re.compile(r"um\.(help_\w+|access_answered)|safety\.(looked|look_ended)|masters\.day_\w+|training\.answered")
+
+
+def about(language: str, target: str, name: str, an_id: bool, kind: str = "") -> str:
+    """Whom or what a line is about: the name, or the words of a target like "day teacher 2026-12-27". `kind`: what happened; its part can have words of its own for a target:
+    "down" is a movement in `lead.added`, and a service that stands still elsewhere."""
     if name or an_id:
-        return name or say(language, "safety.log.gone")
+        return name or ("" if NO_NAME.fullmatch(kind) else say(language, "safety.log.gone"))
+    if own := say(language, f"safety.value.{kind.split('.')[0]}.{target}"):
+        return own
     return " ".join(value(language, w) for w in target.split(" ")) if re.fullmatch(r"([a-z_]+ )+\d{4}-\d\d-\d\d", target) else value(language, target)
 
 

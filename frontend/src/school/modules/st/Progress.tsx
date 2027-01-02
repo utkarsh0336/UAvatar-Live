@@ -3,7 +3,7 @@ import { useCall } from "../../kit/api";
 import type { IcName } from "../../kit/icons";
 import type { Me } from "../../kit/pages";
 import { Badge, Btn, Cards, Ic, Line, Lines, Link, None, Note, Page, Sheet, Tile } from "../../kit/simple";
-import { subjectName, useTexts } from "../../kit/texts";
+import { comma, subjectName, useTexts } from "../../kit/texts";
 import { Busy, Wrong } from "../../kit/ui";
 import { Subject, waits, type Quiz } from "./parts";
 
@@ -116,7 +116,7 @@ function Curve({ points, label, say }: { points: { day: string; share: number }[
   const { date } = useTexts();
   const x = (i: number) => 52 + (i * 446) / (points.length - 1), y = (share: number) => 14 + (1 - share) * 160, line = points.map((p, i) => `${x(i)} ${y(p.share)}`).join("L"), last = points.length - 1;
   return (
-    <svg className="st-curve" viewBox="0 0 510 208" role="img" aria-label={`${label}. ${points.map(say).join(", ")}`}>
+    <svg className="st-curve" viewBox="0 0 510 208" role="img" aria-label={`${label}. ${points.map(say).join(comma())}`}>
       {[0, 0.5, 1].map((v) => <g key={v}><path d={`M52 ${y(v)}H498`} className="st-curve__grid" /><text x="44" y={y(v) + 5} textAnchor="end">{v * 100} %</text></g>)}
       <path d={`M${line}L${x(last)} ${y(0)}L${x(0)} ${y(0)}Z`} className="st-curve__area" />
       <path d={`M${line}`} className="st-curve__line" />

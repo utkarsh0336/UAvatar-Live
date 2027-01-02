@@ -17,7 +17,7 @@ import now/now.caddy
 		route {
 			# What belongs to one lesson goes always to the same copy of the service: it keeps the live voice, the face and the teacher's own board of this lesson in its memory
 			request_header -X-School-Lesson
-			@lesson path_regexp lesson ^/(?:classroom/(?:sessions|live)|camera/(?:sessions|attention))/([0-9a-f-]{36})
+			@lesson path_regexp lesson ^/(?:classroom/(?:sessions|live)|camera/(?:sessions|attention)|online/sessions)/([0-9a-f-]{36})
 			request_header @lesson X-School-Lesson {re.lesson.1}
 			reverse_proxy {
 				import copies
@@ -31,6 +31,15 @@ import now/now.caddy
 				flush_interval -1
 				stream_close_delay 30s
 			}
+		}
+	}
+
+	# LiveKit, when it is switched on (compose.yml, profile `line`): only the way in of a browser. The calls that make and end rooms are for the service alone, inside
+	handle_path /school-line/* {
+		route {
+			@come path /rtc /rtc/*
+			reverse_proxy @come line:7880
+			respond 404
 		}
 	}
 

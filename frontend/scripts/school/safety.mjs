@@ -67,13 +67,13 @@ await step(office, "office sees what is unusual", async () => {
 await step(office, "office sees the lines of it", async () => {
   await office.locator("li", { hasText: "wrong sign-ins" }).getByRole("button", { name: "Show these lines" }).click();
   await office.getByText("7 lines fit").waitFor();
-  need((await office.locator(".sf-lines tbody tr").count()) === 7, "not seven lines");
+  need((await office.locator(".sy-log tbody tr").count()) === 7, "not seven lines");
 });
 await step(office, "office searches and saves the file", async () => {
   await office.getByRole("button", { name: "Show all" }).click();
   await office.getByLabel("Part of the platform").selectOption("masters");
   await office.getByRole("button", { name: "Search" }).click();
-  await office.locator(".sf-lines tbody").getByText("Rights changed").first().waitFor();
+  await office.locator(".sy-log tbody").getByText("Rights changed").first().waitFor();
   if (LOOK_ONLY) return; // the export itself writes a line into the log
   const [file] = await Promise.all([office.waitForEvent("download"), office.getByRole("button", { name: "Save as a file" }).click()]);
   need(/^audit-log-school-.*\.csv$/.test(file.suggestedFilename()), file.suggestedFilename());
@@ -107,7 +107,7 @@ if (!LOOK_ONLY) await step(office, "office says yes and it is gone", async () =>
 });
 if (!LOOK_ONLY) await step(office, "the log says so", async () => {
   await office.getByRole("tab", { name: "What happened" }).click();
-  await office.locator(".sf-lines tbody").getByText("Old data deleted").first().waitFor();
+  await office.locator(".sy-log tbody").getByText("Old data deleted").first().waitFor();
 });
 
 for (const [language, whole, size] of [["he", "נבדק עכשיו", { width: 1366, height: 768 }], ["ar", "تم الفحص الآن", { width: 390, height: 844 }]]) {
@@ -115,8 +115,8 @@ for (const [language, whole, size] of [["he", "נבדק עכשיו", { width: 13
   await step(page, `the log in words, ${language}`, async () => {
     await page.goto(`${BASE}#/safety`);
     await page.getByText(whole).waitFor();
-    await page.locator(".sf-lines tbody tr").first().waitFor();
-    const said = await page.locator(".sf-lines tbody").innerText();
+    await page.locator(".sy-log tbody tr").first().waitFor();
+    const said = await page.locator(".sy-log tbody").innerText();
     const code = said.match(/\b(people|masters|safety|camera|student|report|session)[._ ][a-z_ ]+|\b(true|false|null)\b/);
     need(!code, `a code of the program: ${code?.[0]}`);
   });
@@ -127,7 +127,7 @@ await step(uavatar, "UAvatar sees its own log", async () => {
   await uavatar.goto(`${BASE}#/safety`);
   await uavatar.getByText(/wrong tries from one address/).waitFor();
   await uavatar.getByText(/What an avatar knows was changed/).first().waitFor();
-  await uavatar.locator(".sf-lines tbody tr").first().waitFor();
+  await uavatar.locator(".sy-log tbody tr").first().waitFor();
   need(!/Ruth Halevi|Tamar|Karim|S-[0-9A-Z]{4}-/.test(await uavatar.locator("main").innerText()), "a person of a school stands in UAvatar's own log"); // licences name the school: they are UAvatar's own work
 });
 await step(uavatar, "UAvatar looks what would go", async () => {

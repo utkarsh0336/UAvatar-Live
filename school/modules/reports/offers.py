@@ -8,6 +8,7 @@
     ask("reports.explanation", c, class_id, topic, language, stand_in=None)  the other explanation of a topic that the teacher approved for this class
     ask("reports.signs", c, stand_in=[])                    what the office may want to look at, class by class (the start page, module 17)
     ask("reports.plans_due", c, me, stand_in=0)             how many learning plans this teacher wanted to look at again by today (the bell, module 17)
+    ask("reports.evening_page", c, me, stand_in=0)          1: the short page of his last day has come and he has not opened it (the bell, module 17)
     ask("reports.ideas", c, me, stand_in=0)                 how many ideas wait for this teacher (the bell and the start page, module 17)
 """
 from __future__ import annotations
@@ -22,7 +23,7 @@ import psycopg
 
 from school.people import Person
 
-from . import build, compare, count, plan
+from . import build, compare, count, evening, plan
 from . import ideas as found
 from . import teach as teaching
 
@@ -54,6 +55,10 @@ def plans_due(c: psycopg.Connection, me: Person) -> int:
     from school import rights
 
     return len(plan.due_plans(c, me, rights.classes(c, me)))
+
+
+def evening_page(c: psycopg.Connection, me: Person) -> int:
+    return evening.waiting(c, me)
 
 
 def export_person(c: psycopg.Connection, person_id: object) -> dict:

@@ -3,7 +3,7 @@ import { useCall } from "../../kit/api";
 import type { Me } from "../../kit/pages";
 import { go } from "../../kit/router";
 import { Badge, Btn, Cards, Ic, None, Note, Page, Sheet, Stage, Tall, Tile, Views } from "../../kit/simple";
-import { subjectName, useTexts } from "../../kit/texts";
+import { comma, subjectName, useTexts } from "../../kit/texts";
 import { Busy, tell, Wrong } from "../../kit/ui";
 import { Said } from "../classroom/offers";
 import { useLine } from "../box/offers";
@@ -65,7 +65,7 @@ function InShort({ thing }: { thing: Thing }) {
 function OneThing({ thing: x, saved, keep, drop }: { thing: Thing; saved: boolean; keep: () => void; drop: () => void }) {
   const { t } = useTexts();
   const day = useDay(), voice = useVoice(x.language), [plays, setPlays] = useState(false), pieces = piecesOf(x.steps), close = () => go("/st/things");
-  const sub = [x.subject && subjectName(t, x.subject), day(x.day, new Date().toLocaleDateString("sv"))].filter(Boolean).join(", ");
+  const sub = [x.subject && subjectName(t, x.subject), day(x.day, new Date().toLocaleDateString("sv"))].filter(Boolean).join(comma());
   if (plays) return <Sheet title={x.title} sub={sub} width={620} onClose={close}><Walk pieces={pieces} say={voice.reads ? voice.say : undefined} end={t("st.walk.got")} onEnd={() => setPlays(false)} /></Sheet>;
   return (
     <Sheet title={x.title} sub={sub} width={600} onClose={close} foot={<><Btn icon={saved ? "bin" : "download"} onClick={saved ? drop : keep}>{t(saved ? "st.things.remove" : "st.things.save")}</Btn><Btn kind="primary" icon="play" onClick={() => setPlays(true)}>{t("st.things.play")}</Btn></>}>

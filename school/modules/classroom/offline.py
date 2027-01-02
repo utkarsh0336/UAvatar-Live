@@ -131,7 +131,7 @@ def _ready(c: psycopg.Connection, me: Person, s: dict, text: str, picture: str) 
     sends what he kept does not wait for an AI that thinks."""
     from . import api, teacher
 
-    if picture in ("again", "slower", "help"):
+    if picture in ("again", "slower", "help") or not api.he_answers(c, me.school_id):
         return {}
     try:
         row = api.find(c, me, s["id"])

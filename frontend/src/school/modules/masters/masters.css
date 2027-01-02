@@ -33,8 +33,8 @@
 .ms-chips li { display: inline-flex; align-items: center; gap: var(--uav-s-1); padding-inline: var(--uav-s-3) var(--uav-s-1); border-radius: var(--uav-r-pill); background: var(--uav-violet-50); color: var(--uav-violet-900); }
 .ms-danger-zone { display: grid; gap: var(--uav-s-2); justify-items: start; margin-block-start: var(--uav-s-4); padding-block-start: var(--uav-s-4); border-block-start: 1px solid var(--uav-border); }
 
-.ms-week { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--uav-s-3); }
-.ms-day h3 { font-size: var(--uav-fs-md); padding-block-end: var(--uav-s-2); margin-block-end: var(--uav-s-2); border-block-end: 2px solid var(--uav-violet-100); }
+.ms-week { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(160px, 10rem)), 1fr)); gap: var(--uav-s-3); }
+.ms-day h2 { font-size: var(--uav-fs-md); padding-block-end: var(--uav-s-2); margin-block-end: var(--uav-s-2); border-block-end: 2px solid var(--uav-violet-100); }
 .ms-day ol { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--uav-s-2); }
 .ms-lesson { display: grid; gap: 2px; width: 100%; min-height: 48px; padding: var(--uav-s-2) var(--uav-s-3); text-align: start; font: inherit; color: var(--uav-ink); background: var(--uav-violet-50);
   border: 1px solid var(--uav-violet-100); border-inline-start: 4px solid var(--uav-violet-700); border-radius: var(--uav-r-md); cursor: pointer; }

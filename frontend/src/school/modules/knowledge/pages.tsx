@@ -189,9 +189,9 @@ function Avatars({ changed, tryWith }: { changed: () => void; tryWith: (avatar: 
               <div className="kn-avatar__top">
                 <span className="kn-avatar__face" aria-hidden="true">{a.name.slice(0, 1)}</span>
                 <div>
-                  <h2 id={`kn-a-${a.avatar}`}>{a.name} <span className="kn-muted">· {t("knowledge.ai")}</span></h2>
+                  <h2 id={`kn-a-${a.avatar}`}><bdi>{a.name}</bdi> <span className="kn-muted">· {t("knowledge.ai")}</span></h2>
                   <p className="kn-muted">{a.maker_stand_in ? t("knowledge.avatars.maker_stand_in") : t("knowledge.avatars.maker", { maker: a.maker || t("knowledge.avatars.unknown") })}</p>
-                  <p className="kn-muted">{a.schools.length ? t("knowledge.avatars.schools", { schools: a.schools.join(", ") }) : t("knowledge.avatars.no_school")}</p>
+                  <p className="kn-muted">{a.schools.length ? t("knowledge.avatars.schools", { schools: "\u0001" }).split("\u0001").flatMap((x, i) => (i ? [<bdi key={i}>{a.schools.join(", ")}</bdi>, x] : [x])) /* names keep their own language */ : t("knowledge.avatars.no_school")}</p>
                 </div>
               </div>
               {a.sets.length ? (
@@ -199,7 +199,7 @@ function Avatars({ changed, tryWith }: { changed: () => void; tryWith: (avatar: 
                   {a.sets.map((s) => (
                     <li key={s.id}>
                       <div>
-                        <b>{s.name}</b> <Pill>{`v${s.version}`}</Pill>
+                        <b dir="auto">{s.name}</b> <Pill>{`v${s.version}`}</Pill>
                         <p className="kn-muted">{t("knowledge.set.line", { subject: subjectName(t, s.subject), grade: s.grade, language: t(`knowledge.lang.${s.language}`) })} · {t("knowledge.books_pages", { books: s.books, pages: s.pages })}</p>
                       </div>
                       <Button kind="ghost" small onClick={() => takeAway(a.avatar, s.id)} aria-label={t("knowledge.avatars.take_away_from", { set: s.name, avatar: a.name })}>{t("knowledge.avatars.take_away")}</Button>
@@ -483,7 +483,7 @@ function Sets({ changed }: { changed: () => void }) {
           return (
             <section key={s.id} className="ks-card" aria-labelledby={`kn-s-${s.id}`}>
               <div className="kn-set__top">
-                <h2 id={`kn-s-${s.id}`}>{s.name} <Pill>{`v${s.version}`}</Pill></h2>
+                <h2 id={`kn-s-${s.id}`}><bdi>{s.name}</bdi> <Pill>{`v${s.version}`}</Pill></h2>
                 <Button small onClick={() => call("POST", `/knowledge/admin/sets/${s.id}/version`).then(done, setWrong)}>{t("knowledge.sets.next_version")}</Button>
               </div>
               <p className="kn-muted">{t("knowledge.set.line", { subject: subjectName(t, s.subject), grade: s.grade, language: t(`knowledge.lang.${s.language}`) })}</p>
@@ -727,13 +727,13 @@ function Material({ me }: { me: Me }) {
         {known && !known.length && <Empty />}
         {known?.map((a) => (
           <div key={a.avatar} className="kn-known">
-            <b>{a.name} <span className="kn-muted">· {t("knowledge.ai")}</span></b>
+            <b><bdi>{a.name}</bdi> <span className="kn-muted">· {t("knowledge.ai")}</span></b>
             {a.sets.length ? (
               <ul className="kn-list">
                 {a.sets.map((s) => (
                   <li key={`${s.name}${s.version}`}>
                     <div>
-                      <b>{s.name}</b> <Pill>{`v${s.version}`}</Pill>
+                      <b dir="auto">{s.name}</b> <Pill>{`v${s.version}`}</Pill>
                       <p className="kn-muted">{t("knowledge.set.line", { subject: subjectName(t, s.subject), grade: s.grade, language: t(`knowledge.lang.${s.language}`) })}</p>
                       <p className="kn-muted" dir="auto">{(s.books ?? []).join(", ")}</p>
                     </div>

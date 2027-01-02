@@ -768,5 +768,16 @@
   "safety.what.session.language": "تم اختيار لغة الدرس",
   "safety.what.lesson.words_read": "قرأ متحدّث باللغة درسًا بلغة أخرى",
   "safety.what.lesson.words_changed": "تم تغيير نص درس بلغة أخرى",
-  "safety.key.right": "كل شيء صحيح"
+  "safety.key.right": "كل شيء صحيح",
+  "safety.value.lead.to_board": "الالتفات إلى اللوح",
+  "safety.value.lead.up": "رفع الذراع",
+  "safety.value.lead.down": "خفض الذراع",
+  "safety.value.lead.point": "الإشارة إلى الجانب",
+  "safety.value.lead.back": "النظر إلى الخلف",
+  "safety.value.lead.step_aside": "خطوة جانبًا",
+  "safety.value.lead.step_back": "خطوة إلى المكان",
+  "safety.value.lead.go_to_board": "الذهاب إلى اللوح",
+  "safety.value.lead.leave_board": "الابتعاد عن اللوح",
+  "safety.what.report.evening_made": "أُنشئ تقرير اليوم تلقائيًا",
+  "safety.value.evening": "صفحة قصيرة عن يومه"
 }

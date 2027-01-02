@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { call, useCall } from "../../kit/api";
 import type { IcName } from "../../kit/icons";
 import { Badge, Btn, Cards, Fold, Ic, Line, Lines, Link, Note, OnOff, Page, Quiet, Say, Sheet, Steps, Tag, type Kind } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, TextInput, Wrong } from "../../kit/ui";
 import { Small, Thing, useDo, type Overview } from "./bits";
 
@@ -49,7 +49,7 @@ function OneEngine({ engine: e, name, state, onClose, replace }: { engine: Engin
       {state && <Say kind={works ? "good" : "off"}>{t(works ? "um.i.runs" : "um.i.not_here")}</Say>}
       <Lines>{e.used.map((m, i) => <Line key={m.name} icon={i ? "plus" : "check"} name={name(m)} sub={t(`um.i.${e.key}_${i ? "second" : "first"}`)} />)}</Lines>
       {e.key === "mind" && <TryMind />}
-      <Lines><Fold icon="server" label={t("um.i.where")} value={[...new Set(e.used.map((m) => t(`um.i.at_${m.where}`)))].join(", ")} /><Fold icon="shield" label={t("um.i.rules")} value={t(`um.i.${e.key}_rule`)} /></Lines>
+      <Lines><Fold icon="server" label={t("um.i.where")} value={[...new Set(e.used.map((m) => t(`um.i.at_${m.where}`)))].join(comma())} /><Fold icon="shield" label={t("um.i.rules")} value={t(`um.i.${e.key}_rule`)} /></Lines>
       <Link href="/um/health">{t("um.i.health")}</Link>
     </Sheet>
   );
@@ -63,7 +63,7 @@ function TryMind() {
       <TextInput label={t("um.i.try")} value={question} maxLength={300} placeholder={t("um.i.try_like")} onChange={(e) => setQuestion(e.target.value)} />
       <Btn kind="soft" type="submit" busy={busy} disabled={question.trim().length < 3}>{t("um.i.ask")}</Btn>
       {no && <Wrong error={no} />}
-      {said && <Note kind={said.sure ? "good" : "off"} icon="chat" title={said.sentences.join(" ")}>{said.sources.join(", ")}</Note>}
+      {said && <Note kind={said.sure ? "good" : "off"} icon="chat" title={said.sentences.join(" ")}>{said.sources.join(comma())}</Note>}
     </form>
   );
 }
@@ -86,7 +86,7 @@ function Camera({ models, schools, onClose }: { models: Model[]; schools: Overvi
     <Sheet title={t("um.i.camera")} sub={t("um.i.camera_sub")} lead={<Badge icon="cam" size={52} />} onClose={onClose} foot={<Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn>}>
       <Note icon="lock" title={t("um.i.no_faces")}>{t("um.i.no_faces_sub")}</Note>
       <Lines label={t("um.i.which")}>{schools.map((s) => <CameraOf key={s.id} id={s.id} name={s.name} />)}</Lines>
-      <Quiet>{models.map((m) => m.name).join(", ")}</Quiet>
+      <Quiet>{models.map((m) => m.name).join(comma())}</Quiet>
     </Sheet>
   );
 }

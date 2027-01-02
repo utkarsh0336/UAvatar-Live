@@ -153,7 +153,7 @@ def test_the_way_through_the_server_in_front():
     assert set(re.findall(r"^\s+import (\w+)$", text, re.M)) == set(re.findall(r"^\((\w+)\)", changing, re.M)) == {"copies", "pages"}
     lesson = re.search(r"path_regexp lesson (\S+)", text)[1]
     sid = "0190b7a2-0000-7000-8000-000000000001"
-    for path in (f"/classroom/sessions/{sid}", f"/classroom/sessions/{sid}/do", f"/classroom/live/{sid}", f"/camera/sessions/{sid}", f"/camera/attention/{sid}"):
+    for path in (f"/classroom/sessions/{sid}", f"/classroom/sessions/{sid}/do", f"/classroom/live/{sid}", f"/camera/sessions/{sid}", f"/camera/attention/{sid}", f"/online/sessions/{sid}/door"):
         assert re.search(lesson, path)[1] == sid, path
     for path in ("/classroom/ticket", "/people/sign-in", f"/learning/quizzes/{sid}"):
         assert not re.search(lesson, path), path
@@ -162,6 +162,31 @@ def test_the_way_through_the_server_in_front():
     assert "/pages/b2/headers.caddy" in changing and changing.index("/pages/b2/site") < changing.index("/pages/a1/site")
     assert f"unix//run/caddy/admin.sock" in text and "unix//run/caddy/admin.sock" in read("server.py") and "/run/caddy:" in read("compose.yml")
     assert "a1" not in tool.now_caddy(["x:1"], "b2", "")
+
+
+def test_the_other_line_is_off_and_gives_nothing_away(compose, tmp_path):
+    """LiveKit (docs/school/papers/ONLINE.md) starts only by its own word; from outside a browser reaches the way in and nothing else, and no room comes up by itself."""
+    assert "line" not in compose["services"]
+    assert not any("livekit" in json.dumps(s).lower() for s in compose["services"].values())
+    for name in ("service.env", "keeper.env", "database_password", "line-server.env"):
+        (tmp_path / name).write_text("A=b\n", "utf-8")
+    done = subprocess.run(["docker", "compose", "-f", str(HERE / "compose.yml"), "--profile", "line", "config", "--format", "json"], capture_output=True, text=True, encoding="utf-8",
+                          env=os.environ | {"SCHOOL_HOST": "school.example.com", "SCHOOL_SETTINGS": tmp_path.as_posix(), "SCHOOL_BACKUP_PLACE": "/mnt/second"})
+    assert done.returncode == 0, done.stderr
+    one = json.loads(done.stdout)["services"]["line"]
+    assert one["read_only"] and one["cap_drop"] == ["ALL"] and one["user"] == "10003:10003" and "no-new-privileges:true" in one["security_opt"] and int(one["mem_limit"]) > 0
+    assert {(p["published"], p["protocol"]) for p in one["ports"]} == {("7881", "tcp"), ("7882", "udp")}, "7880 makes and ends rooms: it stays inside"
+    assert [v["target"] for v in one["volumes"]] == ["/etc/livekit.yaml"]
+    said = read("livekit.yaml")
+    assert re.search(r"^  auto_create: false", said, re.M) and re.search(r"^port: 7880", said, re.M) and not re.search(r"^keys:", said, re.M)
+    way = re.search(r"handle_path /school-line/\* \{.*?\n\t\}", read("Caddyfile"), re.S)[0]
+    assert re.search(r"@come path /rtc /rtc/\*\s+reverse_proxy @come line:7880\s+respond 404", way) and "twirp" not in way
+    from_service = (REPO / "school/modules/online/livekit.py").read_text("utf-8") + (REPO / "school/modules/online/line.py").read_text("utf-8")
+    for file in ("line.env.example", "line-server.env.example"):
+        for line in read(file).splitlines():
+            assert line.startswith("#") or re.fullmatch(r"[A-Z_]+=", line), f"{file}: only names, never a value"
+    for name in re.findall(r"^([A-Z_]+)=", read("line.env.example"), re.M):
+        assert name.removeprefix("LIVEKIT_") in from_service, name
 
 
 def test_the_headers_fit_the_pages(tmp_path):

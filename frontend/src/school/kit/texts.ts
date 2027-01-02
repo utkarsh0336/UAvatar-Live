@@ -38,6 +38,9 @@ export function setLanguage(code: Language) {
   listeners.forEach((l) => l());
 }
 
+/** Between two parts of a row of names or facts: "8A, Monday", and in Arabic "8A، الاثنين". */
+export const comma = () => (language === "ar" ? "، " : ", ");
+
 /** The simple mode of module 8 (PDF A1.4): simpler words wherever a module has given them, as `<key>.simple` in its texts. */
 let simple = false;
 export function setSimpleWords(on: boolean) {

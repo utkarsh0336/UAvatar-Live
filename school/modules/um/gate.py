@@ -32,7 +32,7 @@ OF = {"school_admin": "sm", "teacher": "te", "student": "st"}
 CALLS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
     ("/licences", ("plans",), ("dash", "schools")), ("/people/schools", ("schools",), ("dash", "plans")), ("/um/schools", ("schools",), ("dash", "plans", "langs", "users")), ("/um/asks", ("schools",), ()), ("/um/helps", ("schools",), ("dash",)),
     ("/um/staff", ("users",), ()), ("/um/access", ("users",), ()), ("/um/languages", ("langs",), ()), ("/um/ai", ("ai",), ()), ("/studio", ("avatar",), ("ai",)),
-    ("/knowledge/admin/try", ("know", "ai"), ()), ("/knowledge/admin", ("know",), ("ai",)), ("/links", ("links",), ()), ("/machines", ("health",), ("dash", "ai")), ("/acceptance", ("health",), ()),
+    ("/knowledge/admin/try", ("know", "ai"), ()), ("/knowledge/admin", ("know",), ("ai",)), ("/links", ("links",), ()), ("/machines", ("health",), ("dash", "ai")), ("/acceptance", ("health",), ()), ("/online", ("health",), ("dash",)),
     ("/safety/copies", ("health",), ("dash", "audit")), ("/safety/map", TABS["um"], ()), ("/safety", ("audit",), ("health",)),
 ]
 # The same for the office of a school: the pages are the rights of a role of its own ("changes" and "sees"). What is not named here is closed for such a role, so that a new call is never open by mistake.
@@ -150,13 +150,15 @@ def in_plan(me: Person, method: str, address: str) -> None:
     """The functions of a plan (module 12), asked in one place for every call of a school."""
     if address.split("/")[1:2] not in (["reports"], ["box"], ["studio"]):  # most calls cost nothing here; test_licences.py compares the list
         return
-    part = "/".join(address.split("/")[:3])
+    call = offers.ask("licences.call_of", method, address, stand_in=None)
+    if call is None:
+        return
 
     def look() -> dict:
         with db.school_by_id(me.school_id) as c:
             no = offers.ask("licences.closed_call", c, me.school_id, method, address, stand_in=None)
             return {"no": no[0] if no else ""}
-    if no := once(f"plan {me.school_id} {method} {part}", look)["no"]:
+    if no := once(f"plan {me.school_id} {call[0]} {call[1]}", look)["no"]:  # not by the address: two calls of a box stand beside each other there, and only one of them is closed
         raise Refused(403, *NO_PLAN[no], code=no)
 
 

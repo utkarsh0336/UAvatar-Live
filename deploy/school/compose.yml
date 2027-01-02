@@ -14,7 +14,9 @@ x-safe: &safe
 x-service: &service
   <<: *safe
   user: "10001:10001"
-  env_file: ["${SCHOOL_SETTINGS:?the folder with the settings, such as /etc/school}/service.env"]
+  env_file:
+    - ${SCHOOL_SETTINGS:?the folder with the settings, such as /etc/school}/service.env
+    - {path: "${SCHOOL_SETTINGS}/line.env", required: false} # only with the other line for his picture (docs/school/papers/ONLINE.md)
   environment: &settings
     SCHOOL_LIVE: "1"
     SCHOOL_HOST: ${SCHOOL_HOST:?the name of this server, such as school.example.com}
@@ -111,6 +113,19 @@ services:
     mem_limit: 128m
     restart: "no"
     profiles: [tool]
+
+  line: # LiveKit, which passes his picture on to many screens. OFF: it starts only with `--profile line` (docs/school/papers/ONLINE.md). Never tried on a server. There is no program beside it that could record
+    <<: *safe
+    image: ${SCHOOL_LINE_IMAGE:-livekit/livekit-server:v1.9}
+    user: "10003:10003"
+    command: ["--config", "/etc/livekit.yaml"]
+    env_file: [{path: "${SCHOOL_SETTINGS}/line-server.env", required: false}] # not required, so that a server without LiveKit never misses it
+    volumes: ["./livekit.yaml:/etc/livekit.yaml:ro"]
+    networks: [inside, outside]
+    ports: ["7881:7881/tcp", "7882:7882/udp"] # only picture and sound, encrypted; the way in and the calls of the service stay behind `front`
+    mem_limit: 1g
+    pids_limit: 200
+    profiles: [line]
 
   database:
     <<: *safe

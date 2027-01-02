@@ -144,7 +144,7 @@ export function SignIn({ done, practice, visit }: { done: () => void; practice?:
           <div>
             {MODULES.map(([mod, icon, fits]) => {
               const who = ways.people.filter(fits).sort((a, b) => Number(b.stand_in.endsWith("@cedar")) - Number(a.stand_in.endsWith("@cedar")))[0];
-              return who && <button key={mod} type="button" className="si-mod" data-mod={mod} onClick={() => as(who.stand_in)}><Ic name={icon} size={22} /><span>{t(`kit.mod.${mod}`)}</span></button>;
+              return who && <button key={mod} type="button" className="si-mod" data-mod={mod} onClick={() => as(who.stand_in)}><Ic name={icon} size={22} /><span><bdi>{t(`kit.mod.${mod}`)}</bdi></span></button>;
             })}
           </div>
           <Btn kind="ghost" small onClick={() => setOpen("people")}>{t("people.practice_all")}</Btn>

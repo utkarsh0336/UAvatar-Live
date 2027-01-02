@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { call } from "../../kit/api";
-import { Ask, Btn, Note, Quiet, Sheet } from "../../kit/simple";
+import { Ask, Btn, Note, Quiet, Say, Sheet } from "../../kit/simple";
 import { useTexts } from "../../kit/texts";
 import { Wrong, tell } from "../../kit/ui";
 import { useDo, type Locked, type StartCode } from "./office";
@@ -20,19 +20,23 @@ export function CodeSheet({ made, title, onClose }: { made: StartCode; title: st
   );
 }
 
-/** Password and access of one person: a new start code, and the end of the access. */
+/** Password and access of one person: a new start code, a stop at once (a stolen phone, a password that somebody saw), and the end of the access. */
 export function Access({ person, name, onCode, onGone }: { person: string; name: string; onCode: (made: StartCode) => void; onGone: () => void }) {
-  const { t } = useTexts(), { busy, wrong, run } = useDo(), [ask, setAsk] = useState(false);
+  const { t } = useTexts(), { busy, wrong, run } = useDo(), [ask, setAsk] = useState<"" | "stop" | "end">(""), [stopped, setStopped] = useState(false);
   const code = () => run(async () => onCode(await call<StartCode>("POST", `/people/accounts/${person}/start`)));
-  const end = () => run(() => call("POST", `/masters/people/${person}/left`, { on: new Date().toLocaleDateString("sv") })).then((ok) => (setAsk(false), ok && (tell(t("sm.acc.ended", { name })), onGone())));
+  const end = () => run(() => call("POST", `/masters/people/${person}/left`, { on: new Date().toLocaleDateString("sv") })).then((ok) => (setAsk(""), ok && (tell(t("sm.acc.ended", { name })), onGone())));
+  const stop = () => run(() => call("POST", `/people/accounts/${person}/stop`)).then((ok) => (setAsk(""), setStopped(!!ok)));
   return (
     <>
       <Wrong error={wrong} />
       <div className="sf-row sf-row--wrap">
         <Btn icon="key" busy={busy} onClick={code}>{t("sm.acc.new_code")}</Btn>
-        <Btn kind="warn" onClick={() => setAsk(true)}>{t("sm.acc.end")}</Btn>
+        <Btn icon="lock" busy={busy} disabled={stopped} onClick={() => setAsk("stop")}>{t("sm.acc.stop")}</Btn>
+        <Btn kind="warn" onClick={() => setAsk("end")}>{t("sm.acc.end")}</Btn>
       </div>
-      {ask && <Ask title={t("sm.acc.end_ask", { name })} yes={t("sm.acc.end")} onYes={end} onClose={() => setAsk(false)}>{t("sm.acc.end_what")}</Ask>}
+      <div role="status">{stopped && <Say kind="warn" icon="lock">{t("sm.acc.stopped", { name })}</Say>}</div>
+      {ask === "stop" && <Ask title={t("sm.acc.stop_ask", { name })} yes={t("sm.acc.stop_yes")} onYes={stop} onClose={() => setAsk("")}>{t("sm.acc.stop_what")}</Ask>}
+      {ask === "end" && <Ask title={t("sm.acc.end_ask", { name })} yes={t("sm.acc.end")} onYes={end} onClose={() => setAsk("")}>{t("sm.acc.end_what")}</Ask>}
     </>
   );
 }

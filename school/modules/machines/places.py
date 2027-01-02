@@ -14,7 +14,8 @@ the longest time and the time of silence, so a card ends too when this service i
 One thread in one copy of the service does the work (the lock LOCK in the database); every copy answers the questions of the classes. The row is written before the card is
 started and carries its name, so that a service that died in between finds its card again; a card without a row is stopped.
 
-A provider is four words (Provider). Here is only the stand-in: no card, no money, no network. The one of module 1 comes with the owner's yes for a run.
+A provider is four words (Provider). Here is the stand-in: no card, no money, no network. The real one is cards_modal.py: nobody can choose it before the owner's trial of a live
+class with one card has passed (trainer/gpu/class_try.py).
 """
 from __future__ import annotations
 
@@ -92,12 +93,12 @@ class StandIn:
         return {n: Card("ready", "practice") if time.time() - c["began"] >= self.start_s else Card("starting") for n, c in self._cards().items()}
 
 
-PROVIDERS: dict[str, Provider] = {"practice": StandIn()}
+PROVIDERS: dict[str, Provider] = {"practice": StandIn()}  # "modal" is added at the end of this file
 
 
 def there() -> dict[str, Provider]:
-    """A server has no stand-in: there a class either gets a real face or none."""
-    return {n: p for n, p in PROVIDERS.items() if practice() or not p.practice}
+    """A server has no stand-in: there a class either gets a real face or none. A real one that could not start a card (`can`) is not there either."""
+    return {n: p for n, p in PROVIDERS.items() if (practice() or not p.practice) and getattr(p, "can", lambda: True)()}
 
 
 # ---- what the classes ask
@@ -125,7 +126,13 @@ def face(school: object, session: UUID) -> dict:
             return {"state": "ready", "address": row["address"], "wait": 0}
         if row["state"] == "starting":
             return {"state": "starting", "address": "", "wait": max(1, round(provider.start_s - (datetime.now(UTC) - row["started_at"]).total_seconds()))}
-        return NONE | {"state": "waiting"}  # wait 0: nobody knows when another class ends
+        return NONE | {"state": "waiting"} | _why(m, rule)  # wait 0: nobody knows when another class ends
+
+
+def _why(m: psycopg.Connection, rule: dict) -> dict:
+    """What a class waits for, for the word at the door (module "online"): "limit": the money allows no card more now. "full": other classes have them all. Nothing: it is the next one."""
+    n = m.execute("select count(*) as n from machines.place where state in ('starting', 'ready', 'ending')").fetchone()["n"]
+    return {"why": "full"} if n >= rule["places"] else {"why": "limit"} if not _pays(rule, spent(m), n) else {}
 
 
 def _may_ask(m: psycopg.Connection, session: UUID, last: dict | None) -> bool:
@@ -298,3 +305,8 @@ WORK = Work()
 
 def old(m: psycopg.Connection, days: int) -> None:
     m.execute("delete from machines.place where state = 'ended' and ended_at < now() - make_interval(days => %s)", (days,))
+
+
+from .cards_modal import Modal  # noqa: E402 - it needs Card from above
+
+PROVIDERS["modal"] = Modal()

@@ -148,7 +148,7 @@ def take(me: Person, id: UUID, step: str, way: str, text: str) -> Answer:
             api.talk(c, row, praised=step)  # before he is asked for the sound: two right answers in the same second, and he praises once
         pace = voice.pace_of(c, row["trainer_id"])
     if loud:
-        parts = api.spoken_live(row, [{"text": said, "audio": "" if name else made["sayings"].get(said, ""), "expression": "big_smile" if right else ""}], pace)
+        parts = api.spoken_live(row, [{"text": said, "audio": "" if name else made["sayings"].get(said, ""), "expression": "big_smile" if right else ""}], pace, manner="warm" if right else "")
         with db.school(me) as c:
             now = api.find(c, me, id)
             loud = now["state"] == "running" and _still(made, i, api.clock(now).t)

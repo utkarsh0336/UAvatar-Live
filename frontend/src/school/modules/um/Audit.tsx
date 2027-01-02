@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { call, useCall } from "../../kit/api";
 import { Badge, Btn, Cards, Chips, Ic, Line, Lines, Link, Need, None, Note, Page, Part, Quiet, Say, Sheet, Tile, Views, type IcName, type Kind } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, Select, TextInput, Wrong } from "../../kit/ui";
 import { LogList, fetchFile, useHappened, type Happened } from "../safety/offers";
 import { Ends, Looks, waitsForUs, type Ending, type Look } from "./Ends";
@@ -87,7 +87,7 @@ function Incidents({ data, error, again, write, setWrite }: ReturnType<typeof us
         <Tile className="um-care-fill">
           <Part title={t("um.audit.went_wrong")} right={<Quiet>{t("um.audit.always_told")}</Quiet>} grow>
             <Lines label={t("um.audit.went_wrong")} grow={data.length > 3}>
-              {data.slice(0, all ? undefined : 8).map((i) => <Line key={i.id} lead={<Badge icon={i.closed_at ? "ok" : "alert"} kind={i.closed_at ? "good" : "warn"} />} name={i.words} sub={`${i.school || t("um.audit.all_schools")}, ${date(i.found_at, short)}`} right={<Say kind={i.closed_at ? "good" : "warn"}>{t(i.closed_at ? "um.audit.closed" : "um.audit.open")}</Say>} onClick={() => setOpen(i.id)} />)}
+              {data.slice(0, all ? undefined : 8).map((i) => <Line key={i.id} lead={<Badge icon={i.closed_at ? "ok" : "alert"} kind={i.closed_at ? "good" : "warn"} />} name={i.words} sub={`${i.school || t("um.audit.all_schools")}${comma()}${date(i.found_at, short)}`} right={<Say kind={i.closed_at ? "good" : "warn"}>{t(i.closed_at ? "um.audit.closed" : "um.audit.open")}</Say>} onClick={() => setOpen(i.id)} />)}
             </Lines>
             {data.length > 8 && !all && <div><Btn kind="ghost" icon="down" onClick={() => setAll(true)}>{t("um.audit.show_all")}</Btn></div>}
           </Part>
@@ -107,7 +107,7 @@ function OneIncident({ i, again, onClose }: { i: Incident; again: () => void; on
   const steps: [string, string | null][] = [["found", i.found_at], ["stopped", i.stopped_at], ["told", i.told_at], ["closed", i.closed_at]];
   const go = () => run(() => call("POST", `/safety/incidents/${i.id}/step`, { step: next, lesson: lesson.trim() }), t("um.audit.saved")).then((ok) => ok && (again(), next === "closed" && onClose()));
   return (
-    <Sheet title={i.words} sub={`${t(kindText(i.kind))}, ${i.school || t("um.audit.all_schools")}`} onClose={onClose} busy={busy}
+    <Sheet title={i.words} sub={`${t(kindText(i.kind))}${comma()}${i.school || t("um.audit.all_schools")}`} onClose={onClose} busy={busy}
       foot={next ? <><Btn onClick={onClose}>{t("um.audit.later")}</Btn><Btn kind="primary" icon="check" busy={busy} disabled={next === "closed" && !lesson.trim()} onClick={() => void go()}>{t(`um.audit.do.${next}`)}</Btn></> : <Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn>}>
       <Wrong error={no} />
       <Lines label={t("um.audit.steps")}>{steps.map(([key, done]) => <Line key={key} lead={<span className={`um-care-ring${done ? " is-done" : ""}`} aria-hidden="true">{done && <Ic name="check" size={20} weight={2.8} />}</span>} name={t(`um.audit.step.${key}`)} sub={at(done) ?? (key === next ? t(`um.audit.now.${key}`) : t("um.audit.not_yet"))} />)}</Lines>

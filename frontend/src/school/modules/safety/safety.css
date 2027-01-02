@@ -1,10 +1,10 @@
 /* The pages of module 14, in the look of the website. Only inline-start and inline-end: every page also works from right to left. */
-.sf-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--uav-s-3); }
-.sf-lines { scroll-margin-top: 90px; }
-.sf-lines:focus { outline: 0; } /* only "Show these lines" puts the keyboard here; it is no button */
+.sy-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--uav-s-3); }
+.sy-log { scroll-margin-top: 90px; }
+.sy-log:focus { outline: 0; } /* only "Show these lines" puts the keyboard here; it is no button */
 .sf-calm, .sf-muted { color: var(--uav-muted); }
 .sf-calm { margin: 0; font-size: var(--uav-fs-sm); }
-.sf-count { margin: 0; font-weight: var(--uav-fw-semibold); }
+.sy-count { margin: 0; font-weight: var(--uav-fw-semibold); }
 .sf-mono { font-family: var(--uav-mono); font-size: var(--uav-fs-sm); }
 .sf-break { overflow-wrap: anywhere; }
 .sf-two { display: grid; gap: 2px; }
@@ -23,7 +23,8 @@
 .sf-look__do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--uav-s-2); }
 
 /* filters */
-.sf-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--uav-s-4); align-items: start; }
+.sf-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(220px, 14rem)), 1fr)); gap: var(--uav-s-4); align-items: start; }
+.sf-filters > * { min-width: 0; }
 .sf-filters__do { grid-column: 1 / -1; }
 
 /* how long data stays */

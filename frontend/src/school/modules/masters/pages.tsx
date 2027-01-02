@@ -236,11 +236,11 @@ function Week({ slots, edit, showClass = false }: { slots: Slot[]; edit: (slot: 
     <div className="ms-week">
       {days.map((day) => (
         <section key={day} className="ms-day" aria-label={dayName(language, day)}>
-          <h3>{dayName(language, day)}</h3>
+          <h2 id={`ms-day-${day}`}>{dayName(language, day)}</h2>
           <ol>
             {slots.filter((s) => s.weekday === day).sort((a, b) => a.starts.localeCompare(b.starts)).map((s) => (
               <li key={s.id}>
-                <button type="button" className="ms-lesson" onClick={() => edit(s)}>
+                <button type="button" className="ms-lesson" aria-describedby={`ms-day-${day}`} onClick={() => edit(s)}>
                   <span className="ms-lesson__time">{t("masters.week.until", { from: hhmm(s.starts), to: until(s.starts, s.minutes) })}</span>
                   <b dir="auto">{subjectName(t, s.subject)}</b>
                   <span dir="auto">{s.teacher ?? "–"}{showClass && ` · ${s.class_name}`}</span>

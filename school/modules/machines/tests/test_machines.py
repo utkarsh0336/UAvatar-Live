@@ -759,14 +759,14 @@ def test_the_money_counter_with_invented_numbers(tmp_path):
 
 def test_a_broken_ledger_does_not_end_the_alarm_about_the_money(tmp_path, real_checks):
     folder = tmp_path / "trainer/rented/modal"
-    book(folder, [47.5], 50.0)
+    book(folder, [47.5317], 50.0219)  # amounts that no measured time has by chance
     watch.look_now()
     (folder / "ledger.json").write_text("{broken", "utf-8")
     watch.look_now()
     assert rented_alarms() == [("money", "very_near", False), ("ledger", "ledger_broken", False)]
     with watch.connection() as c:
         kept = json.dumps([c.execute("select * from machines.state").fetchall(), c.execute("select * from machines.alarm").fetchall()], default=str)
-    assert "47.5" not in kept and "50.0" not in kept, "never an amount in the database"
+    assert not any(x in kept for x in ("47.53", "50.02", "2.49")), "never an amount in the database"
 
 
 # --- a stand-in: practice, and none of the owner's -------------------------------------------------------------------------------------------------------

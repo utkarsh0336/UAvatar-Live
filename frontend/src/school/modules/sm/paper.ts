@@ -1,7 +1,7 @@
 import { LANGUAGES, type Values } from "../../kit/texts-core";
 
 /** How many points each paper has: the texts sm.paper.<who>.1 and so on. */
-const POINTS = { students: 6, teachers: 6, parents: 7 };
+const POINTS = { students: 7, teachers: 7, parents: 7 };
 const FORM = ["history", "voice", "camera", "outside"];
 const safe = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 

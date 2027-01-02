@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import socket
+import threading
 import time
 import uuid
 import wave
@@ -52,25 +53,39 @@ def trainer_url() -> str:
     return os.environ.get("TRAINER_URL") or f"http://127.0.0.1:{os.environ.get('TRAINER_PORT') or 8788}"
 
 
-_alive: dict[str, tuple[float, bool]] = {}
+YES, NO = 20.0, 2.0  # seconds: so long it holds that his service is there, and that it is not. A no only for a moment: it may have started since, or a busy PC let it answer too late
+HUNG = 5.0  # seconds: so long a service that is there and does not answer is not asked again what he can
+_alive: dict[str, tuple[float, bool]] = {}  # by address: when somebody looked, and what he found
+_looking: dict[str, threading.Lock] = {}  # by address: held by the one who looks now
 _tips: dict[str, tuple[float, dict]] = {}
 _heads: dict[str, dict] = {}  # by avatar: where his head is in each pose, for his live face
 
 
 def alive() -> bool:
-    """Whether the service of module 1 answers on this PC. Known for 20 seconds: on Windows a port where nobody listens takes up to a second to say no."""
+    """Whether the service of module 1 answers on this PC. On Windows a port where nobody listens takes up to a second to say no: so one looks, and all others take what was known last."""
     url = trainer_url()
-    when, was = _alive.get(url, (0.0, False))
-    if time.monotonic() - when < 20:
-        return was
-    part = urlsplit(url)
+    known, holds = _alive.get(url), lambda one: one is not None and time.monotonic() - one[0] < (YES if one[1] else NO)
+    if holds(known):
+        return known[1]
+    look = _looking.setdefault(url, threading.Lock())
+    if not look.acquire(blocking=known is None):  # nothing known yet: then there is nothing to go on with, and it is a third of a second
+        return known[1]
     try:
-        socket.create_connection((part.hostname, part.port or 80), timeout=0.3).close()
-        now = True
-    except OSError:
-        now = False
-    _alive[url] = (time.monotonic(), now)
-    return now
+        if holds(before := _alive.get(url)):
+            return before[1]
+        part = urlsplit(url)
+        try:
+            socket.create_connection((part.hostname, part.port or 80), timeout=0.3).close()
+            now = True
+        except OSError:
+            now = False
+        newer = _alive.get(url)
+        if newer and newer is not before:  # a slow look never takes the place of what was found while it looked
+            return newer[1]
+        _alive[url] = (time.monotonic(), now)
+        return now
+    finally:
+        look.release()
 
 
 class Media:
@@ -311,8 +326,8 @@ class Teacher(Protocol):
     def ask(self, c, question: Asked, lesson: dict) -> Reply | None: ...
     def can(self) -> dict:
         """{"speaks": [languages], "hears": [languages]}: what he can do at once. Empty: what nobody prepared is read and typed."""
-    def voice(self, text: str, own: bool = True, pace: float = 1.0) -> tuple[bytes, float, bool] | None:
-        """One sentence: the sound (WAV), its seconds, and whether a stand-in spoke it."""
+    def voice(self, text: str, own: bool = True, pace: float = 1.0, manner: str = "") -> tuple[bytes, float, bool] | None:
+        """One sentence: the sound (WAV), its seconds, and whether a stand-in spoke it. `manner`: what the moment adds to the tone, "warm" or "clear" (trainer/live/sentences.py: MANNERS)."""
     def hear(self, sound: bytes, language: str, room: bool = False) -> Heard | None:
         """What was said. None: it cannot hear now. `room`: one microphone for the whole class (trainer/live/room.py looks at it first)."""
 
@@ -386,7 +401,7 @@ class Practice:
     def can(self) -> dict:
         return {}
 
-    def voice(self, text: str, own: bool = True, pace: float = 1.0) -> tuple[bytes, float, bool] | None:
+    def voice(self, text: str, own: bool = True, pace: float = 1.0, manner: str = "") -> tuple[bytes, float, bool] | None:
         return None
 
     def hear(self, sound: bytes, language: str, room: bool = False) -> Heard | None:
@@ -419,27 +434,37 @@ class Module1(Practice):
     def __init__(self, trainer_id: str) -> None:
         self.trainer_id = trainer_id
         self.known: tuple[float, dict] = (0.0, {})
+        self.looking = threading.Lock()
 
     def _at(self, what: str) -> str:
         return f"{trainer_url()}/avatars/{self.trainer_id}/{what}"
 
     def can(self) -> dict:
-        when, was = self.known
-        if when and time.monotonic() - when < 20:
+        known = when, was = self.known
+        if when and time.monotonic() - when < (YES if was else HUNG):
             return was
-        now: dict = {}
-        if alive():
+        if not alive():
+            return {}  # that is known for a moment only, and so is this
+        if not self.looking.acquire(blocking=not when):  # somebody asks already: what was known last
+            return was
+        try:
+            if self.known != known:
+                return self.known[1]
+            now: dict = {}
             try:
                 answer = httpx.get(self._at("class"), timeout=3)
                 now = answer.json() if answer.status_code == 200 else {}
             except (httpx.HTTPError, ValueError) as e:
                 log.warning("the avatar's service does not answer: %s", type(e).__name__)
-        self.known = (time.monotonic(), now)
-        return now
+            self.known = (time.monotonic(), now)
+            return now
+        finally:
+            self.looking.release()
 
-    def voice(self, text: str, own: bool = True, pace: float = 1.0) -> tuple[bytes, float, bool] | None:
+    def voice(self, text: str, own: bool = True, pace: float = 1.0, manner: str = "") -> tuple[bytes, float, bool] | None:
         try:
-            answer = httpx.post(self._at("say"), json={"text": text, "own": own, "pace": min(1.6, max(0.6, pace))}, timeout=12)
+            answer = httpx.post(self._at("say"), timeout=12,
+                                json={"text": text, "own": own, "pace": min(1.6, max(0.6, pace))} | ({"manner": manner} if manner else {}))  # an older service passes over the word
         except httpx.HTTPError as e:
             log.warning("the avatar's service did not speak: %s", type(e).__name__)
             return None
@@ -475,7 +500,8 @@ def chosen(trainer_id: str) -> Teacher:
         return Practice()
     if want != "module1":
         try:
-            if not alive() or httpx.get(f"{trainer_url()}/avatars/{trainer_id}", timeout=0.5).status_code != 200:
+            # it is there: then a slow answer is waited for. This is asked once, when a lesson is planned, and it holds for the whole lesson
+            if not alive() or httpx.get(f"{trainer_url()}/avatars/{trainer_id}", timeout=3).status_code != 200:
                 return Practice()
         except httpx.HTTPError:
             return Practice()

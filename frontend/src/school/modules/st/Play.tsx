@@ -3,7 +3,7 @@ import { useCall } from "../../kit/api";
 import type { Me } from "../../kit/pages";
 import { go } from "../../kit/router";
 import { Badge, Btn, Cards, Chips, Line, Lines, None, Note, Page, Sheet, Tall } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, Wrong } from "../../kit/ui";
 import { Said } from "../classroom/offers";
 import { TIMES } from "../access/store";
@@ -93,7 +93,7 @@ function Told({ p, items }: { p: ReturnType<typeof usePaper>; items: Item[] }) {
   return (
     <>
       {p.waiting > 0 && <Note kind="info" icon="wifioff" title={t("st.play.waiting", { n: p.waiting })}>{t("st.play.waiting_more")}</Note>}
-      {p.refused.length > 0 && <Note kind="warn" title={t("st.play.refused", { n: p.refused.length })}>{p.refused.map((r) => { const n = items.find((i) => i.id === r.question)?.n; return n ? t("st.play.number", { a: n }) : ""; }).filter(Boolean).join(", ")}</Note>}
+      {p.refused.length > 0 && <Note kind="warn" title={t("st.play.refused", { n: p.refused.length })}>{p.refused.map((r) => { const n = items.find((i) => i.id === r.question)?.n; return n ? t("st.play.number", { a: n }) : ""; }).filter(Boolean).join(comma())}</Note>}
     </>
   );
 }

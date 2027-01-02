@@ -684,5 +684,16 @@
   "safety.what.session.language": "Language of a lesson chosen",
   "safety.what.lesson.words_read": "Lesson in another language read by a speaker",
   "safety.what.lesson.words_changed": "Words of a lesson in another language changed",
-  "safety.key.right": "Everything is right"
+  "safety.key.right": "Everything is right",
+  "safety.value.lead.to_board": "Turning to the board",
+  "safety.value.lead.up": "Raising the arm",
+  "safety.value.lead.down": "Lowering the arm",
+  "safety.value.lead.point": "Pointing to the side",
+  "safety.value.lead.back": "Looking back",
+  "safety.value.lead.step_aside": "Stepping aside",
+  "safety.value.lead.step_back": "Stepping back",
+  "safety.value.lead.go_to_board": "Going to the board",
+  "safety.value.lead.leave_board": "Leaving the board",
+  "safety.what.report.evening_made": "Report of the day made by itself",
+  "safety.value.evening": "short page of the own day"
 }

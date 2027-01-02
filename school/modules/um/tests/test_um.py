@@ -180,6 +180,32 @@ def test_the_models_are_the_ones_in_the_code(ask):
     assert {e["key"] for e in ask("GET", "/um/ai")} == {"mind", "ears", "voice", "picture", "camera"}
 
 
+def test_which_models_are_set_and_none_where_there_is_none(monkeypatch, tmp_path):
+    """um.models: for the log of safety and for who asks. Names only, as the settings say them now."""
+    from school.languages import CODES
+    from school.modules.um import offers
+    for name in ("SCHOOL_MIND", "SCHOOL_MIND_MODEL", "SCHOOL_MIND_ADDRESS", "SCHOOL_MIND_KEY", "SCHOOL_MEANING", "TRAINER_FACE", "CLASSROOM_FACE", "TRAINER_EAR_EN", "TRAINER_EAR_HE", "TRAINER_VOICE_EN", "TRAINER_VOICE_HE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("UAVATAR_CAMERA_MODELS", str(tmp_path))
+    monkeypatch.setenv("UAVATAR_TRAINER_BIG", str(tmp_path))
+    now = offers.models()
+    assert {k: now[k] for k in ("answers", "search", "face", "drawings", "camera")} == dict.fromkeys(("answers", "search", "face", "drawings", "camera"), "none")
+    assert {f"ear {c}" for c in CODES} | {f"voice {c}" for c in CODES} < set(now) and now["voice en"].startswith("VoxCPM2") and now["pictures"].startswith("FLUX")
+    assert now["ear he"] == "whisper-he, not on this computer", "chosen in languages.json, but nobody has loaded it"
+    (tmp_path / "models/whisper-he").mkdir(parents=True)
+    (tmp_path / "models/whisper-he/model.bin").write_bytes(b"x")
+    for name, value in {"SCHOOL_MIND": "ollama", "SCHOOL_MIND_MODEL": "qwen3.5:4b", "SCHOOL_MIND_ADDRESS": "https://mind.example", "SCHOOL_MIND_KEY": "top-secret-key", "SCHOOL_MEANING": "bge-m3",
+                        "TRAINER_FACE": "10.1.2.3:8800", "TRAINER_VOICE_HE": "windows", "TRAINER_EAR_EN": "off"}.items():
+        monkeypatch.setenv(name, value)
+    now = offers.models()
+    assert (now["answers"], now["search"], now["ear he"], now["ear en"], now["voice he"]) == ("qwen3.5:4b", "bge-m3", "whisper-he", "none", "the voice of Windows") and now["face"].startswith("SoulX-FlashHead")
+    assert all(isinstance(v, str) and v for v in now.values()) and not [x for x in ("top-secret", "mind.example", "10.1.2.3") if x in str(now)], "no key and no address"
+    monkeypatch.setenv("SCHOOL_MIND_MODEL", "https://me:top-secret-key@mind.example/x")
+    assert offers.models()["answers"] == "a model whose name is not shown"
+    monkeypatch.setenv("SCHOOL_MIND", "stand-in")
+    assert offers.models()["answers"] == "stand-in"
+
+
 def test_the_menus_are_those_of_the_pages():
     menu = (REPO / "frontend/src/school/kit/menu.ts").read_text("utf-8")
     for module, tabs in gate.TABS.items():

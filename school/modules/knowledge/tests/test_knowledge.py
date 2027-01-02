@@ -631,6 +631,33 @@ def test_the_classroom_computer_explains_another_way_when_it_was_not_clear(clien
     assert second["sure"] and second["way"] in ("simpler", "example") and not set(first["sentences"]) & set(second["sentences"]), second
 
 
+def test_a_book_whose_file_is_gone_says_so_and_is_no_mistake_of_the_service(client):
+    """A disk that was changed, a copy that came back without its files: the page opens, and the button says what is wrong."""
+    taught(client)
+    with db.pool().connection() as c:
+        book = c.execute("select id, file_hash from knowledge.book limit 1").fetchone()
+        c.execute("update knowledge.book set file_hash = %s where id = %s", ("0" * 64, book["id"]))
+        try:
+            c.commit()
+            said = client.get(f"/knowledge/admin/books/{book['id']}/file", headers=ADMIN)
+            assert said.status_code == 404 and said.json()["code"] == "no_file", said.text
+        finally:
+            c.execute("update knowledge.book set file_hash = %s where id = %s", (book["file_hash"], book["id"]))
+
+
+def test_the_classroom_computer_of_a_school_whose_answers_are_switched_off_passes_every_question_on(client, key, haifa):
+    taught(client)
+    ask = {"question": "What is a variable?", "place": {"lesson": "equation-1"}, "language": "en", "avatar": "eitan"}
+    assert client.post("/knowledge/teacher/ask", json=ask, headers=key).json()["sure"]
+    try:
+        assert client.put(f"/licences/schools/{haifa.school_id}/switches/assistant", headers=ADMIN, json={"on": False}).status_code == 200
+        said = client.post("/knowledge/teacher/ask", json=ask, headers=key).json()
+        assert not said["sure"] and said["to_teacher"] and said["sentences"] == []
+    finally:
+        with db.pool().connection() as c:
+            c.execute("delete from licences.switch where key = 'assistant'")
+
+
 def test_what_somebody_types_is_heard_like_the_button():
     from school.modules.knowledge.ways import heard
     for text, way, rest in (("I didn't understand.", "simpler", ""), ("I don't get why we divide", "simpler", "why we divide"), ("Explain it again, please", "simpler", ""), ("Can you give me another example?", "example", ""),

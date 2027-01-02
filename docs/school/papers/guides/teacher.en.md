@@ -1,11 +1,11 @@
 # Guide for teachers
 
-The AI teacher works for you: you lead the lesson and you decide. Version of 31 December 2026. This guide names what works today; what is still practice has a part of its own near the end.
+The AI teacher works for you: you lead the lesson and you decide. Version of 2 January 2027. This guide names what works today; what is still practice has a part of its own near the end.
 
 ## Sign in
 
 1. Open the address of UAvatar in your browser. Your school office gives it to you, together with an invitation and this guide on paper.
-2. The first time: choose "First time here", type your e-mail and the start code of the invitation, and choose your own password. Then add UAvatar to an authenticator app on your phone.
+2. The first time: under "Another way" choose "Card from school", type your e-mail and the start code of the invitation, and choose your own password. Then add UAvatar to an authenticator app on your phone.
 3. From then on: your e-mail, your password and the six digits from the app.
 4. The names in this guide are the names in the menu. If one is not in your menu, that part has not come to your school yet.
 5. [My Classes](#/te) is your first page: the next lesson, and under "Needs you" what waits for you. The round button at the top with your letters opens your account, the help for reading and the three languages.
@@ -65,7 +65,7 @@ The AI teacher works for you: you lead the lesson and you decide. Version of 31 
 ## When the internet is weak or gone <!-- box: Answers that are kept on the device while the internet is gone. -->
 
 1. A sign at the foot of the menu says "Online", "Weak line" or "Offline". Without a line the answers of your students stay on their devices and are sent once, when the line is back.
-2. [Connection and answers](#/box): under "Has everything arrived?" you see whether an answer still waits on a device, and whose device is away.
+2. [Connection and answers](#/box): under "What has arrived" you see whether an answer still waits on a device, and whose device is away.
 3. Try it before you need it: "Cut the line", and afterwards "Normal line".
 
 ## The classroom camera <!-- camera: The classroom camera that counts people and raised hands. -->
@@ -85,13 +85,13 @@ The AI teacher works for you: you lead the lesson and you decide. Version of 31 
 
 - The AI teacher speaks with a temporary voice until his own voice is trained, and his lips do not follow the voice yet.
 - The lesson plays as prepared; free talk with the class comes later.
-- He cannot understand spoken questions yet: students type or choose a picture.
+- He understands spoken questions only in English, and only where his ear is installed. Everywhere else students type or choose a picture.
 - On this computer a practice tool puts a new lesson together from the sentences of the book. It does not write sentences of its own yet.
 - The questions in the question bank were written by UAvatar for practice.
 - An avatar of your own is only a practice version for now and does not teach a class yet. A real training needs UAvatar's yes: "Ask for a real training".
 - The camera was tried only with practice pictures so far, never in a real class. On a real server it starts only when the office has written down a signed yes for every student of the class; at a practice school that yes is only assumed. <!-- camera -->
+- Without the internet a lesson goes on where it is open already. To begin one without the internet needs a computer of its own in the classroom; that was tried only at a desk. <!-- box -->
 
 ## Not there yet
 
 - Answers of students from a photo of their paper.
-- A lesson with the AI teacher while the internet is gone.

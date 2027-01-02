@@ -9,6 +9,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -484,7 +485,46 @@ def test_the_list_of_the_door_is_the_list_of_the_rules():
     from school.modules.um import gate
     source = inspect.getsource(gate.in_plan)
     assert all(f'["{address.split("/")[1]}"]' in source for address, key, _ in rules.CALLS if key), "um/gate.py looks only at these modules"
-    assert {k for _, k, _ in rules.CALLS if k} | {"quizzes", "camera", "api"} | {"assistant", "knowledge_office"} == set(rules.SWITCHES), "every switch is asked by somebody, or named here as not asked yet"
+    assert {k for _, k, _ in rules.CALLS if k} | {"quizzes", "camera", "api", "assistant"} | {"knowledge_office"} == set(rules.SWITCHES), "every switch is asked by somebody, or named here as not asked yet"
+
+
+def test_the_answers_of_the_ai_teacher_are_on_until_uavatar_takes_them_away(client, as_):
+    """Until 1 January 2027 nobody asked this switch, and every school had its answers: so they stay, and only a word of UAvatar takes them away."""
+    def put(on: bool):
+        return client.put(f"/licences/schools/{school_id('bergen')}/switches/assistant", headers=as_(ADMIN), json={"on": on})
+    assert allows("bergen", "assistant"), "a practice school without a licence"
+    assert put(False).status_code == 200 and not allows("bergen", "assistant"), "switched off by hand counts without a licence too"
+    assert allows("haifa", "assistant"), "another school is not touched"
+    assert put(True).status_code == 200 and allows("bergen", "assistant")
+    p = plan(client, as_, "T9", ("quizzes", "assistant"))
+    today = day("bergen")
+    licence(client, as_, "bergen", p["id"], today - timedelta(days=30), today + timedelta(days=100))
+    assert allows("bergen", "assistant")
+    put(False)
+    assert not allows("bergen", "assistant")
+    put(True)
+    assert client.put(f"/licences/plans/{p['id']}", headers=as_(ADMIN), json={"code": "T9", "name": "Test T9", "price": "0", "currency": "XTS", "functions": ["quizzes"], "hours_month": None}).status_code == 200
+    assert not allows("bergen", "assistant"), "not in the plan"
+
+
+def test_every_plan_and_school_of_before_has_the_answers_and_an_off_stays_an_off(client, as_):
+    """The migration of 2 January 2027, on a school of before: no row, and a plan that did not name it, because nobody asked."""
+    p = plan(client, as_, "T10", ("quizzes",))
+    today = day("bergen")
+    for school in ("bergen", "haifa"):
+        licence(client, as_, school, p["id"], today - timedelta(days=30), today + timedelta(days=100))
+    client.put(f"/licences/schools/{school_id('haifa')}/switches/assistant", headers=as_(ADMIN), json={"on": False})
+    sql = next((Path(rules.__file__).parent / "migrations").glob("*_assistant.sql*")).read_text("utf-8")
+    with db.pool().connection() as c:
+        c.execute(sql)
+        c.execute(sql)  # twice is once
+        assert c.execute("select functions from licences.plan where id = %s", (p["id"],)).fetchone()["functions"] == ["quizzes", "assistant"]
+    assert allows("bergen", "assistant") and not allows("haifa", "assistant")
+
+
+def test_the_practice_data_has_them_like_a_school_of_before():
+    from school.modules.licences import practice as data
+    assert all("assistant" in functions for _, _, functions, _ in data.PLANS) and all("assistant" in on for _, _, on in data.SCHOOLS.values())
 
 
 def test_every_new_student_needs_a_place(client, as_):

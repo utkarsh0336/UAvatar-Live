@@ -281,10 +281,23 @@ def start(id: UUID, me: Person = need("teacher")) -> Run:
         return Run(run=run, lesson=lesson, front=attention.room_allowed(c, me, id))
 
 
+@router.put("/sessions/{id}/count")
+def count_in(id: UUID, seen: Count, me: Person = need("teacher")) -> Run:
+    """The count of this lesson. The numbers live in the memory of one copy of the service, and the server in front finds that copy by the lesson in the address (deploy/school/Caddyfile)."""
+    with db.school(me) as c:
+        row = c.execute("select class_id from core.session where id = %s", (str(id),)).fetchone()
+        if not row or not teaches(c, me, row["class_id"]):
+            raise Refused(404, "There is no such lesson.", code="no_session")
+        group = row["class_id"]
+        if not c.execute("select 1 from camera.run where id = %s and session_id = %s", (str(seen.run), str(id))).fetchone() and c.execute("select 1 from camera.run where id = %s", (str(seen.run),)).fetchone():
+            raise Refused(409, "This count belongs to another lesson.", "Start it again, if you need it.", code="camera_other_place")
+    return count(group, seen, me)
+
+
 @router.put("/classes/{id}/count")
 def count(id: UUID, seen: Count, me: Person = need("teacher")) -> Run:
     """Every few seconds from the browser that counts: "I am still here", and the two numbers. Everything that is needed is asked again:
-    a no ends the count, and the page then closes the camera."""
+    a no ends the count, and the page then closes the camera. By the class: for pages that were open before `/sessions/{id}/count` was there, and right only where one copy of the service runs."""
     refused, front = None, False
     with db.school(me) as c:
         taught(c, me, id)
@@ -300,6 +313,9 @@ def count(id: UUID, seen: Count, me: Person = need("teacher")) -> Run:
         elif row["state"] not in RUNNING:
             end(c, me, id, "lesson_over")
             refused = Refused(409, "The lesson is over, so the camera is off.", code="camera_lesson_over")
+        elif str(lesson_now(c, id).id) != str(row["session_id"]):  # the last lesson was never ended: the screens show the new one, and no sign there says that a camera counts
+            end(c, me, id, "lesson_over")
+            refused = Refused(409, "The next lesson of this class has begun, so the camera is off.", "Start it again, if you need it in this lesson.", code="camera_lesson_over")
         else:
             if seen.people is not None and not row["counted"]:
                 events.audit(c, me, "camera.started", str(id), lesson=str(row["session_id"]))

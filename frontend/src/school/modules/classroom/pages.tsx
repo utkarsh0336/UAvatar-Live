@@ -73,7 +73,7 @@ function TeacherHome() {
                 {data.sessions.map((s) => (
                   <li key={s.id} className="cl-item">
                     <div>
-                      <b>{s.class_name} · {s.lesson_title}</b>
+                      <b>{s.class_name} · <bdi>{s.lesson_title}</bdi></b>
                       <span className="cl-muted">{s.planned_at && date(s.planned_at, { dateStyle: "medium", timeStyle: "short" })} · {t("classroom.present", { n: s.present, of: s.students })}</span>
                     </div>
                     <StatePill state={s.state} />
@@ -115,7 +115,7 @@ function StudentHome() {
             <ul className="cl-list">
               {data.map((s) => (
                 <li key={s.id} className="cl-item">
-                  <div><b>{s.lesson_title}</b><span className="cl-muted">{s.class_name} · {t("classroom.with", { name: s.avatar_name })}</span></div>
+                  <div><b dir="auto">{s.lesson_title}</b><span className="cl-muted">{s.class_name} · {t("classroom.with", { name: s.avatar_name })}</span></div>
                   <StatePill state={s.state} />
                   <Button kind="primary" small icon="play" onClick={() => (s.joined ? go(`/classroom/class/${s.id}`) : void enter(s.id))}>{s.joined ? t("classroom.back_in") : t("classroom.join")}</Button>
                 </li>
@@ -200,11 +200,12 @@ function Screen({ params, me }: { params: Record<string, string>; me: Me }) {
   if (lesson.error) return <div className="cl-screen cl-screen--wrong"><h1>{t("classroom.screen")}</h1><Refusal error={lesson.error} again={lesson.again} /></div>;
   return (
     <div className="cl-screen">
-      <h1 className="ks-hidden">{s ? `${s.lesson_title} · ${s.class_name}` : t("classroom.screen")}</h1>
+      <h1 className="ks-hidden" dir="auto">{s ? `${s.lesson_title} · ${s.class_name}` : t("classroom.screen")}</h1>
       <Offered name="box.Class" me={me} lesson={lesson} />
       {s && <Offered name="camera.Sign" session={s.id} turn={camera} big />}
       <div className={`cl-screen__stage ${quiz ? "cl-screen__stage--quiz" : ""}`}>
         <Stage lesson={lesson} sound quiz={!!quiz} helper />
+        <div className="on-place"><Offered name="online.Door" session={params.id} state={lesson.state} /></div>
         {quiz && <div className="cl-screen__quiz"><Offered name="learning.Board" question={quiz} /></div>}
       </div>
       <Wrong error={wrong} />

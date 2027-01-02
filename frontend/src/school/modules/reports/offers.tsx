@@ -4,6 +4,8 @@ import { Btn, Chips, Fold, Line, Lines, Quiet, Sheet } from "../../kit/simple";
 import { useTexts } from "../../kit/texts";
 import { Wrong, tell } from "../../kit/ui";
 
+export { MyEvening } from "./Evening";
+
 interface Sign {
   kind: "falls" | "away" | "homework" | "again";
   class_id: string;

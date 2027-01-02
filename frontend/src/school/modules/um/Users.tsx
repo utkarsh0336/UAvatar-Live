@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { call, useCall } from "../../kit/api";
 import { MENU, type Mod } from "../../kit/menu";
 import { Badge, Btn, Cards, Chips, Face, Find, Fold, Lines, Many, Note, OneFold, Page, Part, Quiet, Say, Sheet, Tag, useCompact, Views } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, Select, TextInput, Wrong } from "../../kit/ui";
 import { Invitation, Small, Thing, useDo, type Card } from "./bits";
 
@@ -31,7 +31,7 @@ function Ours({ add, setAdd }: { add: boolean; setAdd: (v: boolean) => void }) {
   const { t } = useTexts(), { data, error, again } = useCall<Staff[]>("/um/staff"), [open, setOpen] = useState<Staff>(), [card, setCard] = useState<Card>();
   if (error && !data) return <Wrong error={error} again={again} />;
   if (!data) return <Busy />;
-  const without = data.filter((s) => !s.second_step && s.state === "in" && !s.locked), names = without.map((s) => s.name).join(", ");
+  const without = data.filter((s) => !s.second_step && s.state === "in" && !s.locked), names = without.map((s) => s.name).join(comma());
   const tag = (s: Staff) => (s.locked ? <Tag kind="bad" icon="lock">{t("um.u.locked")}</Tag> : s.state === "invited" ? <Tag kind="info" icon="clock">{t("um.u.invited")}</Tag> : s.state === "in" && !s.second_step ? <Tag kind="warn" icon="alert">{t("um.u.no_step")}</Tag> : null);
   return (
     <>
@@ -81,7 +81,7 @@ function NewStaff({ onClose, done }: { onClose: () => void; done: (c: Card) => v
         <TextInput label={t("um.f.person")} value={name} maxLength={80} autoComplete="off" data-first onChange={(e) => setName(e.target.value)} />
         <TextInput label={t("um.f.email")} type="email" value={email} maxLength={120} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
         <div className="um-ask"><b>{t("um.u.role")}</b><Chips label={t("um.u.role")} value={role} set={setRole} options={ROLES.map((r) => ({ value: r, label: t(`um.role.${r}`) }))} />
-          {role && <Quiet>{t("um.u.will_see", { tabs: TABS[role].map((x) => t(`kit.tab.um.${x}`)).join(", ") })}</Quiet>}</div>
+          {role && <Quiet>{t("um.u.will_see", { tabs: TABS[role].map((x) => t(`kit.tab.um.${x}`)).join(comma()) })}</Quiet>}</div>
       </form>
     </Sheet>
   );
@@ -95,7 +95,7 @@ function Access() {
   const find = (e: FormEvent) => (e.preventDefault(), void run(async () => setOne(await call<One>("GET", `/um/access/find?who=${encodeURIComponent(who.trim())}`))));
   const differs = (p: One) => {
     const more = p.sees.filter((x) => !p.usual.includes(x)).length, less = p.usual.filter((x) => !p.sees.includes(x)).length;
-    return [more && t("um.a.more", { n: more }), less && t("um.a.less", { n: less })].filter(Boolean).join(", ") || t("um.a.same");
+    return [more && t("um.a.more", { n: more }), less && t("um.a.less", { n: less })].filter(Boolean).join(comma()) || t("um.a.same");
   };
   return (
     <>

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { call, useCall, type Refused } from "../../kit/api";
 import { Badge, Bars, Btn, Chips, Face, Fold, Go, Lines, Link, None, Page, Quiet, Sheet, Tile } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { comma, useTexts } from "../../kit/texts";
 import { Busy, tell, Wrong } from "../../kit/ui";
 import { fetchFile } from "../safety/offers";
 import { ClassTabs, percent, shortNames, useClass, useDay, type ClassReport, type Counted } from "./parts";
@@ -33,7 +33,7 @@ export function Reports() {
   const names = shortNames(last.data?.students.map((s) => s.name) ?? []), silent = last.data?.students.filter((s) => !s.group && s.present).length ?? 0;
   const error = k.error ?? last.error ?? month.error, target = k.next ? `&day=${k.next.day}&at=${k.next.at}` : "";
   return (
-    <Page title={t("te.reports")} act={<><Btn icon="download" disabled={!lesson} onClick={() => setOpen("send")}>{t("te.reports.send")}</Btn><ClassTabs classes={k.classes} value={id ?? ""} set={k.set} /></>}>
+    <Page title={t("te.reports")} act={<><Btn icon="clock" href="/reports/evening">{t("reports.mine.title")}</Btn><Btn icon="download" disabled={!lesson} onClick={() => setOpen("send")}>{t("te.reports.send")}</Btn><ClassTabs classes={k.classes} value={id ?? ""} set={k.set} /></>}>
       <Wrong error={error} again={() => (k.again(), last.again(), month.again())} />
       {!error && (!last.data || !month.data) && (k.ready && !k.open ? <None icon="chart" title={t("te.students.none")} /> : <Busy />)}
       {last.data && month.data && (
@@ -68,7 +68,7 @@ export function Reports() {
       <div><Link href={id ? `/reports/class/${id}` : "/reports"}>{t("te.reports.whole")}</Link></div>
       <Sheet open={open === "month"} title={t("te.reports.month", { month: name })} sub={t("te.reports.month_sub", { name: k.open?.name ?? "" })} onClose={() => setOpen("")} foot={<><Btn icon="users" href={`/te/students?class=${id}`}>{t("te.reports.students")}</Btn><Btn icon="chart" onClick={() => setOpen("compare")}>{t("te.level.compare")}</Btn><Btn kind="primary" onClick={() => setOpen("")}>{t("kit.close")}</Btn></>}>
         {topics.length ? <><Bars wide="9.5rem" label={t("te.right")} rows={topics.map((x) => ({ name: x.name, value: 100 * x.share!, text: percent(x.share, language) }))} />
-          <Lines>{goals.map((g) => <Fold key={g.id} icon="flag" label={goals.length > 1 ? `${t("te.reports.goals")}, ${g.subject}` : t("te.reports.goals")} value={t("te.of", { n: g.reached, of: g.topics.length })}><ul className="te-words te-words--calm">{g.topics.map((x) => <li key={x.code}><span dir="auto">{x.name}</span>: {t(`te.level.goal.${x.state}`)}</li>)}</ul></Fold>)}</Lines></>
+          <Lines>{goals.map((g) => <Fold key={g.id} icon="flag" label={goals.length > 1 ? `${t("te.reports.goals")}${comma()}${g.subject}` : t("te.reports.goals")} value={t("te.of", { n: g.reached, of: g.topics.length })}><ul className="te-words te-words--calm">{g.topics.map((x) => <li key={x.code}><span dir="auto">{x.name}</span>: {t(`te.level.goal.${x.state}`)}</li>)}</ul></Fold>)}</Lines></>
           : <None icon="chart" title={t("te.reports.none")} />}
       </Sheet>
       {open === "compare" && k.open && <Compare mine={k.mine} klass={k.open} others={k.classes.filter((x) => x.id !== id)} back={() => setOpen("month")} onClose={() => setOpen("")} />}

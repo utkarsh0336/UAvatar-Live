@@ -6,12 +6,15 @@ import shutil
 import wave
 
 import pytest
+from psycopg.types.json import Jsonb
 
+from school import db
 from school.boxed import plug, seal, sync
 from school.modules.box import package
 from school.modules.classroom import teacher, voice
+from school.modules.languages.lessons import print_of
 
-from .test_boxes import box, rows  # noqa: F401 - the box of this room
+from .test_boxes import TEACHER, box, class_of, rows  # noqa: F401 - the box of this room
 
 
 @pytest.fixture
@@ -31,7 +34,7 @@ def speak(folder, of: dict) -> str:
     """As the service of module 1 leaves a lesson that it has spoken: lesson.json, the sounds, and state.json with the key of these words."""
     told = json.loads((folder / "avatar.json").read_text("utf-8"))
     (folder / "avatar.json").write_text(json.dumps(told | {"others": [x for x in told["others"] if x["id"] != "lesson"]}), "utf-8")  # the sample lesson of his own would come first
-    at = f"school/{of['id']}/try-01/"
+    at = f"school/{voice.called(of['id'], of['body'])}/try-01/"
     (folder / at / "lesson-audio").mkdir(parents=True)
     body = json.loads(json.dumps(voice.form(of["body"])))
     for s in body["steps"]:
@@ -68,6 +71,41 @@ def test_every_file_of_a_lesson_lies_on_the_box_and_nothing_private(box, his_fol
         assert voice.ready("eitan", of["id"], of["body"], 1.0)["folder"] == at
         on_the_box = teacher.script(of["body"], teacher.Media("eitan").look(), teacher.Media("eitan"), [], at)
     assert on_the_box == in_the_centre and any(s["audio"] for s in on_the_box["steps"])
+
+
+def test_two_classes_of_one_box_in_two_languages_both_hear_him_without_internet(client, box, his_folder, monkeypatch):  # noqa: F811
+    """One lesson, taught in English to the one and in Hebrew to the other: each finds its own words with its own sounds on the box."""
+    of = lesson()
+    hebrew = of["body"] | {"language": "he", "direction": "rtl", "title": "משוואה", "steps": [s | ({"say": f"משפט {n}"} if s.get("say") else {}) for n, s in enumerate(of["body"]["steps"])]}
+    with db.pool().connection() as c:
+        c.execute("""insert into languages.lesson (school_id, lesson_id, language, title, body, of_words, written_by) select school_id, id, 'he', %s, %s, %s, 'test' from core.lesson where id = %s
+                     on conflict (school_id, lesson_id, language) do update set body = excluded.body, of_words = excluded.of_words""", (hebrew["title"], Jsonb(hebrew), print_of(of["body"]), of["id"]))
+    places = {"en": speak(his_folder, of), "he": speak(his_folder, {"id": of["id"], "body": hebrew})}
+    assert places == {"en": f"school/{of['id']}/try-01/", "he": f"school/{of['id']}-he/try-01/"}
+    mine = next(p for p in client.get("/box/centre/lessons", headers=box.line.head).json() if p["lesson_id"] == of["id"])
+    assert mine["languages"] == ["en", "he"] and len({f["path"] for f in mine["files"]}) == len(mine["files"]), "one package for the lesson; what both need is in it once"
+    assert box.round(lessons=True)
+    box.line.cut = lambda n, path: "before"  # no internet from here on
+    sessions = []
+    monkeypatch.setenv("UAVATAR_TRAINER_DATA", str(box.sync.open_folder()))
+    try:
+        for language, at in places.items():
+            with box.here():
+                planned = box.client.post("/classroom/sessions", headers=TEACHER, json={"class_id": class_of("8A"), "lesson_id": of["id"], "language": language})
+                assert planned.status_code == 201, planned.text
+                sessions.append(sid := planned.json()["id"])
+                assert box.client.post(f"/classroom/sessions/{sid}/do", headers=TEACHER, json={"what": "start"}).status_code == 200
+                script = box.client.get(f"/classroom/sessions/{sid}/script", headers=TEACHER).json()
+                sounds = [s["audio"] for s in script["steps"] if s["audio"]]
+                assert script["language"] == language and sounds and all(s.startswith(at) for s in sounds), (language, sounds[:2])
+                assert box.client.get(f"/classroom/sessions/{sid}/teacher/{sounds[0]}", headers=TEACHER).content == (his_folder / sounds[0]).read_bytes()
+    finally:
+        box.line.cut = lambda n, path: ""
+        with box.pool.connection() as c:
+            c.execute("delete from core.event where session_id = any(%s::uuid[])", (sessions,))
+            c.execute("delete from core.session where id = any(%s::uuid[])", (sessions,))
+        with db.pool().connection() as c:
+            c.execute("delete from languages.lesson where lesson_id = %s and written_by = 'test'", (of["id"],))
 
 
 def test_what_goes_in_the_centre_goes_from_the_box_and_a_broken_file_comes_again(box, his_folder):  # noqa: F811
@@ -139,7 +177,9 @@ def test_only_files_of_this_school_and_only_what_a_class_shows(client, box, his_
     strange = rows("select l.id::text as id from core.lesson l join core.school s on s.id = l.school_id where s.name not ilike '%%haifa%%' and l.state = 'approved' limit 1")
     if strange:
         shutil.copytree(his_folder / at, his_folder / f"school/{strange[0]['id']}/try-01")
-        assert ask(f"school/{strange[0]['id']}/try-01/lesson.json") == 404, "a lesson of another school"
+        shutil.copytree(his_folder / at, his_folder / f"school/{strange[0]['id']}-he/try-01")
+        for name in (strange[0]["id"], f"{strange[0]['id']}-he", f"{of['id']}-xx", f"{of['id']}-he-he"):
+            assert ask(f"school/{name}/try-01/lesson.json") == 404, f"{name}: a lesson of another school, or no name of a lesson"
 
 
 def test_a_package_says_what_is_in_it(client, box, his_folder):  # noqa: F811

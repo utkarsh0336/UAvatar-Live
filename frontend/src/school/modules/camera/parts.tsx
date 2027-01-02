@@ -107,11 +107,12 @@ function useCount(canvas: RefObject<HTMLCanvasElement | null>, shown: RefObject<
     if (stop.current) return;
     let stopping: Promise<unknown> = Promise.resolve();
     const counter = new Counter(), clock = new Worker(new URL("./clock.ts", import.meta.url), { type: "module" });
+    let lesson = ""; // the count goes by the lesson: on a server with two copies it then always reaches the one that holds it
     const count = counting<ImageBitmap>({
       now: () => performance.now(),
       load: counter.opened,
-      begin: () => call<Run>("POST", `/camera/classes/${group.id}/start`),
-      life: (run, seen) => call<Run>("PUT", `/camera/classes/${group.id}/count`, { run, ...seen }),
+      begin: () => call<Run>("POST", `/camera/classes/${group.id}/start`).then((r) => ((lesson = r.lesson.id), r)),
+      life: (run, seen) => call<Run>("PUT", `/camera/sessions/${lesson}/count`, { run, ...seen }),
       end: (run, opened) => void (stopping = stopRun(group.id, run, opened)),
       camera: () => openCamera(() => count.finish("camera_gone")),
       count: async (picture, front) => {

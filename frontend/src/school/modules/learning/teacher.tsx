@@ -519,7 +519,7 @@ export function Bank({ me }: { me: { roles: string[] } }) {
             columns={[
               { title: t("learning.bank.question"), cell: (q) => <span className="ln-cell"><Said text={q.text} lang={q.language} /><span className="ln-muted">{named(q.topic, language)} · {t(`learning.level.${q.level}`)} · {t(`learning.language.${q.language}`)}</span></span> },
               { title: t("learning.bank.kind"), cell: (q) => t(`learning.kind.${q.kind}`) },
-              { title: t("learning.bank.made"), cell: (q) => <span className="ln-cell">{t(`learning.made_how.${q.made_how}`)}{q.made_by && q.made_how !== "practice" && <span className="ln-muted">{q.made_by}</span>}</span> },
+              { title: t("learning.bank.made"), cell: (q) => <span className="ln-cell">{t(`learning.made_how.${q.made_how}`)}{q.made_by && q.made_how !== "practice" && <bdi className="ln-muted">{q.made_by}</bdi>}</span> },
               { title: t("learning.quiz.state"), cell: (q) => <Pill kind={STATE_KIND[q.state]}>{t(`learning.qstate.${q.state}`)}</Pill> },
               ...(teacher ? [{ title: t("learning.bank.do"), cell: (q: BankRow) => (
                 <span className="ks-row">
@@ -687,7 +687,7 @@ export function Papers({ me }: { me: { roles: string[] } }) {
               { title: t("learning.quiz.language"), cell: (p) => t(`learning.language.${p.language}`) },
               { title: t("learning.papers.questions"), number: true, cell: (p) => t("learning.questions_n", { n: p.questions }) },
               { title: t("learning.papers.marks"), number: true, cell: (p) => t("learning.marks_n", { n: p.marks }) },
-              { title: t("learning.quiz.made"), cell: (p) => `${date(p.made_at)}${p.made_by ? ` · ${p.made_by}` : ""}` },
+              { title: t("learning.quiz.made"), cell: (p) => <>{date(p.made_at)}{p.made_by && <> · <bdi>{p.made_by}</bdi></>}</> },
             ]}
           />
         </Card>

@@ -6,7 +6,7 @@ import { link } from "../../kit/router";
 import { setLanguage, useTexts } from "../../kit/texts";
 import { LANGUAGES, type Language } from "../../kit/texts-core";
 import { Busy, Button, Icon, keepMath, Notice, Pill, Wrong } from "../../kit/ui";
-import { cutOut } from "./Clip";
+import { drawCut, eachPicture, here } from "../classroom/cutout";
 import { LESSON, useFetched, useLookThere, useMedia, useTeacher, useTeacherName } from "./common";
 import "./look.css";
 
@@ -415,22 +415,8 @@ function Side({ which, shown, room, wanted, ended, film, wide }: SideProps) {
   useEffect(() => { // a clip of module 1 is cut out, each picture once
     const v = video.current;
     if (!v || !url || !shown?.cut) return;
-    let over = false, id = 0;
-    const draw = () => void (!over && cutOut(v, canvas.current) && setDrawn(true));
-    const next = () => {
-      if (over) return;
-      draw();
-      id = v.requestVideoFrameCallback(next);
-    };
-    v.addEventListener("loadeddata", draw);
-    v.addEventListener("seeked", draw);
-    id = v.requestVideoFrameCallback(next);
-    return () => {
-      over = true;
-      v.cancelVideoFrameCallback(id);
-      v.removeEventListener("loadeddata", draw);
-      v.removeEventListener("seeked", draw);
-    };
+    const c = canvas.current, gone = here(c), end = eachPicture(v, () => void (drawCut(v, c) && setDrawn(true)));
+    return () => (end(), gone());
   }, [url]);
   return (
     <figure className={`hl-side hl-side--${which}`}>

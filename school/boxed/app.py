@@ -20,7 +20,7 @@ HERE = re.compile(r"""^/(classroom/(sessions|sessions/[\w/.-]+|ticket|join)     
                         |box/(answers|here)                                    # what a device kept
                         |people/(sign-in|factor|enrol|sign-out)
                         |languages/mine
-                        |camera/classes/[0-9a-f-]+/(start|count|stop))$""", re.X)
+                        |camera/classes/[0-9a-f-]+/(start|count|stop)|camera/sessions/[0-9a-f-]+/count)$""", re.X)
 NO = json.dumps({"say": "This can only be changed in the school's own place on the internet, not on the box of a classroom.", "do": "Open the school's address there. The box gets it by itself.",
                  "code": "only_centre"}).encode()
 mimetypes.add_type("text/javascript", ".js")
