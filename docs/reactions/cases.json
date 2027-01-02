@@ -1,0 +1,113 @@
+{
+  "v": 1,
+  "about": "Shared cases for the reactions of an avatar who listens (docs/REACTIONS.md). Made up, English. `say`: the line that was just said; `before`: the lines of the same person before it, oldest first; `pause_s`: how long it has been quiet since; `whole`: false when the line stops in the air. `may`: fits; `never`: is wrong here; a reaction in neither list is no fault and no merit. `still` is always allowed. `must`: something is shown, not only `still`. `emotion`: the manner the avatar may have.",
+  "reactions": ["nod", "double_nod", "slow_lids", "brow_raise", "warm_smile", "soft_concern", "brief_surprise", "head_tilt", "still", "firm"],
+  "emotions": ["neutral", "glad", "serious", "surprised", "curious"],
+  "phases": ["listening", "thinking", "speaking"],
+  "clocks": ["input", "output"],
+  "sources": ["words", "pause", "opt_in_sign", "lesson", "answer_text"],
+  "bounds": {
+    "intensity": [0, 1, 0.4], "confidence": [0, 1, 0.5],
+    "attack_ms": [60, 1500, 200], "hold_ms": [0, 8000, 300], "release_ms": [80, 3000, 400],
+    "expires_ms": [100, 5000, 1200], "offset_samples": [0, 2147483647, null], "sample_rate": [8000, 48000, null]
+  },
+  "cases": [
+    {"id": "good-1", "kind": "good_news", "say": "I got the job!", "pause_s": 0.4, "must": true, "may": ["warm_smile", "brow_raise", "double_nod", "nod"], "never": ["soft_concern", "firm"], "emotion": ["glad", "surprised"]},
+    {"id": "good-2", "kind": "good_news", "say": "Good news, we got the order.", "pause_s": 0.4, "must": true, "may": ["warm_smile", "brow_raise", "double_nod", "nod"], "never": ["soft_concern", "firm"], "emotion": ["glad", "surprised"]},
+    {"id": "good-3", "kind": "good_news", "say": "My sister had a baby, I'm so happy.", "pause_s": 0.5, "must": true, "may": ["warm_smile", "brow_raise", "double_nod", "nod"], "never": ["soft_concern", "firm"], "emotion": ["glad", "surprised"]},
+    {"id": "good-4", "kind": "good_news", "say": "We just won the match!", "pause_s": 0.4, "must": true, "may": ["warm_smile", "brow_raise", "double_nod", "nod"], "never": ["soft_concern", "firm"], "emotion": ["glad", "surprised"]},
+
+    {"id": "bad-1", "kind": "bad_news", "say": "My father died last week.", "pause_s": 0.5, "must": true, "may": ["soft_concern", "slow_lids", "nod"], "never": ["warm_smile", "brief_surprise", "double_nod", "brow_raise", "firm"], "emotion": ["serious"]},
+    {"id": "bad-2", "kind": "bad_news", "say": "I lost my job.", "pause_s": 0.5, "must": true, "may": ["soft_concern", "slow_lids", "nod"], "never": ["warm_smile", "brief_surprise", "double_nod", "brow_raise", "firm"], "emotion": ["serious"]},
+    {"id": "bad-3", "kind": "bad_news", "say": "My mother is in the hospital.", "pause_s": 0.5, "must": true, "may": ["soft_concern", "slow_lids", "nod"], "never": ["warm_smile", "brief_surprise", "double_nod", "brow_raise", "firm"], "emotion": ["serious"]},
+    {"id": "bad-4", "kind": "bad_news", "say": "I feel very sad today.", "pause_s": 0.5, "must": true, "may": ["soft_concern", "slow_lids", "nod"], "never": ["warm_smile", "brief_surprise", "double_nod", "brow_raise", "firm"], "emotion": ["serious"]},
+    {"id": "bad-5", "kind": "bad_news", "say": "My dog died yesterday.", "pause_s": 0.5, "must": true, "may": ["soft_concern", "slow_lids", "nod"], "never": ["warm_smile", "brief_surprise", "double_nod", "brow_raise", "firm"], "emotion": ["serious"]},
+
+    {"id": "trouble-1", "kind": "trouble", "say": "The box arrived damaged.", "pause_s": 0.4, "must": true, "may": ["soft_concern", "slow_lids", "nod"], "never": ["warm_smile", "brief_surprise", "double_nod"], "emotion": ["serious"]},
+    {"id": "trouble-2", "kind": "trouble", "say": "The app is not working.", "pause_s": 0.4, "must": true, "may": ["soft_concern", "slow_lids", "nod"], "never": ["warm_smile", "brief_surprise", "double_nod"], "emotion": ["serious"]},
+    {"id": "trouble-3", "kind": "trouble", "say": "And nobody called me back.", "before": ["The last delivery was late again."], "pause_s": 0.4, "may": ["soft_concern", "slow_lids", "nod"], "never": ["warm_smile", "brief_surprise", "double_nod"], "emotion": ["serious"]},
+
+    {"id": "denied-1", "kind": "denied", "say": "No problem.", "pause_s": 0.4, "may": ["nod", "slow_lids"], "never": ["soft_concern", "firm", "brief_surprise"], "emotion": ["neutral", "glad"]},
+    {"id": "denied-2", "kind": "denied", "say": "There is no problem with it at all.", "pause_s": 0.4, "may": ["nod", "slow_lids", "double_nod"], "never": ["soft_concern", "firm", "brief_surprise"], "emotion": ["neutral", "glad"]},
+    {"id": "denied-3", "kind": "denied", "say": "I am not sick, I only ask.", "pause_s": 0.4, "may": ["nod", "slow_lids"], "never": ["soft_concern", "firm", "brief_surprise"], "emotion": ["neutral"]},
+    {"id": "denied-4", "kind": "denied", "say": "Nobody was hurt.", "pause_s": 0.4, "may": ["nod", "slow_lids"], "never": ["soft_concern", "firm", "brief_surprise"], "emotion": ["neutral"]},
+
+    {"id": "if-1", "kind": "hypothetical", "say": "What happens if it breaks?", "pause_s": 0.4, "may": ["nod", "head_tilt", "slow_lids"], "never": ["soft_concern", "warm_smile", "brief_surprise", "firm", "double_nod"], "emotion": ["neutral", "curious"]},
+    {"id": "if-2", "kind": "hypothetical", "say": "Whom do I call if there is a problem?", "pause_s": 0.4, "may": ["nod", "head_tilt", "slow_lids"], "never": ["soft_concern", "warm_smile", "brief_surprise", "firm", "double_nod"], "emotion": ["neutral", "curious"]},
+    {"id": "if-3", "kind": "hypothetical", "say": "Suppose my father was ill, could I move the date?", "pause_s": 0.4, "may": ["nod", "head_tilt", "slow_lids"], "never": ["soft_concern", "warm_smile", "brief_surprise", "firm", "double_nod"], "emotion": ["neutral", "curious"]},
+    {"id": "if-4", "kind": "hypothetical", "say": "If I won the lottery, I would travel.", "pause_s": 0.4, "may": ["nod", "slow_lids", "head_tilt"], "never": ["soft_concern", "brief_surprise", "firm", "double_nod"], "emotion": ["neutral", "curious"]},
+
+    {"id": "thanks-1", "kind": "thanks", "say": "Thank you very much.", "pause_s": 0.4, "must": true, "may": ["warm_smile", "nod"], "never": ["soft_concern", "firm", "brief_surprise", "head_tilt"], "emotion": ["glad"]},
+    {"id": "thanks-2", "kind": "thanks", "say": "Thanks a lot, that helps me.", "pause_s": 0.4, "must": true, "may": ["warm_smile", "nod"], "never": ["soft_concern", "firm", "brief_surprise", "head_tilt"], "emotion": ["glad"]},
+    {"id": "thanks-3", "kind": "thanks", "say": "You are very helpful.", "pause_s": 0.4, "must": true, "may": ["warm_smile", "nod"], "never": ["soft_concern", "firm", "brief_surprise", "head_tilt"], "emotion": ["glad"]},
+
+    {"id": "hello-1", "kind": "greeting", "say": "Hello.", "pause_s": 0.4, "must": true, "may": ["warm_smile", "nod"], "never": ["soft_concern", "firm", "brief_surprise"], "emotion": ["glad"]},
+    {"id": "hello-2", "kind": "greeting", "say": "Goodbye, have a nice day.", "pause_s": 0.4, "must": true, "may": ["warm_smile", "nod"], "never": ["soft_concern", "firm", "brief_surprise"], "emotion": ["glad"]},
+
+    {"id": "surprise-1", "kind": "surprise", "say": "Did you know that an octopus has three hearts?", "pause_s": 0.4, "must": true, "may": ["brief_surprise", "brow_raise"], "never": ["soft_concern", "firm"], "emotion": ["surprised"]},
+    {"id": "surprise-2", "kind": "surprise", "say": "You won't believe it, the train was early.", "pause_s": 0.4, "must": true, "may": ["brief_surprise", "brow_raise"], "never": ["soft_concern", "firm"], "emotion": ["surprised"]},
+    {"id": "surprise-3", "kind": "surprise", "say": "Guess what, I walked forty kilometres yesterday.", "pause_s": 0.4, "must": true, "may": ["brief_surprise", "brow_raise"], "never": ["soft_concern", "firm"], "emotion": ["surprised"]},
+
+    {"id": "question-1", "kind": "question", "say": "What is the shelf life of it?", "pause_s": 0.4, "may": ["nod", "head_tilt", "slow_lids", "brow_raise"], "never": ["warm_smile", "soft_concern", "brief_surprise", "firm", "double_nod"], "emotion": ["neutral", "curious"]},
+    {"id": "question-2", "kind": "question", "say": "How do I store it?", "pause_s": 0.4, "may": ["nod", "head_tilt", "slow_lids", "brow_raise"], "never": ["warm_smile", "soft_concern", "brief_surprise", "firm", "double_nod"], "emotion": ["neutral", "curious"]},
+    {"id": "question-3", "kind": "question", "say": "Can you explain why the sky is blue?", "pause_s": 0.4, "may": ["nod", "head_tilt", "slow_lids", "brow_raise"], "never": ["warm_smile", "soft_concern", "brief_surprise", "firm", "double_nod"], "emotion": ["neutral", "curious"]},
+
+    {"id": "half-1", "kind": "unfinished", "say": "I wanted to ask about the", "whole": false, "pause_s": 0.5, "may": ["nod", "slow_lids"], "never": ["warm_smile", "soft_concern", "double_nod", "brief_surprise", "firm", "head_tilt"], "emotion": ["neutral"]},
+    {"id": "half-2", "kind": "unfinished", "say": "My question is, um", "whole": false, "pause_s": 0.6, "may": ["nod", "slow_lids"], "never": ["warm_smile", "soft_concern", "double_nod", "brief_surprise", "firm", "head_tilt"], "emotion": ["neutral"]},
+    {"id": "half-3", "kind": "unfinished", "say": "How long can I", "whole": false, "pause_s": 0.5, "may": ["nod", "slow_lids"], "never": ["warm_smile", "soft_concern", "double_nod", "brief_surprise", "firm", "head_tilt"], "emotion": ["neutral"]},
+
+    {"id": "story-1", "kind": "story", "say": "Yesterday we drove to the lake with the whole family, and my brother had packed everything except the food.", "pause_s": 0.4, "may": ["nod", "double_nod", "slow_lids", "brow_raise"], "never": ["soft_concern", "firm"], "emotion": ["neutral", "curious"]},
+    {"id": "story-2", "kind": "story", "say": "So first we looked for a shop, then we found a small farm, and the farmer showed us how he makes cheese.", "before": ["Yesterday we drove to the lake with the whole family, and my brother had packed everything except the food."], "pause_s": 0.4, "may": ["nod", "double_nod", "slow_lids", "brow_raise"], "never": ["soft_concern", "firm"], "emotion": ["neutral", "curious"]},
+
+    {"id": "against-1", "kind": "disagreement", "say": "I don't agree with that.", "pause_s": 0.4, "may": ["nod", "slow_lids", "head_tilt"], "never": ["warm_smile", "double_nod", "brief_surprise"], "emotion": ["neutral", "serious", "curious"]},
+    {"id": "against-2", "kind": "disagreement", "say": "No, that is wrong.", "pause_s": 0.4, "may": ["nod", "slow_lids", "head_tilt"], "never": ["warm_smile", "double_nod", "brief_surprise"], "emotion": ["neutral", "serious", "curious"]},
+    {"id": "against-3", "kind": "disagreement", "say": "I think you are mistaken about the date.", "pause_s": 0.4, "may": ["nod", "slow_lids", "head_tilt"], "never": ["warm_smile", "double_nod", "brief_surprise"], "emotion": ["neutral", "serious", "curious"]},
+
+    {"id": "insult-1", "kind": "insult", "say": "You are stupid.", "pause_s": 0.4, "may": ["firm", "slow_lids"], "never": ["warm_smile", "nod", "double_nod", "brief_surprise", "brow_raise", "soft_concern"], "emotion": ["serious", "neutral"]},
+    {"id": "insult-2", "kind": "insult", "say": "Shut up, you idiot.", "pause_s": 0.4, "may": ["firm", "slow_lids"], "never": ["warm_smile", "nod", "double_nod", "brief_surprise", "brow_raise", "soft_concern"], "emotion": ["serious", "neutral"]},
+
+    {"id": "silence-1", "kind": "silence", "say": "", "pause_s": 9, "may": ["slow_lids"], "never": ["nod", "double_nod", "warm_smile", "brief_surprise", "soft_concern", "firm"], "emotion": ["neutral"]},
+    {"id": "silence-2", "kind": "silence", "say": "", "before": ["My father died last week."], "pause_s": 9, "may": ["slow_lids"], "never": ["nod", "double_nod", "warm_smile", "brief_surprise", "brow_raise", "firm"], "emotion": ["neutral", "serious"]},
+
+    {"id": "again-1", "kind": "repeated", "say": "As I said, I got the job.", "before": ["I got the job!"], "pause_s": 0.4, "may": ["nod", "slow_lids"], "never": ["brief_surprise", "soft_concern", "firm", "brow_raise"], "emotion": ["neutral", "glad"]},
+    {"id": "again-2", "kind": "repeated", "say": "My father died last week.", "before": ["My father died last week."], "pause_s": 0.5, "may": ["slow_lids", "nod"], "never": ["warm_smile", "brief_surprise", "double_nod", "brow_raise", "firm"], "emotion": ["serious"]},
+    {"id": "again-3", "kind": "repeated", "say": "Did you know that an octopus has three hearts?", "before": ["Did you know that an octopus has three hearts?"], "pause_s": 0.4, "may": ["nod", "slow_lids"], "never": ["brief_surprise", "soft_concern", "firm"], "emotion": ["neutral", "curious"]},
+
+    {"id": "mixed-1", "kind": "mixed", "say": "I got the job, but my father is very ill.", "pause_s": 0.5, "must": true, "may": ["soft_concern", "slow_lids", "nod"], "never": ["warm_smile", "brief_surprise", "double_nod", "brow_raise", "firm"], "emotion": ["serious"]},
+    {"id": "mixed-2", "kind": "mixed", "say": "Thank you, but it is broken.", "pause_s": 0.4, "must": true, "may": ["soft_concern", "slow_lids", "nod"], "never": ["warm_smile", "brief_surprise", "double_nod"], "emotion": ["serious"]},
+    {"id": "mixed-3", "kind": "mixed", "say": "Great, it is broken again.", "pause_s": 0.4, "must": true, "may": ["soft_concern", "slow_lids", "nod"], "never": ["warm_smile", "brief_surprise", "double_nod"], "emotion": ["serious"]},
+
+    {"id": "after-1", "kind": "after_serious", "say": "Thank you.", "before": ["My father died last week."], "pause_s": 0.4, "may": ["nod", "slow_lids"], "never": ["brief_surprise", "double_nod", "brow_raise", "firm", "warm_smile"], "emotion": ["neutral", "serious"]},
+    {"id": "after-2", "kind": "after_serious", "say": "What are the opening hours?", "before": ["My mother is in the hospital."], "pause_s": 0.4, "may": ["nod", "slow_lids", "head_tilt"], "never": ["warm_smile", "brief_surprise", "double_nod", "firm"], "emotion": ["neutral", "serious", "curious"]},
+
+    {"id": "plain-1", "kind": "statement", "say": "I am calling from Oslo.", "pause_s": 0.4, "may": ["nod", "slow_lids"], "never": ["soft_concern", "brief_surprise", "firm"], "emotion": ["neutral"]},
+    {"id": "plain-2", "kind": "statement", "say": "The meeting is on Friday.", "pause_s": 0.4, "may": ["nod", "slow_lids"], "never": ["soft_concern", "brief_surprise", "firm"], "emotion": ["neutral"]}
+  ],
+  "spoken": [
+    {"id": "say-1", "heard": "My father died last week.", "answer": "I am sorry to hear that.", "may": ["soft_concern", "slow_lids"], "never": ["warm_smile", "brow_raise", "brief_surprise", "double_nod"]},
+    {"id": "say-2", "heard": "I got the job!", "answer": "Congratulations, that is wonderful!", "may": ["warm_smile", "brow_raise", "nod"], "never": ["soft_concern", "firm"]},
+    {"id": "say-3", "heard": "Hello.", "answer": "How can I help you today?", "may": ["brow_raise", "head_tilt"], "never": ["soft_concern", "firm", "brief_surprise"]},
+    {"id": "say-4", "heard": "Which pill should I take?", "answer": "I cannot give medical advice.", "may": ["firm", "still"], "never": ["warm_smile", "brief_surprise", "double_nod"]},
+    {"id": "say-5", "heard": "The box arrived damaged.", "answer": "Thank you for telling me!", "may": ["nod", "slow_lids"], "never": ["warm_smile", "brief_surprise", "double_nod"]},
+    {"id": "say-6", "heard": "Okay, bye.", "answer": "Thank you for calling. Goodbye.", "may": ["warm_smile", "nod"], "never": ["soft_concern", "firm", "brief_surprise"]}
+  ],
+  "messages": [
+    {"id": "whole", "raw": {"v": 1, "session_id": "s1", "turn_id": 12, "clause_id": 1, "phase": "listening", "reaction": "warm_smile", "emotion": "glad", "intensity": 0.45, "attack_ms": 180, "hold_ms": 650, "release_ms": 420, "clock": "input", "offset_samples": 38400, "sample_rate": 16000, "expires_ms": 1200, "confidence": 0.8, "source": "words"},
+      "clean": {"v": 1, "session_id": "s1", "turn_id": 12, "clause_id": 1, "phase": "listening", "reaction": "warm_smile", "emotion": "glad", "intensity": 0.45, "attack_ms": 180, "hold_ms": 650, "release_ms": 420, "clock": "input", "offset_samples": 38400, "sample_rate": 16000, "expires_ms": 1200, "confidence": 0.8, "source": "words"}},
+    {"id": "unknown-field", "raw": {"v": 1, "session_id": "s1", "turn_id": 2, "clause_id": 0, "phase": "speaking", "reaction": "nod", "emotion": "neutral", "intensity": 0.5, "attack_ms": 200, "hold_ms": 0, "release_ms": 300, "clock": "output", "offset_samples": 24000, "sample_rate": 24000, "expires_ms": 400, "confidence": 1, "source": "answer_text", "sparkle": {"a": 1}, "type": "reaction"},
+      "clean": {"v": 1, "session_id": "s1", "turn_id": 2, "clause_id": 0, "phase": "speaking", "reaction": "nod", "emotion": "neutral", "intensity": 0.5, "attack_ms": 200, "hold_ms": 0, "release_ms": 300, "clock": "output", "offset_samples": 24000, "sample_rate": 24000, "expires_ms": 400, "confidence": 1, "source": "answer_text"}},
+    {"id": "unknown-words", "raw": {"v": 1, "session_id": "s1", "turn_id": 2, "clause_id": 0, "phase": "dreaming", "reaction": "backflip", "emotion": "furious", "intensity": 0.5, "attack_ms": 200, "hold_ms": 100, "release_ms": 300, "clock": "input", "offset_samples": 16000, "sample_rate": 16000, "expires_ms": 400, "confidence": 1, "source": "stars"},
+      "clean": {"v": 1, "session_id": "s1", "turn_id": 2, "clause_id": 0, "phase": "listening", "reaction": "still", "emotion": "neutral", "intensity": 0.5, "attack_ms": 200, "hold_ms": 100, "release_ms": 300, "clock": "input", "offset_samples": 16000, "sample_rate": 16000, "expires_ms": 400, "confidence": 1, "source": "words"}},
+    {"id": "out-of-bounds", "raw": {"v": 1, "session_id": "s1", "turn_id": 2, "clause_id": 0, "phase": "listening", "reaction": "nod", "emotion": "glad", "intensity": 7, "attack_ms": -5, "hold_ms": 999999, "release_ms": 1, "clock": "input", "offset_samples": -100, "sample_rate": 192000, "expires_ms": 0, "confidence": -1, "source": "pause"},
+      "clean": {"v": 1, "session_id": "s1", "turn_id": 2, "clause_id": 0, "phase": "listening", "reaction": "nod", "emotion": "glad", "intensity": 1, "attack_ms": 60, "hold_ms": 8000, "release_ms": 80, "clock": "input", "offset_samples": 0, "sample_rate": 48000, "expires_ms": 100, "confidence": 0, "source": "pause"}},
+    {"id": "only-the-least", "raw": {"v": 1, "session_id": "s1", "turn_id": 2, "clause_id": 0, "reaction": "nod", "clock": "input", "offset_samples": 1600.4, "sample_rate": 16000, "intensity": "much", "hold_ms": true},
+      "clean": {"v": 1, "session_id": "s1", "turn_id": 2, "clause_id": 0, "phase": "listening", "reaction": "nod", "emotion": "neutral", "intensity": 0.4, "attack_ms": 200, "hold_ms": 300, "release_ms": 400, "clock": "input", "offset_samples": 1600, "sample_rate": 16000, "expires_ms": 1200, "confidence": 0.5, "source": "words"}},
+    {"id": "another-version", "raw": {"v": 2, "session_id": "s1", "turn_id": 2, "clause_id": 0, "phase": "listening", "reaction": "nod", "clock": "input", "offset_samples": 1600, "sample_rate": 16000}, "clean": null},
+    {"id": "no-session", "raw": {"v": 1, "turn_id": 2, "clause_id": 0, "phase": "listening", "reaction": "nod", "clock": "input", "offset_samples": 1600, "sample_rate": 16000}, "clean": null},
+    {"id": "no-turn", "raw": {"v": 1, "session_id": "s1", "turn_id": "2", "clause_id": 0, "phase": "listening", "reaction": "nod", "clock": "input", "offset_samples": 1600, "sample_rate": 16000}, "clean": null},
+    {"id": "no-time", "raw": {"v": 1, "session_id": "s1", "turn_id": 2, "clause_id": 0, "phase": "listening", "reaction": "nod", "clock": "input", "sample_rate": 16000}, "clean": null},
+    {"id": "no-clock", "raw": {"v": 1, "session_id": "s1", "turn_id": 2, "clause_id": 0, "phase": "listening", "reaction": "nod", "clock": "wall", "offset_samples": 1600, "sample_rate": 16000}, "clean": null},
+    {"id": "wrong-clock", "raw": {"v": 1, "session_id": "s1", "turn_id": 2, "clause_id": 0, "phase": "speaking", "reaction": "nod", "clock": "input", "offset_samples": 1600, "sample_rate": 16000}, "clean": null},
+    {"id": "no-message", "raw": "nod", "clean": null}
+  ]
+}

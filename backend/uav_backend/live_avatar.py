@@ -414,6 +414,15 @@ class StreamingAvatarClient:
         return ((getattr(self, "shown", None) or {}).get("moods") or (self.hello or {}).get("moods") or []) if self.can_feel else []
 
     @property
+    def can_react(self) -> bool:
+        """The face server has listening clips that say for what they are good, and takes a reaction (reactions.py). An older one never says so and gets none."""
+        return bool((getattr(self, "shown", None) or self.hello or {}).get("can_react"))
+
+    def react(self, reaction: dict) -> None:
+        """For his listening picture: what fits now. No words of the caller, only what the face shall do and how long that is still good."""
+        self._send(b"R", json.dumps({k: reaction[k] for k in ("turn_id", "phase", "reaction", "emotion", "intensity", "expires_ms")}).encode())
+
+    @property
     def can_keep(self) -> bool:
         return bool((self.hello or {}).get("can_keep"))
 

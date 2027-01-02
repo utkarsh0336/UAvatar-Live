@@ -366,3 +366,67 @@ test("the next sentence is still being thought of, and the face server waits for
   assert.deepEqual([b.complete, b.over], [true, true]);
   call.end();
 });
+
+/** The server offers reactions in its first message (docs/REACTIONS.md, UAV_REACTIONS=1). */
+const READY = { type: "ready", reactions: { v: 1, session_id: "s1" } };
+const reaction = (more: object = {}) => ({ type: "reaction", v: 1, session_id: "s1", turn_id: 7, clause_id: 0, phase: "listening", reaction: "nod", emotion: "neutral", intensity: 0.4, attack_ms: 230, hold_ms: 50, release_ms: 340,
+  clock: "input", offset_samples: 3200, sample_rate: 16000, expires_ms: 1000, confidence: 0.7, source: "words", ...more });
+
+test("reactions: a server that offers none hears nothing new, and nothing that it says of them is shown", async () => {
+  const given: Cue[] = [];
+  for (const first of [{ type: "ready" }, { type: "ready", reactions: { v: 2, session_id: "s1" } }, { type: "ready", reactions: true }]) {
+    await start("voice");
+    call.cues.on((c) => given.push(c));
+    line.opens();
+    line.says(first);
+    line.says(reaction({ offset_samples: 0 }));
+    call.end();
+  }
+  assert.deepEqual(given, []);
+  assert.deepEqual([...new Set(sent.map((m) => m.type))], ["hello", "bye"]);
+  assert.deepEqual(Object.keys(sent[0]), ["type", "sampleRate", "mode", "avatar"], "the first message is the one of today");
+});
+
+test("reactions: the page says once that it can show them, and counts the caller's sound from the first sample on", async () => {
+  await start("voice");
+  const given: Cue[] = [];
+  call.cues.on((c) => c.type !== "loud" && given.push(c));
+  line.opens();
+  const hears = (n: number) => { for (let i = 0; i < n; i++) (sound.currentTime += 0.02), ear.port.onmessage!({ data: new Int16Array(320).buffer }); };
+  hears(5); // before the server's first message is here
+  line.says(READY);
+  line.says(READY);
+  assert.deepEqual(sent.filter((m) => m.type === "reactions"), [{ type: "reactions", v: 1 }]);
+  assert.ok(call.cues.reacts, "also for a face that comes later");
+  line.says(reaction()); // at 0.2 s
+  hears(4);
+  assert.deepEqual(given.map((c) => c.type), ["reacts"]);
+  hears(2);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual(given.map((c) => c.type), ["reacts", "reaction"]);
+  call.end();
+});
+
+test("reactions: one of an answer is shown when its sample is heard, and an interruption takes the rest along", async () => {
+  await start("voice");
+  const given: Cue[] = [];
+  call.cues.on((c) => given.push(c));
+  line.opens();
+  line.says(READY);
+  const one = (at: number, what: string) => line.says(reaction({ clock: "output", phase: "speaking", sample_rate: 24000, offset_samples: at * 24000, reaction: what, emotion: "glad" }));
+  one(0.5, "warm_smile"), one(1.5, "nod");
+  const wait = async (t: number) => (sound.goes_to(t), await new Promise((r) => setTimeout(r, 40)));
+  await wait(3);
+  line.onmessage!({ data: piece(1, 1) });
+  line.onmessage!({ data: piece(1, 2) });
+  const shown = () => given.flatMap((c) => (c.type === "reaction" ? [c.what.reaction] : []));
+  await wait(3.4);
+  assert.deepEqual(shown(), []);
+  await wait(3.6);
+  assert.deepEqual(shown(), ["warm_smile"]);
+  line.says({ type: "interrupt", turn_id: 7 });
+  one(1.6, "slow_lids");
+  await wait(4.7);
+  assert.deepEqual([shown(), given.at(-1)], [["warm_smile"], { type: "cut", turn: 7 }]);
+  call.end();
+});

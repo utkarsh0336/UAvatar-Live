@@ -35,23 +35,24 @@ class Voiced:
         self.cards, self.kept, self.lock = cards, OrderedDict(), threading.Lock()
         self.tts, self.voice, self.sample_rate = tts, voice, tts.sample_rate
         self.ready: dict = {}
+        self.paced: OrderedDict[tuple[str, float], np.ndarray] = OrderedDict()  # sentences of cards at another pace (reactions.py)
         self.folder: Path | None = None  # VOICE_KEPT_DIR, see voice_choice.choose
         self._begun = False
 
-    def _file(self, text: str) -> Path | None:
+    def _file(self, text: str, pace: float = 1.0) -> Path | None:
         """`made_as`: everything that changes the sound of a sentence."""
         said = getattr(self, "as_said", lambda t: t)(text)
-        return self.folder and self.folder / (hashlib.sha1(f"{getattr(self, 'made_as', self.voice)}|{said}".encode()).hexdigest() + ".npy")
+        return self.folder and self.folder / (hashlib.sha1(f"{getattr(self, 'made_as', self.voice)}|{said}{'' if pace == 1.0 else f'|{pace:g}'}".encode()).hexdigest() + ".npy")
 
-    def _read(self, text: str) -> np.ndarray | None:
+    def _read(self, text: str, pace: float = 1.0) -> np.ndarray | None:
         try:
-            pcm = np.load(f, allow_pickle=False) if (f := self._file(text)) and f.is_file() else None
+            pcm = np.load(f, allow_pickle=False) if (f := self._file(text, pace)) and f.is_file() else None
             return pcm if pcm is not None and pcm.dtype == np.int16 and pcm.ndim == 1 and len(pcm) else None
         except (OSError, ValueError, EOFError):  # half a file: it is made again
             return None
 
-    def _write(self, text: str, small: np.ndarray) -> None:
-        if (f := self._file(text)) and not f.is_file():
+    def _write(self, text: str, small: np.ndarray, pace: float = 1.0) -> None:
+        if (f := self._file(text, pace)) and not f.is_file():
             part = f.with_name(f"{f.stem}.{threading.get_ident()}.part")
             try:
                 f.parent.mkdir(parents=True, exist_ok=True)
@@ -139,12 +140,38 @@ class Voiced:
             self.keep(text, pcm)
         return pcm, waited
 
-    def keep(self, text: str, pcm: np.ndarray) -> None:
+    def laid_paced(self, text: str, pace: float) -> np.ndarray | None:
+        """As `laid`, a little slower or faster (reactions.py). If only the usual pace lies ready, that one: nobody waits for a nuance."""
+        with self.lock:
+            small = self.paced.get((text, pace))
+        if small is None and text in self.cards and (small := self._read(text, pace)) is not None:
+            self._keep_paced(text, pace, small)
+        return self.laid(text) if small is None else small.astype(np.float32) / 32767
+
+    def _keep_paced(self, text: str, pace: float, small: np.ndarray) -> None:
+        with self.lock:
+            self.paced[text, pace] = small
+            while len(self.paced) > KEPT // 4:
+                self.paced.popitem(last=False)
+
+    def synthesize_paced(self, text: str, cancel=None, *, pace: float):
+        """The same voice at another pace. What is kept of it has the pace in its name, so it is never taken for the usual sound of this sentence."""
+        if pace == 1.0:
+            return self.synthesize_styled(text, cancel)
+        if (pcm := self.laid_paced(text, pace)) is not None:
+            return pcm, 0.0
+        pcm, waited = self._say(text, cancel, pace)
+        if len(pcm) and not (cancel is not None and cancel.is_set()):
+            self.keep(text, pcm, pace)
+        return pcm, waited
+
+    def keep(self, text: str, pcm: np.ndarray, pace: float = 1.0) -> None:
         """Only the sentence of a card. Also one that was made at the GPU with the same voice (remote_speech.py)."""
         if text not in self.cards:
             return
-        self._remember(text, small := _small(pcm))
-        self._write(text, small)
+        small = _small(pcm)
+        self._remember(text, small) if pace == 1.0 else self._keep_paced(text, pace, small)
+        self._write(text, small, pace)
 
     def synthesize_cancelable(self, text: str, cancel=None):
         return self.synthesize_styled(text, cancel)

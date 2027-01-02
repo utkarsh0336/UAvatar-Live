@@ -21,6 +21,7 @@ export function AlivePicture({ url, map, now, cues, onAlive }: { url: string; ma
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let frame = 0, gone = false, painter: Painter | null = null, before = 0, shut = -1e9, was = state.current;
     const life = new Life(), pace = new Pace(), off = cues?.on((cue) => life.take(cue));
+    if (cues?.reacts) life.take({ type: "reacts" });
     const lost = (e: Event) => {
       e.preventDefault(); // else it never comes back
       cancelAnimationFrame(frame);

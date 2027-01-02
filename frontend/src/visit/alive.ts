@@ -4,6 +4,7 @@
  * Nothing repeats: a loop of a few seconds is what made the listening face look false (owner, 29 Dec 2026).
  */
 import type { Cue, Mood } from "../session/cues";
+import type { ReactionMessage } from "../session/reactions";
 import type { CallState } from "../session/types";
 
 /** Where things are in the picture, measured by hand. All lengths are pixels of the picture. */
@@ -100,6 +101,14 @@ class Wander {
 const nodAt = (u: number, down: number) => (u <= 0 || u >= 1 ? 0 : u < down ? ease(u / down) : 1 - ease((u - down) / (1 - down)) - 0.1 * Math.sin(Math.PI * ((u - down) / (1 - down))) ** 2 * ((u - down) / (1 - down)));
 
 type Gesture = "nod" | "double" | "lids" | "brow";
+/** What he does by himself in a pause, when the server chooses the rest from the words (docs/REACTIONS.md): only small things, for the words are not known yet. By his manner at that moment. */
+const BY_HIMSELF: Record<ReactionMessage["emotion"], [Gesture, number][]> = {
+  neutral: [["nod", 0.6], ["lids", 0.4]], curious: [["nod", 0.6], ["lids", 0.4]], surprised: [["nod", 0.6], ["lids", 0.4]], glad: [["nod", 0.5], ["double", 0.15], ["lids", 0.35]],
+  serious: [["nod", 0.35], ["lids", 0.65]],
+};
+const HIS_WAIT_S = 0.6; // after a pause: so long the words may take. If nothing comes of them, he nods by himself
+const REST_S = 1.2; // after a chosen reaction he does nothing by himself for so long
+const MANNER_S = 20; // so long after the last words he keeps their manner
 interface Dip { start: number; time: number; down: number; size: number }
 
 /** Does less where the computer is too slow, so that lips and voice come first. It hears of every picture that the screen shows. */
@@ -153,6 +162,16 @@ export class Life {
   private lastNod = -1e9;
   private gestures: Gesture[] = [];
 
+  // Only when the server chooses (the cue "reacts"). Without it nothing of this is used.
+  private chosen = false;
+  private act = { turn: -1, speaking: false, ends: -1e9 }; // the last chosen reaction
+  private less = new Settle(); // so much less does he move after serious words
+  private large = -1e9; // until then a large movement goes on, and no second one begins
+  private back: { at: number; time: number } | null = null; // the head goes back to the middle
+  private manner: { is: ReactionMessage["emotion"]; until: number } = { is: "neutral", until: -1e9 };
+  private paused: number | null = null; // the caller paused then, and nothing was done about it yet
+  private goes: { glad?: number; serious?: number; brows?: number } = {}; // so long the chosen look takes to go
+
   private mood: Mood = "neutral";
   private glad = new Settle();
   private serious = new Settle();
@@ -181,7 +200,8 @@ export class Life {
 
   /** Taken at the next picture. */
   take(cue: Cue): void {
-    this.heard.push(cue);
+    if (cue.type === "reacts") this.chosen = true; // also while he waits for the start of the call
+    else this.heard.push(cue);
   }
 
   /** How much of the pose is allowed just now: 0 when the live face takes over. For tests and films. */
@@ -208,6 +228,7 @@ export class Life {
   /** The caller pauses: a listener shows that he is with him, but not each time and not in the same way. */
   private react(t: number): void {
     const { between } = this;
+    if (this.chosen) return this.byHimself(t);
     const [a, b] = this.gestures.slice(-2), late = t - this.lastNod < NOD_GAP_S;
     const all: [Gesture, number][] = late ? [["lids", 0.6], ["brow", 0.4]] : [["nod", 0.5], ["double", 0.24], ["lids", 0.13], ["brow", 0.13]];
     const open = all.filter(([g]) => !(g === b && (g !== "nod" || g === a)));
@@ -226,6 +247,121 @@ export class Life {
       if (this.random() < 0.3) this.lidsDown(start + between(0.02, 0.12), 1, 2);
       this.lastNod = t;
     }
+  }
+
+  private byHimself(t: number): void {
+    const { between } = this;
+    if (t < this.act.ends + REST_S || t < this.large) return;
+    const all = BY_HIMSELF[t < this.manner.until ? this.manner.is : "neutral"], late = t - this.lastNod < NOD_GAP_S, [a, b] = this.gestures.slice(-2);
+    const open = all.filter(([g]) => (g === "lids" || !late) && !(g === b && (g !== "nod" || g === a)));
+    if (!open.length) return;
+    let r = this.random() * open.reduce((sum, [, p]) => sum + p, 0);
+    const what = open.find(([, p]) => (r -= p) <= 0)?.[0] ?? open[0][0];
+    this.gestures = [...this.gestures.slice(-1), what];
+    if (what === "lids") return this.lidsDown(t, between(1.2, 1.5));
+    this.nod(t, between(0.52, 0.78), between(3, 5.2) * (this.mood === "serious" ? 0.75 : 1), what === "double");
+  }
+
+  private nod(t: number, time: number, size: number, twice = false): void {
+    const { between } = this, down = between(0.36, 0.46), again = t + time * between(0.78, 0.92);
+    this.dips.push({ start: t, time, down, size });
+    if (twice) this.dips.push({ start: again, time: time * 0.9, down: 0.42, size: size * between(0.45, 0.75) });
+    this.lastNod = t;
+    this.large = twice ? again + time * 0.9 : t + time;
+  }
+
+  /** A reaction that the server chose from the words, at its moment. It comes, stays and goes as the message says. What does not fit the moment is left out: it is not done later. */
+  private does(m: ReactionMessage, t: number, now: Now, talks: boolean): void {
+    if (now.covered || now.waits || talks !== (m.phase === "speaking") || (!talks && t < this.calm)) return; // the live face has its own movement, and only one face is ever seen
+    const { between, head } = this, comes = m.attack_ms / 1000, stays = m.hold_ms / 1000, goes = m.release_ms / 1000, k = m.intensity, all = comes + stays + goes;
+    const large = m.reaction === "nod" || m.reaction === "double_nod" || m.reaction === "head_tilt" || m.reaction === "brief_surprise", serious = m.emotion === "serious";
+    const slow = Math.max(comes, 0.5); // a whole head needs longer than a face
+    this.paused = null; // the words are answered
+    this.manner = { is: m.emotion, until: t + MANNER_S };
+    if (large && (t < this.large || (m.reaction.endsWith("nod") && t - this.lastNod < NOD_GAP_S))) return;
+    this.act = { turn: m.turn_id, speaking: talks, ends: t + (large ? all : comes + Math.min(stays, 1)) };
+    const look = (of: "glad" | "serious", much: number) => {
+      const other = of === "glad" ? "serious" : "glad";
+      this[of].go(much, t, comes);
+      this[other].go(0, t, Math.min(comes, 0.4));
+      this.goes[of] = goes;
+      this.moodEnds = t + comes + stays;
+      this.mood = of;
+    };
+    switch (m.reaction) {
+      case "nod":
+        this.nod(t, clamp(all, 0.45, 1), (2.8 + 4.2 * k) * (serious ? 0.75 : 1));
+        break;
+      case "double_nod":
+        this.nod(t, clamp(all, 0.45, 0.8), 2.8 + 4 * k, true);
+        break;
+      case "slow_lids":
+        if (t < this.blink.start + this.blink.close + this.blink.shut + this.blink.open) break;
+        this.blink = { start: t, close: comes, shut: stays, open: goes, size: 1 };
+        this.nextBlink = t + all + this.gap(6, 0.45, 1.4, 14);
+        break;
+      case "brow_raise":
+        this.lift(t, clamp(0.25 + 0.7 * k, 0, 0.9), comes, stays, goes);
+        break;
+      case "warm_smile":
+        look("glad", clamp(0.35 + 0.7 * k, 0, 1));
+        break;
+      case "soft_concern":
+        look("serious", clamp(0.4 + 0.6 * k, 0, 1));
+        if (t < this.large) break;
+        head.tilt.go(between(0.8, 1.7) * (this.random() < 0.5 ? -1 : 1), t, 1.1);
+        head.turn.go(between(-0.6, 0.6), t, 1.1);
+        head.down.go(between(0.3, 1.1), t, 1.1);
+        this.nextHead = this.moodEnds + between(0, 1);
+        break;
+      case "brief_surprise":
+        this.lift(t, clamp(0.45 + 0.6 * k, 0, 1), comes, stays, goes);
+        head.down.go(-between(1, 1.8) * (0.5 + k), t, Math.max(comes * 1.4, 0.25)); // a little back
+        this.returns(t + comes + stays, goes);
+        break;
+      case "head_tilt":
+        head.down.go(between(-0.2, 0.8), t, slow);
+        this.returns(t + this.softly(head.tilt, (1.2 + 2 * k) * (head.tilt.at > 0 ? 1 : -1) * between(0.9, 1.1), t, slow) + stays, goes); // further to the side where it is
+        break;
+      case "firm":
+        look("serious", clamp(0.25 + 0.4 * k, 0, 1));
+        this.brows.go(0, t, comes);
+        if (t < this.large) break;
+        this.softly(head.tilt, 0, t, slow);
+        this.softly(head.turn, 0, t, slow);
+        this.nextHead = t + all;
+        break;
+      case "still":
+        this.nextHead = Math.max(this.nextHead, t + all);
+    }
+    if (serious && m.reaction !== "soft_concern" && m.reaction !== "firm" && this.mood !== "serious") {
+      look("serious", 0.45); // a small nod to bad news is no cheerful one
+      this.goes.serious = 2.4;
+      this.moodEnds = Math.max(this.moodEnds, t + 2.5);
+    }
+  }
+
+  private lift(t: number, size: number, comes: number, stays: number, goes: number): void {
+    this.brows.go(size, t, comes);
+    this.browEnds = t + comes + stays;
+    this.goes.brows = goes;
+  }
+  /** Serious words make him more still. Not from one picture to the next: that was a jump of up to half a degree. */
+  private calmer(t: number): number {
+    const less = this.mood === "serious" ? 0.5 : 0;
+    if (less !== this.less.to) this.less.go(less, t, 0.8);
+    return 1 - this.less.step(t);
+  }
+
+  /** In this time, or slower if the way is long: a head never jumps. */
+  private softly(part: Settle, to: number, t: number, time: number): number {
+    const needs = Math.max(time, 0.35, 0.21 * Math.abs(to - part.at));
+    part.go(to, t, needs);
+    return needs;
+  }
+  private returns(at: number, time: number): void {
+    this.back = { at, time };
+    this.large = this.nextHead = at + time;
   }
 
   private raise(t: number, size: number, hold: number): void {
@@ -262,12 +398,13 @@ export class Life {
     this.lookTo(clamp(x * k, -1, 1), clamp(y * k, -1, 1), t);
     this.away = true;
     this.nextLook = t + hold;
+    if (t < this.large) return; // his head is busy: only the eyes go
     const time = between(0.45, 0.75);
     this.head.turn.go(-x * between(2, 3.4), t, time);
     this.head.down.go(-y * between(1.6, 2.8), t, time);
     this.head.tilt.go((this.random() < 0.7 ? Math.sign(x) : -Math.sign(x)) * between(0.9, 2), t, time * 1.2);
     this.nextHead = t + hold + between(0.05, 0.25);
-    if (y > 0) this.raise(t, between(0.25, 0.5), hold * 0.7);
+    if (y > 0 && !this.chosen) this.raise(t, between(0.25, 0.5), hold * 0.7); // raised brows after bad news look cheerful (docs/reactions/measure.py), so then they come only when they are chosen
   }
 
   step(t: number, now: Now): Pose {
@@ -289,6 +426,8 @@ export class Life {
         this.free.go(0, t, talks && !talked ? COMES_S : Math.max(COMES_S, 0.26 * this.free.at));
         this.calm = Infinity;
         this.dips = [];
+        this.large = -1e9;
+        this.back = this.paused = null;
       } else {
         this.free.go(1, t, 1.5);
         this.calm = t + 1;
@@ -302,6 +441,9 @@ export class Life {
         this.kept.go(0, t, 1.2);
         this.mood = "neutral";
         this.moodEnds = Infinity;
+        this.large = -1e9;
+        this.back = null;
+        this.goes = {};
       }
     }
     if (talks && !now.covered && this.free.to === 0 && this.free.at === 0) this.free.go(0.45, t, 2); // his voice alone, no live face: he is not a photo meanwhile
@@ -317,13 +459,33 @@ export class Life {
       if (cue.type === "speech") this.hearing = true;
       else if (cue.type === "pause") {
         this.hearing = false;
-        if (cue.spokeS >= 1.2 && t >= this.calm && now.state !== "thinking") this.react(t);
+        if (cue.spokeS >= 1.2 && t >= this.calm && now.state !== "thinking") {
+          if (this.chosen) this.paused = t;
+          else this.react(t);
+        }
+      } else if (cue.type === "reaction") this.does(cue.what, t, now, talks);
+      else if (cue.type === "cut") {
+        if (cue.turn !== this.act.turn) continue;
+        if (this.act.speaking) this.dips = [];
+        this.moodEnds = Math.min(this.moodEnds, t); // what is there goes, softly
+        this.browEnds = Math.min(this.browEnds, t);
+        if (this.back) this.back.at = Math.min(this.back.at, t);
+        this.paused = null;
       } else if (cue.type === "mood") {
         if (!now.covered && !talks) {
-          this.feel(cue.mood, t);
+          if (!this.chosen) this.feel(cue.mood, t); // else the chosen reaction says it, which knows more than the one word
           this.kept.go(cue.keeps && cue.mood === "serious" ? KEPT : 0, t, 0.3);
         }
-      } else if (cue.level > 0.75 && t >= this.calm && this.browEnds === Infinity && t - this.lastNod > 4 && this.random() < 0.15) this.raise(t, between(0.25, 0.5), between(0.2, 0.5));
+      } else if (cue.type === "loud" && cue.level > 0.75 && t >= this.calm && this.browEnds === Infinity && t - this.lastNod > 4 && this.random() < 0.15) this.raise(t, between(0.25, 0.5), between(0.2, 0.5));
+    }
+    if (this.paused !== null && t >= this.paused + HIS_WAIT_S) {
+      this.paused = null;
+      if (!talks && !now.covered && t >= this.calm && now.state !== "thinking") this.react(t);
+    }
+    if (this.back && t >= this.back.at) {
+      this.softly(head.tilt, 0, t, this.back.time);
+      this.softly(head.down, 0, t, this.back.time);
+      this.back = null;
     }
     const near = this.hearing && !now.covered && !talks ? 1 : 0;
     if (near !== this.lean.to) this.lean.go(near, t, near ? between(1.1, 1.7) : between(1.8, 2.8));
@@ -359,13 +521,15 @@ export class Life {
 
     // Feelings come soon and go slowly.
     if (t >= this.moodEnds) {
-      this.glad.go(0, t, between(2.4, 3.6));
-      this.serious.go(0, t, between(2.2, 3.2));
+      this.glad.go(0, t, this.goes.glad ?? between(2.4, 3.6));
+      this.serious.go(0, t, this.goes.serious ?? between(2.2, 3.2));
+      this.goes = { brows: this.goes.brows };
       this.mood = "neutral";
       this.moodEnds = Infinity;
     }
     if (t >= this.browEnds) {
-      this.brows.go(0, t, between(0.35, 0.6));
+      this.brows.go(0, t, this.goes.brows ?? between(0.35, 0.6));
+      this.goes.brows = undefined;
       this.browEnds = Infinity;
     }
 
@@ -403,7 +567,7 @@ export class Life {
       h.next = talks ? t + time + between(0.2, 1.4) : Infinity;
     }
 
-    const f = this.free.step(t), still = this.mood === "serious" ? 0.5 : 1, { drift } = this, look = this.lookNow(t);
+    const f = this.free.step(t), still = this.chosen ? this.calmer(t) : this.mood === "serious" ? 0.5 : 1, { drift } = this, look = this.lookNow(t);
     const moves = f * (1 - (1 - WAITS) * quiet), slow = dt * (1 - 0.5 * quiet);
     const down = moves * (head.down.step(t) + 0.55 * still * drift.down.step(slow) + nod);
     const turn = moves * (head.turn.step(t) + 0.7 * still * drift.turn.step(slow));

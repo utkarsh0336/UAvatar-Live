@@ -2,6 +2,7 @@
 
     kokoro               the voice of the profile, as before
     kokoro-best          Mixed: two Kokoro voices as one, the pace after the kind of sentence, short pauses between sentences
+    expressive:stand-in  expressive.py: the way for a voice that follows the manner of a sentence, with a tone in its place. No model is connected
     ready:<voice>        Laid: whole answers from VOICE_READY_DIR/<avatar>/, everything else by kokoro-best (ready:<voice>+kokoro: by the voice of the profile)
 
 kokoro-best is made on the rented card when one is there (speech_worker.py runs the class Mixed too), else on this computer; what lies ready is always read here. Both are as
@@ -212,7 +213,7 @@ def choose(settings, profile, tts, cards: frozenset[str], log=print) -> Voiced:
         log(f"voice: {profile.name} speaks with Kokoro, {profile.voice}, as before")
         return before
     try:
-        if way.lower() not in ("kokoro-best", "ready") or (way.lower() == "ready") != bool(name) or rest.lower() not in ("", "kokoro", "kokoro-best"):
+        if way.lower() not in ("kokoro-best", "ready", "expressive") or (way.lower() != "kokoro-best") != bool(name) or rest.lower() not in ("", "kokoro", "kokoro-best"):
             raise ValueError("the choice is kokoro, kokoro-best, ready:<voice> or ready:<voice>+kokoro")
         if rest.lower() == "kokoro":
             other, told = before, f"Kokoro, {profile.voice}"
@@ -221,6 +222,9 @@ def choose(settings, profile, tts, cards: frozenset[str], log=print) -> Voiced:
         else:
             other, told = Mixed(tts, BEST[profile.id], cards), "kokoro-best"
             other.folder = folder
+        if way.lower() == "expressive":
+            from .expressive import expressive
+            return expressive(name, profile.id, other, log)
         if way.lower() == "ready":
             voice = Laid(Path(settings.voice_ready_dir) / profile.id, name, other, log)
             log(f"voice: {profile.name} speaks with {name} where every sentence of an answer lies ready ({voice.many} sentences), all other answers with {told}")

@@ -3,6 +3,7 @@ import { Cues, type Mood } from "./cues.ts";
 import { Ear } from "./ear.ts";
 import { FPS, HUNGRY_FIRST_S, HUNGRY_S, LOST_S, NO_PICTURE_S, REFILL_S, RESERVE_S, START_S, drawable, mayPlay } from "./lips.ts";
 import { FRAME_MAGIC, LiveAvatarPlayer, playsH264 } from "./liveAvatar.ts";
+import { Reactions } from "./reactions.ts";
 import { ROOM_ENDS_S, RoomSound } from "./roomSound.ts";
 import type { AvatarSession, CallState, ConnectOptions, LiveState, ReplyState, ReplyStatus, SessionEvent, TurnMetrics } from "./types";
 
@@ -124,6 +125,8 @@ export class VoiceSession implements AvatarSession {
   private reserve = 0;
 
   readonly cues = new Cues();
+  private reactions: Reactions | null = null; // only when the server offers them
+  private spoken = 0; // samples of the caller that went over the line
   private readonly ear = new Ear();
   private soundedAt = -Infinity;              // audio clock: he himself was heard until then
   private words: { turn: number; line: SessionEvent & { type: "caption" } } | null = null; // of an answer that is not heard yet
@@ -204,6 +207,8 @@ export class VoiceSession implements AvatarSession {
         this.node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
           if (!this.micEnabled || this.ws?.readyState !== WebSocket.OPEN) return this.ear.rest();
           this.ws.send(e.data);
+          this.spoken += e.data.byteLength / 2;
+          this.reactions?.hears(e.data.byteLength / 2);
           this.overhear(new Int16Array(e.data));
         };
         this.listen();
@@ -246,6 +251,15 @@ export class VoiceSession implements AvatarSession {
       }
       void this.explainRefusal().then((why) => this.fail(why));
     };
+  }
+
+  /** The server can choose reactions, and is told that this page can show them. An old server offers nothing, and then nothing is said. */
+  private mayReact(offer: unknown): void {
+    const { v, session_id } = (offer ?? {}) as Record<string, unknown>;
+    if (v !== 1 || typeof session_id !== "string" || this.reactions || this.mode === "video") return;
+    this.reactions = new Reactions(session_id, () => this.ctx?.currentTime ?? 0, (what) => this.cues.give({ type: "reaction", what }), () => this.ctx?.outputLatency || 0, this.spoken);
+    this.cues.give({ type: "reacts" });
+    this.send({ type: "reactions", v: 1 });
   }
 
   /** For the face: what the page itself hears of the caller. His own voice from the loudspeaker does not count. */
@@ -336,6 +350,12 @@ export class VoiceSession implements AvatarSession {
 
   private onMessage(msg: Record<string, unknown>): void {
     switch (msg.type) {
+      case "ready":
+        this.mayReact(msg.reactions);
+        break;
+      case "reaction":
+        this.reactions?.take(msg);
+        break;
       case "state": {
         const s = msg.state as string;
         if (s === "listening" || s === "thinking" || s === "speaking") {
@@ -589,6 +609,7 @@ export class VoiceSession implements AvatarSession {
     const startAt = Math.max(this.nextTime, now + 0.005);
     node.start(startAt);
     if (this.live?.enabled) this.live.sounds(turn, startAt, ab.duration, first);
+    this.reactions?.plays(turn, startAt, pcm.length);
     this.nextTime = startAt + ab.duration;
     const entry = { node, startAt, turn, seq: (this.playSeq = view.getUint32(4, true)) };
     this.sources.push(entry);
@@ -627,6 +648,7 @@ export class VoiceSession implements AvatarSession {
       s.node.disconnect();
     }
     if (later.length) this.live?.silent(turn, later[0].startAt);
+    if (later.length) this.reactions?.silent(turn, later[0].startAt);
     this.sources = this.sources.filter((s) => !later.includes(s));
     this.maybeEnded();
   }
@@ -646,6 +668,7 @@ export class VoiceSession implements AvatarSession {
         gap_count: this.gapCount,
         gap_max_ms: Math.round(this.gapMaxMs),
       });
+      this.reactions?.ended(this.playTurn);
       this.audioDoneTurns.delete(this.playTurn);
       this.cutTurns.add(this.playTurn); // late packets do not reopen a completed utterance
       this.given.delete(this.playTurn);
@@ -660,6 +683,10 @@ export class VoiceSession implements AvatarSession {
   private stopTurn(turn: number): void {
     const t0 = performance.now();
     this.cutTurns.add(turn);
+    if (this.reactions) {
+      this.reactions.cut(turn);
+      this.cues.give({ type: "cut", turn });
+    }
     const now = this.ctx?.currentTime ?? 0;
     const wasPlaying = this.playTurn === turn;
     // A line cut off before it was really heard must not stay on screen as if the avatar had said it.
@@ -806,6 +833,7 @@ export class VoiceSession implements AvatarSession {
     if (this.looks) clearInterval(this.looks);
     this.looks = null;
     this.held.clear();
+    this.reactions?.close();
     this.audioDoneTurns.clear();
     try {
       if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: "bye", reason }));

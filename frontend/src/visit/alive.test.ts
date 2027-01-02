@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { Cue } from "../session/cues.ts";
 import type { CallState } from "../session/types.ts";
@@ -215,4 +216,133 @@ test("a slow computer: the face takes fewer points, then the photo has to do; a 
   assert.equal(slow.fine, 1);
   run(slow, 100000, 200, 60);
   assert.equal(slow.fine, 0);
+});
+
+// ---------- reactions that the server chose (docs/REACTIONS.md). Whether they look like a listening person, nobody has judged yet: these are only numbers
+const shared = JSON.parse(readFileSync(new URL("../../../docs/reactions/cases.json", import.meta.url), "utf8"));
+const does = (reaction: string, more: object = {}): Cue =>
+  ({ type: "reaction", what: { v: 1, session_id: "s", turn_id: 1, clause_id: 0, phase: "listening", reaction, emotion: "neutral", intensity: 0.6, attack_ms: 240, hold_ms: 400, release_ms: 500, clock: "input", offset_samples: 0, sample_rate: 16000, expires_ms: 1000, confidence: 0.7, source: "words", ...more } }) as Cue;
+const CHOSEN: Told[0] = [0, { type: "reacts" }];
+/** A quiet moment at 5 s, without a blink or a look aside of his own just then. */
+const shows = (reaction: string, more: object = {}, now: (t: number) => Now = () => listens, seed = 7) => run(12, now, [CHOSEN, [5, does(reaction, more)]], seed);
+const from = (x: Pose[], a: number, b: number) => x.slice(Math.round(a * RATE), Math.round(b * RATE));
+
+test("with the switch off he moves as he did before there were reactions, to the last digit", () => {
+  // Made with alive.ts of 1 January 2027 (commit 2ec627e1). In that form 200 calls of two minutes were compared once, all equal.
+  const before = [[4, 1.986075, 1.643927, 1.273881, 0, 0.045826, 0, 0.36, 0], [9, 0.948291, 0.532994, 0.879012, 0, 0.06221, 0, 0.88455, 0], [12, -0.5632, -1.223472, 1.012709, 0, 0.604311, 0, 0.88455, 0.252374],
+    [15, 0.318392, -0.168321, -0.633516, 0, -0.032323, 0, 0.368774, 0], [21, 1.556378, 0.8597, 0.969593, 0, 0.08811, 0, 0.318194, 0], [27, 0.083672, 2.447872, 1.36137, 0, 0.182364, 0, 0.204798, 0],
+    [41, -0.189003, -0.398755, 0.253821, 0, -0.018442, 0, 0, 0], [46, 0, 0, 0, 0, 0, 0, 0, 0], [52, 0.376967, 1.461622, 0.990781, 0, 0.066795, 0.878644, 0.019563, 0], [71, 1.148821, -0.687864, -1.495061, 0, -0.005948, 0.983263, 0.003313, 0],
+    [76, 0, 0, 0, 0, 0, 0, 0, 0], [88, 0.566939, -0.917757, 0.077205, 0, -0.051895, 0, 0.780635, 0]];
+  const random = seeded(7), cues: Told = [], now = (t: number): Now => {
+    const u = t % 30;
+    return u < 11 ? listens : u < 12.5 ? is("thinking") : u < 13 ? is("thinking", t > 30) : u < 19 ? is("speaking", t > 30) : listens;
+  };
+  for (let t = 1; t < 120; ) {
+    const long = 1 + 4 * random();
+    cues.push([t, { type: "speech" }], [t + long / 2, { type: "loud", level: random() }], [t + long, { type: "pause", spokeS: long - 0.25 }]);
+    cues.push([t + long + 0.3, { type: "mood", mood: (["neutral", "glad", "serious"] as const)[Math.floor(3 * random())], ...(random() < 0.5 ? { keeps: true } : {}) }]);
+    t += long + 0.6 + 1.5 * random();
+  }
+  const x = run(90, now, cues);
+  for (const [t, ...values] of before) {
+    const p = x[t * RATE], is = [p.down, p.turn, p.tilt, p.lids, p.lookX, p.glad, p.serious, p.brows];
+    values.forEach((v, i) => assert.ok(Math.abs(v - is[i]) < 2e-6, `${t} s, ${i}: ${is[i]}, before ${v}`));
+  }
+});
+
+test("each chosen reaction is seen at its moment, stays and goes", () => {
+  const middle = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1];
+  const seen: [string, (p: Pose) => number, number, object?][] = [["nod", (p) => p.down, 2], ["double_nod", (p) => p.down, 2], ["slow_lids", (p) => p.lids, 0.95], ["brow_raise", (p) => p.brows, 0.5], ["warm_smile", (p) => p.glad, 0.6],
+    ["soft_concern", (p) => p.serious, 0.5], ["brief_surprise", (p) => p.brows, 0.6], ["head_tilt", (p) => Math.abs(p.tilt), 1.4], ["firm", (p) => p.serious, 0.3]];
+  for (const [name, of, least, more] of seen) {
+    const many = Array.from({ length: 40 }, (_, i) => {
+      const x = shows(name, more, undefined, 11 + 97 * i), base = of(x[5 * RATE - 1]);
+      return [Math.max(...from(x, 5, 6.1).map((p) => of(p) - base)), Math.abs(of(x[9 * RATE]) - base), Math.max(...from(x, 5, 5.07).map((p) => Math.abs(of(p) - base)))];
+    });
+    assert.ok(middle(many.map((m) => m[0])) > least * 0.8, `${name}: ${middle(many.map((m) => m[0]))}`);
+    assert.ok(middle(many.map((m) => m[1])) < Math.max(0.5, least * 0.5), `${name} stays for ever: ${middle(many.map((m) => m[1]))}`);
+    assert.ok(middle(many.map((m) => m[2])) < least * 0.45, `${name} comes with a jerk`);
+  }
+});
+
+test("still: for that time nothing begins, and he is no photo", () => {
+  for (const seed of SEEDS) {
+    const x = from(shows("still", { hold_ms: 2500 }, undefined, seed), 5, 8);
+    assert.ok(nods(x).length === 0 && x.every((p) => p.glad === 0 && p.brows === 0));
+    assert.ok(new Set(x.map((p) => p.breath)).size > 60);
+  }
+});
+
+test("a deliberate reaction is never drawn beside the live face, nor one for the wrong side of the talk", () => {
+  for (const seed of SEEDS) for (const name of shared.reactions as string[]) {
+    for (const [phase, now] of [["listening", is("speaking", true)], ["speaking", is("speaking", true)], ["listening", is("speaking")], ["speaking", listens]] as [string, Now][]) {
+      const with_ = run(9, () => now, [CHOSEN, [5, does(name, { phase })]], seed), without = run(9, () => now, [CHOSEN], seed);
+      assert.deepEqual(with_, without, `${name} ${phase}`);
+    }
+  }
+});
+
+test("where only his voice is heard, a reaction to his own words is seen on the still picture, and it is smaller", () => {
+  const speaks = (t: number) => (t < 2 ? listens : is("speaking"));
+  for (const seed of SEEDS) {
+    const x = shows("warm_smile", { phase: "speaking", emotion: "glad" }, speaks, seed), top = Math.max(...from(x, 5, 6.5).map((p) => p.glad));
+    assert.ok(top > 0.2 && top <= 0.45, `${top}`);
+    const cut = run(12, speaks, [CHOSEN, [5, does("warm_smile", { phase: "speaking", hold_ms: 6000 })], [6, { type: "cut", turn: 1 }]], seed);
+    assert.ok(cut[7 * RATE].glad < 0.05 && most(steps(cut.map((p) => p.glad))) < 0.1, "cut off: it goes at once, but softly");
+  }
+});
+
+test("one large movement at a time: of five at once only the first, and no second nod within 2.6 s", () => {
+  for (const seed of SEEDS) {
+    const five = ["head_tilt", "nod", "double_nod", "brief_surprise", "nod"].map((n, i) => [5 + i * 0.1, does(n, { attack_ms: 600, hold_ms: 900 })] as [number, Cue]);
+    assert.deepEqual(run(12, () => listens, [CHOSEN, ...five], seed), run(12, () => listens, [CHOSEN, five[0]], seed).map((p) => p));
+    const nodding = run(20, () => listens, [CHOSEN, ...Array.from({ length: 25 }, (_, i) => [5 + i * 0.5, does("nod")] as [number, Cue])], seed);
+    assert.ok(nods(nodding).length <= 15 / 2.6 + 1, `${nods(nodding)}`);
+  }
+});
+
+test("when he turns away to think in the middle of a large movement, only his eyes go", () => {
+  for (const seed of SEEDS) {
+    const x = run(9, (t) => (t < 5.3 ? listens : is("thinking")), [CHOSEN, [5, does("head_tilt", { attack_ms: 600, hold_ms: 1500 })]], seed);
+    assert.ok(most(steps(from(x, 5, 6.5).map((p) => p.tilt))) < 0.35 && most(from(x, 5.4, 6).map((p) => p.lookX)) > 0.05);
+  }
+});
+
+test("by himself: if the words bring nothing he nods a little later, never with a smile or brows, and not beside a chosen one", () => {
+  let nodded = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const alone = run(8, () => listens, [CHOSEN, [2, { type: "speech" }], [5, { type: "pause", spokeS: 2.8 }]], seed * 131);
+    nodded += nods(from(alone, 5, 7)).length ? 1 : 0;
+    assert.ok(from(alone, 5, 7.5).every((p) => p.brows === 0 && p.glad === 0));
+    const both = run(8, () => listens, [CHOSEN, [2, { type: "speech" }], [5, { type: "pause", spokeS: 2.8 }], [5.3, does("soft_concern", { emotion: "serious", hold_ms: 2000 })]], seed * 131);
+    assert.equal(nods(from(both, 5.2, 7.4)).length, 0, "a chosen look needs no nod of his own");
+  }
+  assert.ok(nodded > 20 && nodded < 50, `${nodded} of 60`);
+});
+
+test("the mood of the words makes no smile of its own any more when the server chooses: the reaction knows more", () => {
+  for (const seed of SEEDS) {
+    const x = run(9, () => listens, [CHOSEN, [5, { type: "mood", mood: "glad" }]], seed);
+    assert.equal(Math.max(...x.map((p) => p.glad)), 0);
+    const now = (t: number): Now => (t < 7 ? is("thinking") : is("speaking", true));
+    const kept = run(12, now, [CHOSEN, [5, { type: "mood", mood: "serious", keeps: true }]], seed);
+    assert.ok(Math.abs(kept[11 * RATE].serious - 0.65) < 0.02, "the live face that begins serious still finds him so");
+  }
+});
+
+test("the switch may come while he still waits for the start of the call", () => {
+  const now = (t: number): Now => ({ ...listens, waits: t < 3 });
+  for (const seed of SEEDS) assert.ok(Math.max(...shows("warm_smile", {}, now, seed).map((p) => p.glad)) > 0.5);
+});
+
+test("small and soft also with many reactions: no movement is large, none has a jerk", () => {
+  const names = shared.reactions as string[], emotions = shared.emotions as string[];
+  for (const seed of SEEDS) {
+    const random = seeded(seed + 1), told: Told = [...talk(120, seed)];
+    for (let t = 2; t < 118; t += 0.3 + 3 * random()) told.push([t, does(names[Math.floor(random() * names.length)], { emotion: emotions[Math.floor(random() * emotions.length)], intensity: random(), attack_ms: 130 + 600 * random(), hold_ms: 3000 * random(), release_ms: 250 + 2000 * random() })]);
+    const x = run(120, () => listens, [CHOSEN, ...told.sort((a, b) => a[0] - b[0])], seed);
+    assert.ok(most(x.map((p) => p.turn)) < 4.5 && most(x.map((p) => p.tilt)) < 4.2 && most(x.map((p) => p.down)) < 11, `${most(x.map((p) => p.tilt))} ${most(x.map((p) => p.down))}`);
+    assert.ok(most(steps(x.map((p) => p.turn))) < 0.45 && most(steps(x.map((p) => p.tilt))) < 0.35 && most(steps(x.map((p) => p.down))) < 2.2, `${most(steps(x.map((p) => p.turn)))} ${most(steps(x.map((p) => p.tilt)))} ${most(steps(x.map((p) => p.down)))}`);
+    for (const part of ["glad", "serious", "brows", "lids"] as const) assert.ok(x.every((p) => p[part] >= 0 && p[part] <= 1), part);
+  }
 });

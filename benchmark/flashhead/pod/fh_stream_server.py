@@ -11,6 +11,8 @@ one unbroken motion stream.
                      B {"turn","mood":"serious"}  (when hello says "can_feel"): he speaks from his picture with that face, if he has one (portrait_serious.png)
                      Y <20 bytes name> PCM16  the first sound of a sentence that is said often, B {"turn","begin": the name in hex} when it begins an answer
                      (only when hello says "can_keep", see --keep)
+                     R {"turn_id","phase","reaction","emotion","intensity","expires_ms"}  (when hello says "can_react"): what fits while he listens. The next listening clip
+                     is one that is made for it, if the last clip ends in time; clips are never cut. docs/REACTIONS.md
                      V {"avatar": id}  optional, before the first turn: the picture and listening clips of this avatar ("" = the
                      one the server started with). Only when hello says "can_change". Answer: M {"type":"avatar","avatar","ok"};
                      from V until then no frame is sent, and after "ok" every frame shows that avatar
@@ -409,11 +411,13 @@ class IdleLib:
 
     XF = 6
     face_enabled = False  # set per instance only for a hash-verified Nancy face library
+    fits: list = []  # of each clip, if its index.json says so: for which reactions it is made, "fits": ["warm_smile"]. Such a clip comes only when it is asked for
+    wanted: tuple | None = None  # (reaction, until when)
 
     def __init__(self, d: Path, size: int, colour_ref: np.ndarray | None = None, hd_on: bool = False,
                  anchor: Path | None = None):
         idx = json.loads((d / "index.json").read_text())
-        self.clips, self.hd, self.states = [], [], []
+        self.clips, self.hd, self.states, self.fits = [], [], [], []
         self.state = "idle"
         self.face_enabled = False
         if idx.get("face_profile") == "nancy-sales-face-v1":
@@ -436,6 +440,7 @@ class IdleLib:
             if len(fr) > 2 * self.XF:
                 self.clips.append(np.stack(fr))
                 self.states.append(seg.get("state", "idle"))
+                self.fits.append(frozenset(map(str, seg.get("fits") or ())))
                 hdp = d / (Path(seg["file"]).stem + ".hd")
                 self.hd.append(_read_hd(hdp) if (hd_on and hdp.exists()) else None)
         assert self.clips, "empty idle library"
@@ -462,6 +467,10 @@ class IdleLib:
     def _pick(self):
         candidates = [i for i, state in enumerate(self.states) if state == self.state]
         candidates = candidates or [i for i, state in enumerate(self.states) if state == "idle"]
+        if self.can_react:
+            (reaction, until), self.wanted = self.wanted or ("", 0.0), None
+            made = [i for i, fits in enumerate(self.fits) if reaction in fits] if time.monotonic() < until else []
+            candidates = made or [i for i in candidates if not self.fits[i]] or [i for i, fits in enumerate(self.fits) if not fits] or candidates
         j = int(self.rng.choice(candidates or range(len(self.clips))))
         n = len(self.clips[j])
         # Face clips are authored with neutral start/end; do not play a blink backward.
@@ -480,6 +489,17 @@ class IdleLib:
         if state in ("idle", "listening", "thinking"):
             # Switch at an anchored clip boundary, never jump to a random pose mid-clip.
             self.state = state
+
+    @property
+    def can_react(self) -> bool:
+        return any(self.fits)
+
+    def react(self, reaction: dict) -> None:
+        """Wanted until it is too late for it. In doubt ("still") or when he shall be serious and no clip is made for that: one of the usual clips, which show nothing special."""
+        ms = reaction.get("expires_ms")
+        ms = ms if isinstance(ms, (int, float)) and not isinstance(ms, bool) and ms == ms else 1200
+        if reaction.get("phase") in ("listening", "thinking"):
+            self.wanted = str(reaction.get("reaction")), time.monotonic() + min(5000, max(100, ms)) / 1000
 
     set_state = set_presence  # name used by the Nancy face-library worker path
 
@@ -713,6 +733,9 @@ class Session:
                 elif typ == b"S" and isinstance(self.lib, IdleLib):
                     with self.lock:
                         self.lib.set_presence(json.loads(p).get("state"))
+                elif typ == b"R" and getattr(self.lib, "can_react", False):
+                    with self.lock:
+                        self.lib.react(json.loads(p))
                 elif typ == b"V" and self.avatars is not None:
                     who = str(json.loads(p).get("avatar") or "")
                     with self.pace_lock, self.lock:
@@ -919,7 +942,8 @@ class Session:
             if self.wire is not None:
                 self.wire.restart()  # nothing of the face before is in the first picture of the new one
         try:
-            self.event(type="avatar", avatar=who, ok=not problem, **({"problem": problem} if problem else {"idle": self.idle_source, "moods": sorted(getattr(self.fh, "moods", ()))}))
+            self.event(type="avatar", avatar=who, ok=not problem, **({"problem": problem} if problem else {"idle": self.idle_source, "moods": sorted(getattr(self.fh, "moods", ())),
+                                                                                                        **({"can_react": True} if getattr(self.lib, "can_react", False) else {})}))
         except OSError:
             self.alive = False
         if problem:
@@ -957,7 +981,8 @@ class Session:
                        idle=self.idle_source, load_s=self.fh.load_s,
                        can_hold=True, **({"can_keep": True} if self.begins is not None else {}), first_batch=self.fh.slice, batch=self.fh.slice, step_s=self.fh.step_s,
                        **({"wire": "h264"} if self.wire is not None else {}), **({"can_change": True} if self.avatars is not None else {}),
-                       **({"can_feel": True, "moods": sorted(getattr(self.fh, "moods", ()))} if hasattr(self.fh, "feel") else {}), **capability)
+                       **({"can_feel": True, "moods": sorted(getattr(self.fh, "moods", ()))} if hasattr(self.fh, "feel") else {}),
+                       **({"can_react": True} if getattr(self.lib, "can_react", False) else {}), **capability)
         except OSError:
             return
         ths = [threading.Thread(target=f, daemon=True) for f in (self.pacer, self.reader)]

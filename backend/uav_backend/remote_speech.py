@@ -279,11 +279,13 @@ class RemoteTTS(_Remote):
         if hasattr(fallback, "rest"):
             self.rest = fallback.rest  # the pause between two sentences
 
-    def _laid_ready(self, text: str) -> np.ndarray | None:
+    def _laid_ready(self, text: str, pace: float = 1.0) -> np.ndarray | None:
         """voices.py made this sentence here already, with the same model and the same voice: the greeting and most cards. No way there and back, no work."""
         here = self.fallback
         if not self.voice or self.near != self.voice:
             return None
+        if pace != 1.0 and hasattr(here, "laid_paced"):
+            return here.laid_paced(text, pace)
         if hasattr(here, "laid"):
             return here.laid(text)
         if (pcm := getattr(here, "ready", {}).get(text)) is not None:
@@ -295,9 +297,12 @@ class RemoteTTS(_Remote):
         pieces = list(self.pieces(text))
         return pieces[0] if len(pieces) == 1 else np.concatenate(pieces or [np.zeros(0, np.float32)])
 
-    def pieces(self, text: str):
-        """The sentence in pieces, each as soon as it is here: a long one takes half a second and more over the line, and the face can begin with the first second of it."""
-        if (pcm := self._laid_ready(text)) is not None:
+    takes_pace = True
+
+    def pieces(self, text: str, pace: float = 1.0):
+        """The sentence in pieces, each as soon as it is here: a long one takes half a second and more over the line, and the face can begin with the first second of it.
+        `pace` (reactions.py): only a worker that says "paces" when the line begins gets it. An older one says the sentence at the usual pace."""
+        if (pcm := self._laid_ready(text, pace)) is not None:
             self.used_remote = False
             yield pcm
             return
@@ -307,7 +312,9 @@ class RemoteTTS(_Remote):
                 if self.voice and (self.conn.begin() or {"voice": "af_heart"}).get("voice") != self.voice:  # an older worker has that one only
                     self.failures = self.max_failures  # it would speak with the voice of another avatar
                     raise RuntimeError("the worker does not have this voice")
-                come = self.conn.sound(json.dumps({"text": self.as_said(text)}).encode())
+                if pace != 1.0 and not (self.conn.first_said or {}).get("paces"):
+                    pace = 1.0
+                come = self.conn.sound(json.dumps({"text": self.as_said(text), **({"pace": pace} if pace != 1.0 else {})}).encode())
                 sr, ms = next(come)
                 if sr != 24000:
                     raise RuntimeError(f"unexpected sample rate {sr}")
@@ -316,14 +323,15 @@ class RemoteTTS(_Remote):
                     done.append(piece.astype(np.float32) / 32768.0)
                     yield done[-1]
                 if self.voice and self.near == self.voice and hasattr(self.fallback, "keep"):
-                    self.fallback.keep(text, np.concatenate(done or [np.zeros(0, np.float32)]))  # a card: the next time it lies ready here
+                    self.fallback.keep(text, np.concatenate(done or [np.zeros(0, np.float32)]), *(() if pace == 1.0 else (pace,)))  # a card: the next time it lies ready here
                 return
             except Exception as e:  # noqa: BLE001
                 if self.conn.over:
                     return
                 self._failed("TTS", e)
         self.used_remote = False
-        rest = self.fallback.synthesize(text)[sum(map(len, done)):]  # the same voice: from where the line broke
+        whole = self.fallback.synthesize(text) if pace == 1.0 or not hasattr(self.fallback, "synthesize_paced") else self.fallback.synthesize_paced(text, pace=pace)[0]
+        rest = whole[sum(map(len, done)):]  # the same voice: from where the line broke
         if len(rest):
             yield rest
 

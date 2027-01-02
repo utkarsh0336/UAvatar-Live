@@ -71,7 +71,7 @@ def speaker(tts, voice: str):
         return Mixed(tts, parts).make
     if voice and voice not in tts.k.get_voices():
         raise ValueError("no such voice")
-    return (lambda text: tts.synthesize_styled(text, voice=voice)) if voice else (lambda text: (tts.synthesize(text),))
+    return (lambda text, **pace: tts.synthesize_styled(text, voice=voice, **pace)) if voice else (lambda text, **pace: tts.synthesize_styled(text, **pace))
 
 
 def serve(c: socket.socket, stt, tts) -> None:
@@ -111,8 +111,8 @@ def serve(c: socket.socket, stt, tts) -> None:
                            "no_speech_prob": tr.no_speech_prob, "ms": round((time.perf_counter() - t0) * 1000, 1)}
                     tx(c, lock, b"T", struct.pack("<I", rid) + json.dumps(out).encode())
                 elif typ == b"K":
-                    text = json.loads(p[4:])["text"]
-                    audio = say(text)[0]
+                    said = json.loads(p[4:])
+                    audio = say(said["text"], **({"rate_scale": float(said["pace"])} if said.get("pace") else {}))[0]  # only within speech.Style.PACE, else an error
                     ms = (time.perf_counter() - t0) * 1000
                     pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
                     tx(c, lock, b"W", struct.pack("<IIf", rid, int(tts.sample_rate), ms) + pcm)
@@ -121,7 +121,7 @@ def serve(c: socket.socket, stt, tts) -> None:
                     want = str(said.get("voice") or "")
                     say = speaker(tts, want)
                     hints, voice = str(said.get("hints") or "")[:MOST_HINTS], want
-                    tx(c, lock, b"H", struct.pack("<I", rid) + json.dumps({"voice": voice or tts.voice, "ahead": True}).encode())
+                    tx(c, lock, b"H", struct.pack("<I", rid) + json.dumps({"voice": voice or tts.voice, "ahead": True, "paces": True}).encode())
                 else:
                     raise ValueError(f"unknown request type {typ!r}")
             except Exception as e:  # noqa: BLE001  report, keep serving

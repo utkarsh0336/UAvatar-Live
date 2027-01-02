@@ -118,7 +118,7 @@ class Laid(unittest.TestCase):
         end = time.time() + 5
         while s.conn.first_said is None and time.time() < end:
             time.sleep(0.01)
-        self.assertEqual((len(self.opened), s.conn.first_said), (1, {"voice": "af_heart", "ahead": True}))
+        self.assertEqual((len(self.opened), s.conn.first_said), (1, {"voice": "af_heart", "ahead": True, "paces": True}))
         self.assertEqual(s.transcribe(b"\0\0" * 160, 16000).text, "hello")
         self.assertEqual((len(self.opened), self.ear.heard), (1, ["Suction Catheter."]))
 

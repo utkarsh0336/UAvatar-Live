@@ -102,6 +102,33 @@ def fix_terms(text: str) -> str:
     return text
 
 
+@dataclass(frozen=True)
+class Style:
+    """How one voice says a sentence (reactions.py): a little slower or faster, a longer breath before the next sentence, a little softer or louder. Never another voice."""
+    pace: float = 1.0
+    pause_s: float = 0.0  # besides the usual pause
+    gain_db: float = 0.0
+
+    PACE, PAUSE_S, GAIN_DB = (0.92, 1.06), (0.0, 0.3), (-2.0, 1.0)  # no setting goes beyond these
+
+    def __post_init__(self):
+        for name, (least, most) in (("pace", self.PACE), ("pause_s", self.PAUSE_S), ("gain_db", self.GAIN_DB)):
+            object.__setattr__(self, name, min(most, max(least, float(getattr(self, name)))))
+
+    @property
+    def key(self) -> str:
+        """For everything that is kept of a sentence. "": as always."""
+        return "" if self == PLAIN else f"{self.pace:g},{self.gain_db:g}"
+
+    def factor(self, sound: np.ndarray) -> float:
+        """For all pieces of a sentence, from its first one: louder only as far as the sound has room for it."""
+        most = float(np.abs(sound).max()) if len(sound) else 0.0
+        return min(10 ** (self.gain_db / 20), max(1.0, 0.9 / most)) if most else 1.0
+
+
+PLAIN = Style()
+
+
 class STT(Protocol):
     def transcribe(self, pcm16: bytes, sample_rate: int) -> Transcript: ...
 
@@ -276,7 +303,7 @@ class KokoroTTS:
         return self.synthesize_styled(text, cancel, rate_scale=1.0)
 
     def synthesize_styled(self, text: str, cancel=None, *, rate_scale: float = 1.0, voice: str = "") -> tuple[np.ndarray, float]:
-        if rate_scale not in (1.0, 0.96, 0.97):
+        if not Style.PACE[0] <= rate_scale <= Style.PACE[1]:
             raise ValueError("Unsupported speaking-rate preset")
         requested = time.perf_counter()
         with cpu_slot(self.lock, cancel) as ready:

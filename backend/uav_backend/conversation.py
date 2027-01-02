@@ -15,6 +15,8 @@ Protocol (JSON text frames unless noted):
     binary audio: 8-byte header (uint32 LE turn_id, uint32 LE seq) + PCM16 LE mono at 24 kHz
     {"type":"turn_audio_done","turn_id":n,"chunks":k}
     {"type":"interrupt","turn_id":n}
+    {"type":"reaction", ...}   only with UAV_REACTIONS=1 and only to a page that answered "reactions" in the ready message with {"type":"reactions","v":1}: what the avatar's face
+                               does, and at which sample of which sound (reactions.py, docs/REACTIONS.md)
     {"type":"mood","mood":"glad"|"serious"|"neutral","turn_id":n}   Jarvis and Nancy: how what the caller said sounds (mood.py), as soon as the words are known, so perhaps
                                                                     before he has finished: a later one replaces it. Never for a noise or the avatar's own echo
     {"type":"metrics","turn_id":n, ...}   {"type":"error","message":...}
@@ -49,7 +51,7 @@ from .emotion import EMOTION_RULES, EmotionTagParser
 from .llm import Cancelled, LLMError, StreamStats
 from . import sales as sales_mod
 from .caller import asks_name, display_name
-from .speech import PRODUCT_TERMS, SentenceChunker, Transcript
+from .speech import PLAIN, PRODUCT_TERMS, SentenceChunker, Transcript
 from .vad import StreamingVAD
 from .video_replies import MIN_RENDER_AUDIO_S, ClipStore, RenderJob, RenderResult, VideoReplyQueue, write_wav_24k
 from .ws import ConnectionClosed, WebSocket
@@ -157,6 +159,7 @@ class Turn:
     llm: StreamStats = field(default_factory=StreamStats)
     emotion: str = "neutral"  # from the reply's emotion tag; drives the avatar's expression
     mood: str = ""  # Jarvis and Nancy: of what the caller said (mood.py)
+    line: tuple[int, int] = (0, 0)  # which line of the caller it answers, and the last sample of it, counted on the line (reactions.py)
     video: bool = False  # video replies mode: audio is held back and rendered into a clip
     render_audio: list = field(default_factory=list)
     render_job: str | None = None
@@ -196,6 +199,10 @@ class Conversation:
         if getattr(settings, "sees", False):
             from .seeing import Sight
             self.sight = Sight()
+        self.reactions_id = secrets.token_hex(8) if getattr(settings, "reactions", False) and brain_for else ""  # UAV_REACTIONS=1, see reactions.py
+        self.reacts = None  # only when the page has said that it can show them
+        self.line_samples = 0  # every sample that came over the line, also while nobody listens: the page counts the same ones
+        self.lines_begun, self.line_end, self.line_read = 0, 0, -1
         self.brain_for, self.brain = brain_for, None  # KNOWLEDGE=...: the avatar of the hello, with its cards and its voice (brain.py)
         # Sales Nancy (SALES_NANCY=1, default off): per-call meeting state; see sales.py
         self.sales_enabled = bool(getattr(settings, "sales_nancy", False))
@@ -585,7 +592,8 @@ class Conversation:
     def run(self) -> None:
         self.send({"type": "ready", "llm": self.llm.name, "model": getattr(self.llm, "model", ""),
                    "tts_voice": self.settings.kokoro_voice, "stt": "faster-whisper",
-                   "barge_in_min_ms": self.barge_in_min_ms})
+                   "barge_in_min_ms": self.barge_in_min_ms,
+                   **({"reactions": {"v": 1, "session_id": self.reactions_id}} if self.reactions_id else {})})
         if self.live_avatar:
             self.send({"type": "avatar", "live": True, "renderer": self.live_avatar.name,
                        "label": self.live_label, "hello": self.live_avatar.hello})
@@ -679,6 +687,10 @@ class Conversation:
             pass
         elif t == "sees":
             self.on_sees(msg)
+        elif t == "reactions":
+            if self.reactions_id and self.brain and self.reacts is None and msg.get("v") == 1:
+                from .reactions import Reactions
+                self.reacts = Reactions(self.reactions_id)
         elif t == "bye":
             self.log(f"the page ended the call{': ' + why if (why := re.sub(r'[^A-Za-z ,.]', '', str(msg.get('reason', '')))[:60]) else ''}")
             self.closed = True
@@ -820,6 +832,8 @@ class Conversation:
         """A few words of the page about the moment. They may make the avatar wait, or say one sentence; they never change what is true."""
         if self.sight is None or self.brain is None or self.awaiting_live or self.leaving or not self.sight.take(msg):
             return
+        if self.reacts and self.turn is None:  # nobody speaks: his smile or his nod is answered
+            self.react(lambda r: r.sees(self.sight.has, self.turn_seq, self.line_samples))
         with self.lock:
             turn = self.turn
             speaking = turn is not None and "playback_started" in turn.m and not turn.cancel.is_set()
@@ -853,6 +867,20 @@ class Conversation:
                         self.turn = None
                         self.set_state("listening")
         threading.Thread(target=speak, daemon=True).start()
+
+    def react(self, choose) -> None:
+        """To the page, and to the face server if that one can choose its listening picture by them. Nothing waits for it, and a fault in it never costs an answer."""
+        try:
+            reactions = choose(self.reacts)
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"reactions are off for this call: {type(exc).__name__}: {exc}")
+            self.reacts = None
+            return
+        for one in reactions:
+            self.send({"type": "reaction", **one})
+        listens = next((r for r in reactions if r["phase"] != "speaking"), None)
+        if listens and getattr(self.avatar, "can_react", False):
+            self.avatar.react(listens)
 
     def _with_lead(self, turn: Turn, text: str, answer):
         """The sentences of the language model, and before them a short word if the first one is late."""
@@ -1094,6 +1122,7 @@ class Conversation:
                     self.goodbye_done = True
 
     def on_audio(self, payload: bytes) -> None:
+        self.line_samples += len(payload) // 2
         if not self.mic_enabled or self.awaiting_live or self.leaving or self.nobody_yet:
             return
         t_recv = now()
@@ -1153,6 +1182,7 @@ class Conversation:
     def on_speech_start(self, sample: int) -> None:
         self.voice_idle(0)
         self.draw_ahead()
+        self.lines_begun += 1
         self.utter_start_sample = max(self.audio_start_sample, sample - int(PRE_ROLL_S * 16000))
         with self.lock:
             turn = self.turn
@@ -1362,6 +1392,7 @@ class Conversation:
         start = self.utter_start_sample
         if start is None or self.video_mode:
             return
+        self.line_end = self.line_samples - (self.samples_in - sample)
         with self.lock:
             if self.turn is not None:
                 return
@@ -1400,6 +1431,7 @@ class Conversation:
         self.utter_start_sample = None
         if start is None:
             return
+        self.line_end = self.line_samples - (self.samples_in - sample)
         with self.lock:
             hold, self.barge_hold = self.barge_hold, None
             spec = self.turn if (self.turn is not None and not self.turn.committed.is_set()) else None
@@ -1434,6 +1466,7 @@ class Conversation:
             self.turn_seq += 1
             turn = Turn(self.turn_seq)
             turn.spec_sample = spec_sample
+            turn.line = self.lines_begun, self.line_end
             own_s = len(utter) / 16000
             carry, self.carry_audio = self.carry_audio, None
             turn.carry = carry
@@ -1587,7 +1620,13 @@ class Conversation:
                 turn.mood = mood(tr.text)
                 keeps = {"keeps": True} if turn.mood in (getattr(self.avatar, "moods", None) or ()) else {}  # the live face begins with that face too
                 self.send({"type": "mood", "mood": turn.mood, "turn_id": turn.turn_id, **keeps})  # at once: the face reacts while he may still go on
-                if self.goes_on(turn, self.brain.patience(tr.text)):
+                waits = self.brain.patience(tr.text)
+                if self.reacts and not turn.cancel.is_set():
+                    line, end = turn.line
+                    self.react(lambda r: r.hears(tr.text, turn.turn_id, end or self.line_samples, goes_on=bool(line) and (line == self.line_read or turn.carry is not None),
+                                                 thinking=turn.committed.is_set() and not waits))
+                    self.line_read = line
+                if self.goes_on(turn, waits):
                     return
             elif reason is None and self.pipeline and _UNFINISHED.search(tr.text.strip()):
                 # "I want to know about..." : they are probably still thinking, so give them a moment first.
@@ -1925,10 +1964,16 @@ class Conversation:
         seq = -1  # the number of the sentence; it may come in pieces, which have the same number
         pts = 0.0  # seconds of this turn's audio already sent
         pieces = iter(())  # what is still to come of the sentence under way
+        style, louder, whole, more = PLAIN, 1.0, [], False  # how this sentence is said, and its pieces so far (reactions.py)
         while True:
             audio = next(pieces, None)
             begins = audio is None  # a new sentence
+            if not begins and style.gain_db:
+                audio = audio * louder
             if begins:
+                if self.reacts and whole and not turn.cancel.is_set():
+                    self.react(lambda r: r.says_rest(turn.turn_id, np.concatenate(whole)))
+                whole = []
                 if turn.wrap.is_set() and turn.chunks_sent:
                     break
                 local_cpu_path = self.pipeline
@@ -1944,6 +1989,9 @@ class Conversation:
                 seq += 1
                 self.one_voice(turn, ())
                 tts = turn.voice or self.tts
+                breath, more = style.pause_s, False  # `breath`: after the sentence before
+                style = self.reacts.style(chunk) if self.reacts else PLAIN
+                pace = style.pace if seq or not getattr(self.avatar, "can_keep", False) else 1.0  # the face may have the beginning of this answer ready, at the usual pace
                 abortable_tts = getattr(tts, "synthesize_cancelable", None)
                 if local_cpu_path and abortable_tts is not None:
                     # Keep voice identity unchanged; pace only when a real face worker negotiated.
@@ -1954,19 +2002,25 @@ class Conversation:
                         from .sales_motion import FACE_PROFILE, VOICE_RATE, choose_cue, worker_profile
                         if worker_profile(renderer_hello) == FACE_PROFILE:
                             cue = choose_cue(turn.user_text, self.meeting.stage, self.meeting.preview(turn.user_text))
-                    if cue == "neutral_explain":
+                    if pace != 1.0 and hasattr(tts, "synthesize_paced"):
+                        audio, lock_ms = tts.synthesize_paced(chunk, turn.cancel, pace=pace)
+                    elif cue == "neutral_explain":
                         audio, lock_ms = abortable_tts(chunk, turn.cancel)
                     else:
                         audio, lock_ms = styled_tts(chunk, turn.cancel, rate_scale=VOICE_RATE[cue])
                     if seq == 0:
                         turn.m["first_tts_lock_wait_ms"] = lock_ms
                 elif hasattr(tts, "pieces") and not self.video_mode:
-                    pieces = iter(tts.pieces(chunk))
+                    more = True
+                    pieces = iter(tts.pieces(chunk, pace) if pace != 1.0 and getattr(tts, "takes_pace", False) else tts.pieces(chunk))
                     audio = next(pieces, np.zeros(0, np.float32))
                 else:
                     audio = tts.synthesize(chunk)
+                if style.gain_db:
+                    louder = style.factor(audio)
+                    audio = audio * louder
                 if seq and len(audio) and turn.spoken_text and hasattr(tts, "rest"):  # a breath between two sentences
-                    audio = np.concatenate([np.zeros(int(tts.rest(turn.spoken_text[-1]) * 24000), np.float32), audio])
+                    audio = np.concatenate([np.zeros(int((tts.rest(turn.spoken_text[-1]) + breath) * 24000), np.float32), audio])
                 if seq == 0:
                     turn.m["first_tts_requested"] = t0
                     turn.m["first_voice"] = now()
@@ -2010,6 +2064,10 @@ class Conversation:
                 turn.m["first_audio_sent"] = now()
                 if self.visit:
                     self.visit.begin(self)
+            if self.reacts:
+                if begins and len(audio):
+                    self.react(lambda r: r.says(chunk, turn.turn_id, seq, round(pts * 24000), audio, more=more))
+                whole.append(audio)
             try:
                 self.ws.send_bytes(struct.pack("<II", turn.turn_id, seq) + pcm)
             except (OSError, ConnectionClosed):
