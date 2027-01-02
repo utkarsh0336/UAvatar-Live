@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 
 from school import show
 from school.settings import REPO, home
@@ -26,3 +28,16 @@ def test_one_npm_command_starts_the_same_show():
     assert json.loads((REPO / "frontend/package.json").read_text("utf-8"))["scripts"]["show"] == "node scripts/show.mjs"
     said = (REPO / "frontend/scripts/show.mjs").read_text("utf-8")
     assert "python.txt" in said and '"-m", "school.show"' in said and "UAVATAR_SCHOOL_HOME" in said
+
+
+def test_a_read_only_folder_of_the_old_show_goes_too(tmp_path):
+    """Windows does not delete a folder that is read-only, and those of node_modules are: the old show was half deleted, and the new one never came."""
+    inner = tmp_path / "old" / "types"
+    inner.mkdir(parents=True)
+    (inner / "a.txt").write_text("x")
+    if os.name == "nt":
+        for one in (inner / "a.txt", inner):
+            subprocess.run(["attrib", "+R", str(one)], check=True)
+    show._gone(tmp_path / "old")
+    show._gone(tmp_path / "old")  # nothing there: nothing to do
+    assert not (tmp_path / "old").exists()

@@ -96,6 +96,15 @@ def _again(do) -> None:
     do()
 
 
+def _gone(folder: Path) -> None:
+    """Also folders that were copied as read-only: Windows does not delete those, and then the old show was half deleted and no new one there (2 January 2027)."""
+    def writable(do, path, _why) -> None:  # noqa: ANN001
+        os.chmod(path, 0o700)
+        do(path)
+
+    _again(lambda: shutil.rmtree(folder, onexc=writable) if folder.exists() else None)
+
+
 def look() -> int:
     if not APP.is_dir():
         sys.exit("There is no show yet. First run: python -m school.show make")
@@ -113,7 +122,7 @@ def make() -> int:
     from trainer.settings import data as teacher
     commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
     new = PLACE / "new"
-    shutil.rmtree(new, ignore_errors=True)
+    _gone(new)
     new.mkdir(parents=True)
     packed = subprocess.run(["git", "archive", "--format=tar", "HEAD"], cwd=REPO, capture_output=True, check=True).stdout
     with tarfile.open(fileobj=io.BytesIO(packed)) as tar:
@@ -124,9 +133,8 @@ def make() -> int:
             shutil.copytree(REPO / "frontend" / part, new / "frontend" / part, ignore=shutil.ignore_patterns(".vite*"), dirs_exist_ok=True)
     forget()
     for old in (APP, TEACHER):
-        if old.exists():
-            shutil.rmtree(old)
-    new.rename(APP)
+        _gone(old)
+    _again(lambda: new.rename(APP))
     for part in ("avatars", "classroom", "practice"):
         if (teacher() / part).is_dir():
             shutil.copytree(teacher() / part, TEACHER / part)
