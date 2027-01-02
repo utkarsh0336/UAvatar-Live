@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "noUnusedParameters": true },
+  "include": ["src", "../src/vite-env.d.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}
