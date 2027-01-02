@@ -334,7 +334,7 @@ class Killed(ModalHere, Programs):
         self.env |= self.modal_env(self.data)
 
     def worker(self) -> int:
-        end = time.monotonic() + 20
+        end = time.monotonic() + 90  # as long as the waiting beside it (helper.until): a slow PC needs more than 20 s from the start of the service to the first job
         while time.monotonic() < end:
             for lease in (self.data / "work/jobs").glob("*/lease"):
                 try:
