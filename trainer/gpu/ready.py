@@ -317,7 +317,7 @@ def limits(words: list[str], ask=input) -> str:
     write(file, old | {"for": cloud.this_month(), "month": month, "practice": practice, "steps": steps})
     cloud.walls()
     _rupees(rupees)
-    return f"The limits hold for {cloud.this_month()}: {month:g} dollars for everything at Modal, ₹{rupees:,.0f} for one run with the button. They lie only in the private folder."
+    return f"The limits hold for {cloud.this_month()}: {month:g} dollars for everything at Modal, ₹{rupees:,.0f} for one run with the button. They lie only in the private folder. A limit starts nothing: each start asks for your yes."
 
 
 def _month_of() -> str:

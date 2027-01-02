@@ -9,6 +9,7 @@ It is another avatar of this school where there is one, with its own voice if mo
 """
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Literal
 from uuid import UUID
@@ -51,6 +52,11 @@ class Notes(BaseModel):
     notes: list[Note]
 
 
+def _key(step: str, will_say: str) -> str:
+    """Of the whole sentence: what the teacher has read is what it says, or the note is not there any more. Two long answers may begin the same."""
+    return f"m:{hashlib.sha256(f'{step} {will_say}'.encode()).hexdigest()[:24]}"
+
+
 class HandOver(BaseModel):
     key: str = Field(min_length=3, max_length=80)
 
@@ -83,8 +89,8 @@ def notes(c: psycopg.Connection, row: dict, made: dict) -> list[Note]:
         again = next((s["say"] for s in made["steps"][steps[step] + 1:] if s["say"]), "")  # what the lesson itself says right after the question
         if again:
             text = answers[0]["text"].strip()
-            out.append(Note(key=f"m:{step}:{plain}"[:80], kind="mistake", n=len(answers), text=text, about=made["steps"][steps[step]]["say"],
-                            says=says.MANY_THINK.get(language, says.MANY_THINK["en"]).format(text=text, again=again)))
+            will_say = says.MANY_THINK.get(language, says.MANY_THINK["en"]).format(text=text, again=again)
+            out.append(Note(key=_key(step, will_say), kind="mistake", n=len(answers), text=text, about=made["steps"][steps[step]]["say"], says=will_say))
     open_: dict[str, list[dict]] = {}
     for q in c.execute("""select id, text, person_id from classroom.question where session_id = %s and state = 'waiting' and text <> '' and coalesce(answer->>'note', '') <> all(%s)
                           order by at""", (row["id"], ["guard", "danger", "slower", "help"])).fetchall():

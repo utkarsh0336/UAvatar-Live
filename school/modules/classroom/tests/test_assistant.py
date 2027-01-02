@@ -71,6 +71,24 @@ def test_it_speaks_when_the_teacher_hands_over_and_never_both(client, as_, lesso
     assert hand(client, as_, lesson, note["key"]).json()["code"] == "not_now", "the human teacher has the word"
 
 
+def test_it_says_the_note_that_was_pressed_also_when_another_one_begins_the_same(client, as_, lesson, haifa):  # noqa: F811
+    running(client, as_, lesson)
+    step = next(s["id"] for s in client.get(f"/classroom/sessions/{lesson['id']}/script", headers=as_(T)).json()["steps"] if s["event"] == "ask.class")
+    same = "I took three away from both sides and then I divided both sides by three and so I got for x the number "
+    with db.pool().connection() as c:
+        people = c.execute("select person_id from core.class_student where class_id = (select class_id from core.session where id = %s) limit 6", (lesson["id"],)).fetchall()
+        for p, end in zip(people, ("twelve", "twelve", "twelve", "nine", "nine", "nine"), strict=True):
+            c.execute("insert into classroom.answer (school_id, session_id, person_id, step, way, text, right_) values (%s, %s, %s, %s, 'text', %s, false)", (haifa.school_id, lesson["id"], p["person_id"], step, same + end))
+    notes = read(client, as_, lesson).json()["notes"]
+    assert len({n["key"] for n in notes}) == 2
+    for note in notes:
+        hand(client, as_, lesson, note["key"])
+        with db.pool().connection() as c:
+            said = c.execute("select data from classroom.message where session_id = %s and kind = 'answer' order by n desc limit 1", (lesson["id"],)).fetchone()
+        assert said["data"]["parts"][0]["text"] == note["says"]
+        over(lesson)
+
+
 def test_an_open_question_but_never_one_that_is_not_for_the_class(client, as_, lesson):  # noqa: F811
     running(client, as_, lesson)
     joined(client, as_, lesson)

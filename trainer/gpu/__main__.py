@@ -5,6 +5,8 @@
     all --good|--bad|--again|--skip <stage>    your word on a stage
     all --practise       the whole way with a made-up Modal on this PC; nothing is rented
 
+Every word below that starts something at Modal asks for your yes first, each time, and says what it can cost at most. What is left of a limit is no yes.
+
 Single trials, each only inside a limit of its own (limits --step t_<word>=<dollars>); `all --next` starts the same ones. --cost: only the estimate:
     call [--who nancy,jarvis,eitan] [--cost] [--again]    the live call as it really is, measured: the face alone, then face, ear and voice at once, 20 tries each (trainer/gpu/call_try.py)
     call --table         its table for docs/STRICT_INTERACTION.md. Only numbers of a real card
@@ -179,7 +181,21 @@ Counted together: {sum(p.get('dollars', 0) for p in book['practice']):.3f} of {c
     return said
 
 
+def _typed(what: str) -> bool:
+    try:
+        return input(f"{what} Type yes: ").strip().lower() == "yes"
+    except EOFError:  # nobody is at the keyboard
+        return False
+
+
 def main(words: list[str]) -> int:
+    if words[:1] in (["all"], ["talk"]):  # the one asks itself, together with the limit; the other has a button
+        return _do(words)
+    with cloud.asking(_typed):
+        return _do(words)
+
+
+def _do(words: list[str]) -> int:
     word, rest = (words[0], words[1:]) if words else ("", [])
     if not words or any(w in ("-h", "--help", "help") for w in words[:2]) and word != "modal":  # help never runs a word
         print(__doc__)

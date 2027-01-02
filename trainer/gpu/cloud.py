@@ -772,6 +772,33 @@ def _run(kind: str, entry: dict, word: str, order: dict, shown: Callable[[str], 
                    dollars=round(entry["reserved"] if runs else min(entry["reserved"], used / 3600 * entry["hourly"]), 4))
 
 
+OLD = 120  # seconds: what was looked at before a question (nothing runs, what the month still allows) is old after that
+ASKS: Callable[[str], bool] | None = None  # None: whoever starts has asked already (all_runs.py), or there was a button (talk.py)
+_now = time.monotonic
+
+
+@contextmanager
+def asking(question: Callable[[str], bool]) -> Iterator[None]:
+    """Meanwhile every start asks first. Here and not in front of the words of the command line: only here it is certain that something NEW begins (a run that still goes is followed, one
+    that was lost and has ended is settled), and what it can cost at most."""
+    global ASKS
+    before, ASKS = ASKS, question
+    try:
+        yield
+    finally:
+        ASKS = before
+
+
+def _yes(what: str) -> None:
+    if ASKS is None:
+        return
+    asked = _now()
+    if not ASKS(what):
+        raise Refused("There was no yes. Nothing was started.")
+    if _now() - asked > OLD:
+        raise Refused("The yes came after more than two minutes, and what was looked at before it is old. Nothing was started. Give the same command again.")
+
+
 def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = print, dollars: float | None = None, cards: int = 1) -> dict:
     """One piece of work on the card, within the wall of its step: one at a time, only when nothing runs at Modal, the whole wall in the ledger before the start.
     `cards`: only the load test rents several at once; then an hour costs so many times as much.
@@ -792,6 +819,7 @@ def gpu_step(step: str, word: str, order: dict, shown: Callable[[str], None] = p
         most = min(most, deadline / 3600 * hourly / SHARE)  # only what the time limit can cost is reserved
         if deadline < 120:
             raise Refused(f"Step {step} does not begin: its wall leaves {most:.2f} dollars; {so_far:.2f} of {walls()['MONTH']:.0f} are spent this month, the Volumes take {stored:.2f}.")
+        _yes(f"A card starts now (step {step}, {word}). It takes at most {most:.2f} dollars and {deadline / 60:.0f} minutes, and ends by itself.")
         call = f"{datetime.now():%m%d-%H%M%S}"
         order = order | {"gpu": True, "deadline": deadline, "call": call}
         entry = {"id": f"{step}-{word}-{call}", "step": step, "word": word, "who": who(), "run": order.get("run", ""), "call": call, "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
@@ -814,11 +842,13 @@ def cpu_step(what: str, word: str, order: dict, shown: Callable[[str], None] = p
         if most < 0.05:
             raise Refused(f"Practice does not begin: the practice wall and the month (e's wall kept aside) leave {max(0.0, most):.3f} dollars.")
         deadline = min(seconds_for(most, hourly), 3 * 3600 if word == "fill" else 1500, int(order.get("deadline", 10**9)))  # practice is short; the fill loads 140 GB
+        dollars = round((deadline + 120) / 3600 * hourly, 4)
+        practice_may(book, dollars)
+        _yes(f"A computer without a card starts now at Modal ({what}). It takes at most {dollars:.2f} dollars.")
         call = f"{datetime.now():%m%d-%H%M%S}"
         order = order | {"gpu": False, "deadline": deadline, "call": call}
         entry = {"id": f"practice-{word}-{call}", "what": what, "word": word, "run": order.get("run", ""), "call": call, "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
-                 "deadline_s": deadline, "hourly": round(hourly, 4), "dollars": round((deadline + 120) / 3600 * hourly, 4)}
-        practice_may(book, entry["dollars"])
+                 "deadline_s": deadline, "hourly": round(hourly, 4), "dollars": dollars}
         if word == "fill" and (again := [part for part in book.get("deleted", {}) if {"wan": "clips-full", **OWN_FILL}.get(part, "") in order.get("ids", [])]):
             _save(book | {"deleted": {part: at for part, at in book["deleted"].items() if part not in again}})  # it is stored again, so it costs again
         return _run("practice", entry, word, order, shown, what)
@@ -831,10 +861,13 @@ def prove_stop(shown: Callable[[str], None] = print) -> dict:
         if _before_a_start(book):
             raise Refused("Something still runs at Modal.")
         r = rates()
-        hourly, deadline, call = IDLE_CPU * r["cpu"] + IDLE_MEMORY_GIB * r["memory"], 300, f"{datetime.now():%m%d-%H%M%S}"
+        hourly, deadline = IDLE_CPU * r["cpu"] + IDLE_MEMORY_GIB * r["memory"], 300
+        dollars = round((deadline + 120) / 3600 * hourly, 4)
+        practice_may(book, dollars)
+        _yes(f"A small computer starts now at Modal and is stopped from here. It takes at most {max(dollars, 0.01):.2f} dollars.")
+        call = f"{datetime.now():%m%d-%H%M%S}"
         entry = {"id": f"practice-idle-{call}", "what": "proof that stop_all stops a running container", "word": "idle", "call": call,
-                 "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "deadline_s": deadline, "hourly": round(hourly, 4), "dollars": round((deadline + 120) / 3600 * hourly, 4)}
-        practice_may(book, entry["dollars"])
+                 "began": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "deadline_s": deadline, "hourly": round(hourly, 4), "dollars": dollars}
         entry |= {"open": True, "reserved": entry["dollars"]}
         _add("practice", entry)
         seen: dict = {}

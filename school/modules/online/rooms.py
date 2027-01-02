@@ -4,7 +4,7 @@ One room for one lesson. Its name and the names in it are numbers that only this
 for 90 seconds, and the rooms are made only from here (LiveKit: room.auto_create: false): a pass that somebody kept opens nothing after the lesson.
 
 One thread in one copy of the service looks after the rooms every few seconds: it ends those of lessons that are over, makes those again that LiveKit lost when it was
-started again, and ends rooms that nobody here knows.
+started again, ends rooms that nobody here knows, and closes the microphone of a student whose parents take their yes back or who leaves the class while he speaks.
 """
 from __future__ import annotations
 
@@ -51,6 +51,21 @@ def opened(school: object, session: object, way: lines.Line) -> str | None:
     return name if way.open(name) else None
 
 
+def may_speak(c, person: object) -> bool:  # noqa: ANN001
+    """Only with the yes of the parents to the voice, read each time: what they take back stops with the next round, also when he speaks at that moment."""
+    return bool(ask("people.agreed", c, person, "voice", stand_in=False))
+
+
+def _still_speaks(c, way: lines.Line, room: dict, class_id: object) -> None:  # noqa: ANN001
+    """LiveKit keeps the right of who is inside until somebody takes it away. Only the school itself reads who speaks: the list of all rooms does not say it."""
+    student = c.execute("select speaker_id from online.room where session_id = %s", (room["session_id"],)).fetchone()["speaker_id"]
+    if not student or may_speak(c, student) and c.execute("select 1 from core.class_student where class_id = %s and person_id = %s", (class_id, student)).fetchone():
+        return
+    if way.let(room["name"], who(room["session_id"], student, "student"), False):  # else the next round tries it again
+        c.execute("update online.room set speaker_id = null where session_id = %s and speaker_id = %s", (room["session_id"], student))
+        ask("classroom.send", c, str(room["session_id"]), "may_speak", {"on": False}, to=student, stand_in=None)
+
+
 def round_() -> bool:
     """One round, if no other copy of the service does it. True while a room is open."""
     with db.platform() as lock:
@@ -64,11 +79,12 @@ def round_() -> bool:
         known = set()
         for r in open_:
             with db.school_by_id(str(r["school_id"])) as c:
-                row = c.execute("select state from core.session where id = %s", (r["session_id"],)).fetchone()
+                row = c.execute("select state, class_id from core.session where id = %s", (r["session_id"],)).fetchone()
                 if row and row["state"] in RUNS:
                     known.add(r["name"])
                     if there is not None and way is not lines.OWN and r["name"] not in there:
                         way.open(r["name"])  # LiveKit was started again: the screens come back into the same room
+                    _still_speaks(c, way, r, row["class_id"])
                 elif way.close(r["name"]):
                     c.execute("update online.room set closed_at = clock_timestamp(), speaker_id = null where session_id = %s", (r["session_id"],))
         for stranger in (there or set()) - {r["name"] for r in open_}:

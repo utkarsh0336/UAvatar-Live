@@ -49,7 +49,7 @@ Within **24 hours** the school gets it in writing: what happened, whose data, wh
 
 1. Hands: make it invalid where it was made, at once, before anything else. Taking it out of the repository does not help: it was public.
 2. `python -m school release secrets` says where else one lies.
-3. The key of the files: `python -m school seal new-key` seals every file anew. The key of the copies: a new one in front of the old one, and the old copies go after 35 days. `SCHOOL_KEY`: everybody of the staff sets the phone app up once more.
+3. The key of the files: `python -m school seal new-key` seals every file anew. Answers that still wait on a device whose person has signed out cannot be opened after that; so on a server keep the old key behind the new one for a month, unless it is the one that is public. The key of the copies: a new one in front of the old one, and the old copies go after 35 days. `SCHOOL_KEY`: everybody of the staff sets the phone app up once more.
 
 ## 5. A classroom PC is stolen
 

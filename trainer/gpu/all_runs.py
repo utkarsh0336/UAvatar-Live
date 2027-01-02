@@ -368,6 +368,9 @@ def _card(s: Stage, say, ask) -> None:
     from . import beside, call_try, class_try, trials
 
     line, said = _last(s.id), _word(s.id)
+    if line.get("open"):  # its program was lost. If it has ended since, what begins now is new and needs a new yes
+        cloud.settle("t", s.id)
+        line = _last(s.id)
     looked_at = s.id in ("clip", "tongues")
     if looked_at and line and cloud.finished(line) and said.get("again") != line.get("id"):  # paid and finished: only brought home
         return _home(s.id, line["run"], say)

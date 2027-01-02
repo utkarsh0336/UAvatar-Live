@@ -35,7 +35,8 @@ class Line(Protocol):
     def seat(self, room: str, who: str, speaks: bool) -> dict | None:
         """What a browser needs to come in, {"url", "token", "seconds"}. None: it needs nothing, because it has the own line."""
 
-    def let(self, room: str, who: str, speaks: bool) -> None: ...
+    def let(self, room: str, who: str, speaks: bool) -> bool:
+        """The right to speak. True when it is certain."""
 
     def close(self, room: str) -> bool:
         """Everybody is out and no pass opens it again. True when that is certain."""
@@ -59,7 +60,8 @@ class Own:
     def seat(self, room: str, who: str, speaks: bool) -> dict | None:
         return None
 
-    def let(self, room: str, who: str, speaks: bool) -> None: ...
+    def let(self, room: str, who: str, speaks: bool) -> bool:
+        return True
 
     def close(self, room: str) -> bool:
         return True
@@ -101,8 +103,8 @@ class LiveKit:
     def seat(self, room: str, who: str, speaks: bool) -> dict | None:
         return {"url": self.k.outside, "token": livekit.person_pass(self.k, room, who, speaks), "seconds": livekit.TO_COME_IN}
 
-    def let(self, room: str, who: str, speaks: bool) -> None:
-        self._ask(self.server.let, room, who, speaks)
+    def let(self, room: str, who: str, speaks: bool) -> bool:
+        return self._ask(self.server.let, room, who, speaks) is not None
 
     def close(self, room: str) -> bool:
         return self._ask(lambda: (self.server.end(room), True)[1]) is True

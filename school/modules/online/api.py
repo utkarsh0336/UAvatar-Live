@@ -95,16 +95,11 @@ def seat(id: UUID, screen: Screen = Query("student"), me: Person = need("teacher
         if row["state"] not in rooms.RUNS:
             raise Refused(409, "This lesson does not run now.", code="not_now")
         speaker = c.execute("select speaker_id from online.room where session_id = %s and closed_at is null", (str(id),)).fetchone()
-        speaks = bool(speaker) and str(speaker["speaker_id"]) == me.id and may_speak(c, me.id)
+        speaks = bool(speaker) and str(speaker["speaker_id"]) == me.id and rooms.may_speak(c, me.id)
     way = line.line()
     if way is line.OWN or not (room := rooms.opened(me.school_id, id, way)):
         return Seat(line="own", again=0 if way is line.OWN else 60)
     return Seat(line="livekit", speaks=speaks, **way.seat(room, rooms.who(id, me.id, screen), speaks))
-
-
-def may_speak(c, person: object) -> bool:  # noqa: ANN001
-    """Only with the yes of the parents to the voice, read each time: what they take back stops at once."""
-    return bool(ask("people.agreed", c, person, "voice", stand_in=False))
 
 
 @router.post("/sessions/{id}/voice")
@@ -121,7 +116,7 @@ def voice(id: UUID, whom: Voice, me: Person = need("teacher")) -> Speaks:
         if whom.on:
             if not way.voices:
                 raise Refused(409, "Students cannot speak to the class on this line.", "They can ask by voice: the AI teacher hears the question and reads it out.", code="no_voice_line")
-            if not may_speak(c, person):
+            if not rooms.may_speak(c, person):
                 raise Refused(409, "The parents have not said yes to the voice of this student.", "The student can type the question.", code="no_yes")
     if not whom.on and way is line.OWN:
         return Speaks(speaker=None)
@@ -134,10 +129,12 @@ def voice(id: UUID, whom: Voice, me: Person = need("teacher")) -> Speaks:
         now = person if whom.on else None if str(before) == person else before
         c.execute("update online.room set speaker_id = %s where session_id = %s and closed_at is null", (now, str(id)))
         changes = [(str(before), False)] * bool(before and str(before) != str(now)) + [(person, True)] * whom.on
+        if not all(way.let(room, rooms.who(id, one, "student"), on) for one, on in changes if not on):  # an end that did not arrive is none: the teacher reads it and presses again
+            raise Refused(503, "The microphone could not be closed: the line for voices does not answer.", "Try it again in a moment.", code="line_away")
         for one, on in changes:
             ask("classroom.send", c, str(id), "may_speak", {"on": on}, to=one, stand_in=None)
-    for one, on in changes:
-        way.let(room, rooms.who(id, one, "student"), on)
+    if whom.on:
+        way.let(room, rooms.who(id, person, "student"), True)
     return Speaks(speaker=now)
 
 

@@ -184,6 +184,45 @@ def test_only_with_the_yes_of_the_parents_and_read_each_time(client, as_, runs, 
     assert seat(client, as_, runs).json()["speaks"] is False
 
 
+@pytest.mark.parametrize("why", ["the parents take it back", "he leaves the class"])
+def test_a_yes_taken_back_closes_an_open_microphone(client, as_, runs, kit, yes, why):
+    """He is inside and speaks. Nobody asks for a pass or presses a button: the next round takes the right away at LiveKit, and tries again while LiveKit is away."""
+    who = person("student1@haifa")
+    come(kit, seat(client, as_, runs).json()["token"])
+    voice(client, as_, runs, "student1@haifa", True)
+    rooms.round_()
+    assert rights_of(kit, runs, "student1@haifa")["can_publish"] is True, "with the yes he goes on"
+    if why.startswith("he"):
+        with db.pool().connection() as c:
+            seats = c.execute("delete from core.class_student where person_id = %s returning *", (who,)).fetchall()
+    else:
+        seats = yes.add(who) or []
+    try:
+        kit.silent = True
+        rooms.round_()
+        kit.silent, line._made = False, None
+        rooms.round_()
+        assert rights_of(kit, runs, "student1@haifa")["can_publish"] is False
+        with db.pool().connection() as c:
+            assert c.execute("select speaker_id from online.room where session_id = %s", (runs["id"],)).fetchone()["speaker_id"] is None
+    finally:
+        with db.pool().connection() as c:
+            for s in seats:
+                c.execute(f"insert into core.class_student ({', '.join(s)}) values ({', '.join(['%s'] * len(s))})", tuple(s.values()))
+
+
+def test_an_end_that_did_not_arrive_is_not_called_an_end(client, as_, runs, kit, yes):
+    """Else the teacher believes that a microphone is closed which is open, and pressing again did nothing."""
+    come(kit, seat(client, as_, runs).json()["token"])
+    voice(client, as_, runs, "student1@haifa", True)
+    kit.silent = True
+    said = voice(client, as_, runs, "student1@haifa", False)
+    assert said.status_code == 503 and said.json()["code"] == "line_away"
+    kit.silent, line._made = False, None
+    assert voice(client, as_, runs, "student1@haifa", False).json() == {"speaker": None}
+    assert rights_of(kit, runs, "student1@haifa")["can_publish"] is False
+
+
 @pytest.mark.parametrize("who, whom, status", [("student1@haifa", "student1@haifa", 403), ("teacher2@haifa", "student1@haifa", 404), ("teacher@bergen", "student1@haifa", 404),
                                                ("teacher@haifa", "student1@bergen", 404), ("teacher@haifa", "student12@haifa", 404), ("admin@haifa", "student1@haifa", 403)])
 def test_nobody_else_gives_the_word(client, as_, runs, kit, yes, who, whom, status):

@@ -90,6 +90,47 @@ class TheGates(Alone):
             self.next("0.05", "yes")
         self.assertEqual(self.modal.calls(), [])
 
+    def test_what_is_left_of_a_limit_is_no_yes_for_the_next_run(self) -> None:
+        ready.limits(["--step", "t_clip=3"])
+        for typed in (["no"], [""], EOFError()):  # the last: a program without a person at the keyboard
+            with mock.patch("builtins.input", side_effect=typed) as asked:
+                self.assertEqual((main(["clip"]), asked.call_count), (1, 1))
+        self.assertEqual((self.modal.calls(), cloud.ledger()["steps"]), ([], []))
+        with mock.patch("builtins.input", side_effect=AssertionError("nobody is asked for what costs nothing")):
+            self.assertEqual(main(["clip", "--cost"]), 0)
+        with mock.patch("builtins.input", return_value="yes"):
+            self.assertEqual(main(["clip"]), 0)
+        self.assertEqual(len(self.modal.calls()), 1)
+
+    def test_a_run_that_was_lost_and_has_ended_is_no_yes_either(self) -> None:
+        """Its line in the book is still open, and nothing runs: what begins now is new."""
+        ready.limits(["--step", "t_clip=3"])
+        book = cloud.ledger()
+        cloud._save(book | {"steps": [{"id": "t-clip-lost", "step": "t", "word": "clip", "open": True, "reserved": 0.4, "dollars": 0.4, "hourly": 2.0, "began": time.strftime("%Y-%m-%d %H:%M:%S")}]})  # noqa: SLF001
+        with mock.patch("builtins.input", return_value="no") as asked:
+            self.assertEqual((main(["clip"]), asked.call_count), (1, 1))
+        self.assertEqual([e["id"] for e in cloud.ledger()["steps"]], ["t-clip-lost"])
+        self.done("call", "models")
+        cloud._change("steps", "t-clip-lost", open=True)  # noqa: SLF001 - the same in front of `all --next`
+        with self.assertRaisesRegex(cloud.Refused, "There was no yes"):
+            self.next("3", "no")
+        self.assertEqual([e["id"] for e in cloud.ledger()["steps"]], ["t-clip-lost"])
+
+    def test_every_other_word_that_starts_something_asks_too(self) -> None:
+        ready.limits(["--step", "a=2"])
+        for words in (["step", "a", "--clip-only"], ["prove-stop"], ["fill", "voice"], ["practise", "clips"]):
+            with self.subTest(words), mock.patch("builtins.input", return_value="no") as asked:
+                self.assertEqual((main(words), asked.call_count), (1, 1))
+        self.assertEqual((self.modal.calls(), cloud.ledger()["steps"], cloud.ledger()["practice"]), ([], [], []))
+
+    def test_an_answer_that_comes_too_late_starts_nothing(self) -> None:
+        """What was looked at before the question (nothing runs, what the month still allows) is old by then."""
+        ready.limits(["--step", "t_clip=3"])
+        clock = iter([100.0, 100.0 + cloud.OLD + 1])
+        with mock.patch("builtins.input", return_value="yes"), mock.patch.object(cloud, "_now", lambda: next(clock)):
+            self.assertEqual(main(["clip"]), 1)
+        self.assertEqual(cloud.ledger()["steps"], [])
+
     def test_one_movement_is_made_brought_home_and_judged(self) -> None:
         self.done("call", "models")
         said = self.next()

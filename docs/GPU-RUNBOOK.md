@@ -29,6 +29,10 @@ For another teacher than Eitan: add `--avatar <id>`. Want to see it first withou
 
 **When a check says no, it stops there** and nothing dearer begins. After a repair: `all --again <stage>`. A stage that broke off goes on with the same command; finished parts are not paid again.
 
+Every single word behind `python -m trainer gpu` that starts something (`call`, `clip`, `step a`, `fill`, `prove-stop` ...) asks for your yes too, each time, and names the most that it can cost.
+
+**On the first day of a month, begin after 5:30 in the morning (India).** Modal probably counts a month by the clock of London (UTC; not checked). A start before that takes the bill of the old month into the new one: then the new month allows less, never more.
+
 ## Stop
 
 - Everything, at once: `python -m trainer gpu stop-all`. Only a look: `python -m trainer gpu proof`.
