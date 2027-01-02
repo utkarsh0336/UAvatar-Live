@@ -1314,7 +1314,7 @@ class Conversation:
         if turn is not None:
             self.barge_onset_t = self.time_of_sample(sample)
             if audible and self.inter and self.inter.quick:
-                pass  # the rolling ear looks at it from its first words on (Interaction.over_answer)
+                self.inter.hush(turn)  # the rolling ear looks at it from its first words on (Interaction.over_answer)
             elif audible:
                 # Nancy is talking: "mm-hmm", a cough or her own echo must not cut her off. She stops once the
                 # caller keeps talking (_confirm_barge) or a short sound turns out to be words (_short_barge).

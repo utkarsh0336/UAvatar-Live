@@ -10,6 +10,7 @@
 //   --live  (trainer/gpu/call_try.py): no folders and no stand-in for the face, the ear and the voice: FACE_PORT and SPEECH_PORT are those of a real card behind this computer, WHO is Nancy or Jarvis, TRIES how many, OUT the
 //           file for {"tries": [{"page_onset_to_picture": s, "page_clause_to_picture": s, "page_onset_to_silence": s, "page_lips": ms, "stopped": bool}]}. What was not seen is left out. It builds the page into a folder
 //           of its own without the private face file, makes the caller's sounds once (backend/tests/caller_sounds.py; SAID=<folder> to have them ready), and ends before TRIES * 20 + 45 s. The graphics of the page are still software
+//   EARS=card: the real ears on the graphics card of this computer in place of the made-up one (backend/tests/listen_server.py). PARTS=all,hush: what stands in UAV_INTERACTION. SPOKEN=es | hi: the tries in that language
 //   env: TRIES=3  SEED=1  PORT=8961  ECHO=-34 (dB of his sound that comes back)  TONE=1 (his voice is a tone: how loud is he at each moment?)  LOCK=<module> (at most so many browsers on this computer)
 // It writes <out>/<path>-<seed>.json (every time, in ms) and with STRIPS=1 strips of pictures (they cost time: not for numbers). Times are those of the pictures in the canvas and of the sound that leaves the page, not of messages.
 import { say as told } from "../src/visit/words.ts";
@@ -227,7 +228,7 @@ function curve(px, at) {
 
 const share = (v, p) => (v.length ? [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.max(0, Math.ceil(p * v.length) - 1))] : NaN);
 
-const env = { ...process.env, SAID, ...(LIVE ? {} : { FACE, FACE_PORT: "", SPEECH_PORT: "" }), PYTHONIOENCODING: "utf-8", UAV_INTERACTION: process.env.PARTS ?? "all", UAV_INTERACTION_LOG: "1", CUDA_VISIBLE_DEVICES: "", ...(path === "sent" && !LIVE ? { POINTS: "1" } : {}) };
+const env = { ...process.env, SAID, ...(LIVE ? {} : { FACE, FACE_PORT: "", SPEECH_PORT: "" }), PYTHONIOENCODING: "utf-8", UAV_INTERACTION: process.env.PARTS ?? "all", UAV_INTERACTION_LOG: "1", ...(process.env.EARS === "card" ? {} : { CUDA_VISIBLE_DEVICES: "" }), ...(path === "sent" && !LIVE ? { POINTS: "1" } : {}) };
 /** In the page: what is cut, too small for a finger, outside, or over the face. Where the face is comes from the map of the picture (profiles/*.json, `head`). */
 const FITS = () => {
   const bad = [], W = innerWidth, H = innerHeight, root = document.querySelector("dialog[open]") ?? document.querySelector("main"), call = root.matches(".vs-call, .uav-call:not(.uav-call--ended)"), name = (e) => `${e.className || e.tagName} "${(e.getAttribute("aria-label") ?? e.textContent).slice(0, 40)}"`;
@@ -426,14 +427,14 @@ try {
     check("after the call in the same language", ["Call ended", "You ended the call", "Your microphone and camera are off.", `Call ${who} again`, "Back to avatars"].every((w) => after.includes(S(w))), after);
     await fits("room-after");
   }
-  const VOICES = ["bf_emma", "am_michael"];
+  const SPOKEN = process.env.SPOKEN ?? "en", VOICES = { es: ["ef_dora"], hi: ["hf_alpha"] }[SPOKEN] ?? ["bf_emma", "am_michael"];
   if (TALK) await until(() => page.evaluate(() => window.__w.sound.some(([, rms]) => rms > 0.004) || !!document.querySelector(".vs-caption__mark")), "the welcome, to be heard or in writing", 15000);
   else await speaks(0); // the welcome
   await quiet(900);
   if (TALK) await (ROOM ? inRoom : talkIn)(TALK);
   for (let n = 0; n < (TALK ? 0 : TRIES); n++) {
     if (LIVE && Date.now() - BEGAN > (TRIES * 20 + 15) * 1000) break; // whoever started it waits only so long
-    const r = { n }, voice = one(VOICES), story = LIVE ? `${n % 2 ? "tale" : "story"}-${voice}` : (n + SEED) % 3 === 0 ? `long-${voice}` : (n + SEED) % 3 === 1 ? `story-${voice}` : `tale-${voice}`;
+    const r = { n }, voice = one(VOICES), story = SPOKEN !== "en" ? `${SPOKEN}-order-${voice}` : LIVE ? `${n % 2 ? "tale" : "story"}-${voice}` : (n + SEED) % 3 === 0 ? `long-${voice}` : (n + SEED) % 3 === 1 ? `story-${voice}` : `tale-${voice}`;
     // ---- he listens: the first sound, each part of the sentence
     const cut = result.tries.at(-1)?.stop;
     if (cut?.stopped) await until(() => page.evaluate((t) => window.__w.sound.some(([at, rms]) => at > t && rms > 0.004), cut.at + cut.interrupt + 300), "his answer to what stopped him", 7000).catch(() => undefined); // a "wait" may have none
@@ -458,13 +459,14 @@ try {
     const before = await page.evaluate(() => window.__w.sent.length);
     if (n % 2 === 0 && !LIVE) {
       await sleep(900 + 600 * dice());
-      const what = one(["mmhmm", "knock", "breath"]), at = await page.evaluate(([k, v]) => (k === "mmhmm" ? window.__say(`mmhmm-${v}`, 0.6) : window.__noise(k)), [what, voice]);
+      const what = one(["mmhmm", "knock", "breath"]), at = await page.evaluate(([k, v]) => (k === "mmhmm" ? window.__say(`mmhmm-${v}`, 0.6) : window.__noise(k)), [what, SPOKEN === "en" ? voice : "bf_emma"]);
       await sleep(1500);
       const b = await take(at - 300, at + 1500), stop = b.got.find(([t, m]) => m.type === "interrupt" && t > at);
-      r.small = { what, stopped: !!stop, soft: b.sent.find(([t, m]) => m.type === "soft" && t > at)?.[0] - at || null, loud: b.got.find(([, m]) => m.type === "loud")?.[0] - at || null, speaks_on: b.sound.filter(([, rms]) => rms > 0.004).at(-1)?.[0] - at > 1200 };
+      const h = b.got.find(([t, m]) => m.type === "hush" && t > at)?.[0], on = h && b.got.find(([t, m]) => m.type === "loud" && t > h)?.[0];
+      r.small = { what, ...(h && { hush: h - at, silent_for: (on ?? stop?.[0] ?? NaN) - h }), stopped: !!stop, soft: b.sent.find(([t, m]) => m.type === "soft" && t > at)?.[0] - at || null, loud: b.got.find(([, m]) => m.type === "loud")?.[0] - at || null, speaks_on: b.sound.filter(([, rms]) => rms > 0.004).at(-1)?.[0] - at > 1200 };
     } else await sleep(700 + 900 * dice());
     if ((await silentFor()) < 200) {
-      const what = one(["actually", "wait", "but", "no", "how", "stop"]);
+      const what = one({ es: ["es-wait", "es-more"], hi: ["hi-wait"] }[SPOKEN] ?? ["actually", "wait", "but", "no", "how", "stop"]);
       if (STRIPS && n < 3) await shoot(2500);
       const at = await page.evaluate((s) => window.__say(s), `${what}-${voice}`);
       await sleep(1000 * length[`${what}-${voice}`] + 500);
@@ -474,10 +476,10 @@ try {
       // after the last of his own sound: which picture shows somebody who listens? The first one that is no lips and differs from the resting pose is asked for in the strip
       const free = b.px.find(([t, k]) => k !== "L" && k !== "M" && t > (lips ?? at))?.[0], melts = b.px.find(([t, k]) => k !== "L" && t > (lips ?? at))?.[0];
       const soft = b.sent.find(([t, m]) => m.type === "soft" && t > at - 50);
-      r.stop = { what, at, stopped: !!stop, soft: soft ? soft[0] - at : null, interrupt: stop ? stop[0] - at : null, silent: stop && last ? last - at : null, lips: stop && lips ? lips - at : null, lips_gone: stop && melts ? melts - at : null, own_face: stop && free ? free - at : null,
+      r.stop = { what, at, hush: (b.got.find(([t, m]) => m.type === "hush" && t > at - 50)?.[0] ?? NaN) - at, stopped: !!stop, soft: soft ? soft[0] - at : null, interrupt: stop ? stop[0] - at : null, silent: stop && last ? last - at : null, lips: stop && lips ? lips - at : null, lips_gone: stop && melts ? melts - at : null, own_face: stop && free ? free - at : null,
         words_gone: stop ? await page.evaluate(() => !document.querySelector(".vs-caption")?.textContent?.includes("I see what you mean")) : null, step: Math.max(0, ...b.sound.filter(([t]) => t > at).map(([, , s]) => s)), turn };
       if (TONE && r.stop) r.stop.envelope = b.sound.filter(([t]) => t > at - 30 && t < at + 900).map(([t, rms, step]) => [Number((t - at).toFixed(1)), Number(rms.toFixed(4)), Number(step.toFixed(4))]);
-      if (!b.sound.some(([t, rms]) => t > at + 250 && rms > 0.004)) r.stop = null; // he had just finished by himself
+      if (!(r.stop.hush >= 0) && !b.sound.some(([t, rms]) => t > at + 250 && rms > 0.004)) r.stop = null; // he had just finished by himself ("hush": he was silenced sooner than that)
       if (r.stop && STRIPS && n < 3) await strip(`stops-${n}-${what}`, (stop?.[0] ?? at) - 20, (stop?.[0] ?? at) + 180, 20);
     }
     const offs = await page.evaluate((t) => window.__w.sent.filter(([at]) => at > t).flatMap(([, m]) => JSON.stringify(m).match(/"offset_ms_p95_abs":([\d.]+)/)?.[1] ?? []), begin);

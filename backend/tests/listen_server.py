@@ -7,6 +7,7 @@ What is real: the server, its voice detector, the rolling ear's book-keeping (in
   the voice   pieces of SAID/av*.wav, as long as the words need; TONE=1: a steady tone, to see how loud it is at each moment
   the face    the face server of late_face_server.py with pictures of a made-up person: FACE/listens/*.jpg there and back, FACE/speaks/*.jpg for the lips, which do not fit the words.
               POINTS=1: with FACE/points.json, as index.json of real clips would have it (session/steer.ts)
+EARS=card: the ears are the real ones, on the graphics card of this computer (nothing else may use it then).
 With FACE_PORT (and SPEECH_PORT) in the environment the face (the ear and the voice) are those of a real card behind these ports of this computer, and only the caller and the language model are made up.
 Hebrew and Spanish: the made-up voice also says the Spanish answer; for Hebrew there is none, as on this computer, so the answer stands in writing.
 No model, no network, no GPU. SAID and FACE are private folders, never in git.
@@ -123,6 +124,20 @@ class Ear:
         return Transcript(text, language=tongue(text) if self.names else "")
 
 
+def ears():
+    """EARS=card: base.en and whisper small on the graphics card of this computer, as a call would have them. Else the made-up ear."""
+    if os.environ.get("EARS") != "card":
+        return Ear()
+    from uav_backend.speech import WhisperSTT, both_languages
+    s = load_settings(Path("none"))
+    quick = WhisperSTT(s.whisper_model_dir, "cuda", "float16", escalate_dir="")
+    if quick.device != "cuda":
+        raise SystemExit("EARS=card: no graphics card for the ear")
+    both = both_languages(quick, s.whisper_languages_dir)
+    both.warm()
+    return both
+
+
 class Voice:
     sample_rate = 24000
 
@@ -191,7 +206,7 @@ def main() -> None:
         (Path(d) / "spm" / "cards.json").write_text((Path(__file__).parent / "fixtures" / "brain_cards.json").read_text("utf-8"), "utf-8")
         app = House(replace(load_settings(Path("none")), port=port, knowledge="spm", knowledge_dir=d, static_dir=dist, media_dir="", trust_proxy=True, public_calls=os.environ.get("ROOM") != "1", public_call_s=seconds,  # ROOM: the other call screen, for whoever has the code
                          
-                          visitors_file=str(Path(d) / "visitors.json"), llm_provider="fixture", sales_nancy=False), Ear(), Voice(),
+                          visitors_file=str(Path(d) / "visitors.json"), llm_provider="fixture", sales_nancy=False), ears(), Voice(),
                   llm=Mind(0.3, 0))
         if app.visitors:
             app.visitors.gap_s = 0

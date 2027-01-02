@@ -70,6 +70,7 @@ registerProcessor("uav-capture", Capture);
 /** So often it is looked whether held sound may go on, besides with every picture and every piece of sound. */
 const LOOK_MS = 100;
 /** So long after his last sound the microphone may still hear him from the loudspeaker. */
+const HUSH_MOST_S = 5; // "hush": then he goes on, whatever the server says
 const ECHO_S = 0.3;
 const MOODS: readonly unknown[] = ["neutral", "glad", "serious"] satisfies Mood[];
 /** A page may take a moment to get its sound; after that the caller reads that it has stopped. */
@@ -107,7 +108,7 @@ export class VoiceSession implements AvatarSession {
   private playTurn: number | null = null;
   private playStartAt = 0; // audio-clock time the current turn's first chunk started
   private nextTime = 0;
-  private sources: { node: AudioBufferSourceNode; startAt: number; turn: number; seq: number }[] = [];
+  private sources: { node: AudioBufferSourceNode; startAt: number; turn: number; seq: number; offset: number }[] = [];
   private playSeq = 0; // the sentence scheduled last; a sentence may come in pieces with the same number
   // pacing check: silent gaps inside a reply (a chunk arrived after the previous one had finished playing)
   private gapMs = 0;
@@ -136,6 +137,8 @@ export class VoiceSession implements AvatarSession {
   private offer: Offer | null = null;
   private barge: Barge | null = null;
   private volume: Volume | null = null;
+  /** The part "hush": his answer is silent and waits. `at`: since when (audio clock), `rest`: what of it was not heard, `late`: what has come since. */
+  private hushed: { turn: number; at: number; gone: number; rest: { buffer: AudioBuffer; offset: number; seq: number }[]; late: ArrayBuffer[] } | null = null;
   private hm: Hm | null = null;
   private times: Times | null = null;
   private readonly ear = new Ear();
@@ -320,6 +323,7 @@ export class VoiceSession implements AvatarSession {
     barge.usual = this.ear.usual;
     const voice = barge.hear(pcm, ctx.currentTime);
     if (turn !== null && volume?.waited(turn)) barge.wrong(); // the server found nothing in it
+    if (this.hushed && ctx.currentTime - this.hushed.at > HUSH_MOST_S) this.goesOn(this.hushed.turn); // the server has forgotten him
     if (!voice) return;
     this.hm?.stop();
     if (turn === null) return void (this.offer?.parts.includes("listen") && this.cues.give({ type: "onset", ago: voice.ago }));
@@ -450,8 +454,12 @@ export class VoiceSession implements AvatarSession {
         this.cues.give({ type: "off", ...off });
         break;
       }
+      case "hush":
+        this.hush(Number(msg.turn_id));
+        break;
       case "loud":
-        if (this.volume?.loud(Number(msg.turn_id))) this.barge?.wrong();
+        if (this.goesOn(Number(msg.turn_id))) this.barge?.wrong();
+        else if (this.volume?.loud(Number(msg.turn_id))) this.barge?.wrong();
         break;
       case "hm":
         if (this.micEnabled) this.hm?.take(readHm(msg), this.reactions?.lineNow ?? 0);
@@ -465,7 +473,7 @@ export class VoiceSession implements AvatarSession {
           // In streamed mode the server's speaking state means work has started, not audio is audible.
           // Local playback owns the speaking label; keep listening/think states honest while frames are held.
           if (s === "speaking" && this.mode === "live" && this.playTurn === null) { this.set("thinking"); return; }
-          if (s === "listening" && (this.sources.length > 0 || this.videoPlaying || this.held.size > 0)) return;
+          if (s === "listening" && (this.hushed || this.sources.length > 0 || this.videoPlaying || this.held.size > 0)) return;
           this.set(s);
         }
         break;
@@ -616,7 +624,7 @@ export class VoiceSession implements AvatarSession {
   /** Voice and face belong together: of the held sound only that goes to the loudspeaker for which the pictures are there. */
   private pump(turn: number): void {
     const live = this.live, ctx = this.ctx, q = this.held.get(turn);
-    if (!q || !live || !ctx || this.ended || this.cutTurns.has(turn)) return;
+    if (!q || !live || !ctx || this.ended || this.cutTurns.has(turn) || this.hushed?.turn === turn) return;
     let given = this.given.get(turn) ?? 0;
     const all = given + q.reduce((s, b) => s + (b.byteLength - 8) / 48000, 0), done = this.audioDoneTurns.has(turn), began = live.released(turn);
     let ahead = began ? Math.max(0, this.nextTime - ctx.currentTime) : 0;
@@ -658,7 +666,7 @@ export class VoiceSession implements AvatarSession {
     const now = this.ctx?.currentTime ?? 0;
     for (const turn of [...this.held.keys()]) {
       this.pump(turn);
-      if (!this.held.has(turn)) continue;
+      if (!this.held.has(turn) || this.hushed?.turn === turn) continue;
       const began = !!this.live?.released(turn);
       if (now - this.waitsFrom(began) > (began ? LOST_S : NO_PICTURE_S)) this.goAlone(turn);
     }
@@ -691,6 +699,7 @@ export class VoiceSession implements AvatarSession {
     const view = new DataView(buf);
     const turn = view.getUint32(0, true);
     if (this.cutTurns.has(turn)) return;
+    if (this.hushed?.turn === turn) return void this.hushed.late.push(buf);
     const pcm = new Int16Array(buf, 8);
     const ab = ctx.createBuffer(1, pcm.length, 24000);
     const ch = ab.getChannelData(0);
@@ -716,7 +725,7 @@ export class VoiceSession implements AvatarSession {
     this.reactions?.plays(turn, startAt, pcm.length);
     this.barge?.plays(startAt, pcm);
     this.nextTime = startAt + ab.duration;
-    const entry = { node, startAt, turn, seq: (this.playSeq = view.getUint32(4, true)) };
+    const entry = { node, startAt, turn, seq: (this.playSeq = view.getUint32(4, true)), offset: 0 };
     this.sources.push(entry);
     node.onended = () => {
       this.sources = this.sources.filter((s) => s !== entry);
@@ -737,8 +746,57 @@ export class VoiceSession implements AvatarSession {
     }
   }
 
+  /** A voice over him that the server is sure of: silent at once, and what was not heard of his answer is kept. */
+  private hush(turn: number): void {
+    const { ctx, volume } = this;
+    if (!ctx || !volume || !this.offer?.parts.includes("hush") || this.playTurn !== turn || this.hushed) return;
+    const at = ctx.currentTime, gone = volume.hush(turn), own = this.sources.filter((s) => s.turn === turn);
+    this.hushed = { turn, at, gone, rest: [], late: [] };
+    for (const s of own) {
+      const buffer = s.node.buffer, offset = s.offset + Math.max(0, at - s.startAt);
+      s.node.onended = null;
+      if (s.startAt < gone) s.node.stop(gone);
+      else s.node.stop(), s.node.disconnect();
+      if (buffer && offset < buffer.duration) this.hushed.rest.push({ buffer, offset, seq: s.seq });
+    }
+    this.sources = this.sources.filter((s) => s.turn !== turn);
+    this.live?.waits(turn, at);
+    this.reactions?.halts(turn, at);
+    this.barge?.silent(gone);
+  }
+
+  /** It was nothing: he goes on with the same sample. True: he was silent. */
+  private goesOn(turn: number): boolean {
+    const { ctx, volume, hushed } = this;
+    if (!hushed || hushed.turn !== turn || !ctx || !volume) return false;
+    this.hushed = null;
+    let at = Math.max(ctx.currentTime + 0.005, hushed.gone);
+    volume.back(turn, at);
+    for (const { buffer, offset, seq } of hushed.rest) {
+      const node = ctx.createBufferSource(), s = buffer.duration - offset, entry = { node, startAt: at, turn, seq, offset };
+      node.buffer = buffer;
+      node.connect(volume.of(turn));
+      node.start(at, offset);
+      if (this.live?.enabled) this.live.sounds(turn, at, s, false);
+      this.reactions?.plays(turn, at, Math.round(s * 24000));
+      this.barge?.plays(at, buffer.getChannelData(0).subarray(Math.round(offset * 24000)), 24000, 1);
+      this.sources.push(entry);
+      node.onended = () => {
+        this.sources = this.sources.filter((x) => x !== entry);
+        this.maybeEnded();
+      };
+      at += s;
+    }
+    this.nextTime = this.pictureAt = at;
+    for (const b of hushed.late) this.playAudio(b);
+    if (this.held.has(turn)) this.pump(turn);
+    this.maybeEnded();
+    return true;
+  }
+
   /** The time is nearly over: the sentence that sounds now is said to its end, those after it are left out. */
   private finishSentence(turn: number): void {
+    this.goesOn(turn);
     const now = this.ctx?.currentTime ?? 0;
     const own = this.sources.filter((s) => s.turn === turn), held = this.held.get(turn);
     const of = (b: ArrayBuffer) => new DataView(b).getUint32(4, true);
@@ -761,7 +819,7 @@ export class VoiceSession implements AvatarSession {
   }
 
   private maybeEnded(): void {
-    if (this.playTurn !== null && this.audioDoneTurns.has(this.playTurn) &&
+    if (this.playTurn !== null && !this.hushed && this.audioDoneTurns.has(this.playTurn) &&
         !this.held.has(this.playTurn) && !this.sources.some((source) => source.turn === this.playTurn)) {
       if (this.live?.enabled) {
         this.live.endTurn(this.playTurn);
@@ -803,7 +861,9 @@ export class VoiceSession implements AvatarSession {
       this.emit({ type: "caption", speaker: "avatar", text: "", final: true });
     }
     let discarded = 0;
-    const fades = this.volume?.silence(turn) ?? now; // softly, in less than 60 ms; without the switch at once
+    const hushed = this.hushed?.turn === turn ? this.hushed : null, silent = this.volume?.silence(turn) ?? now; // softly, in less than 60 ms; without the switch at once
+    const fades = hushed ? Math.min(silent, hushed.gone) : silent;
+    if (hushed) discarded += hushed.rest.length + hushed.late.length, this.hushed = null;
     for (const s of this.sources) {
       if (s.turn !== turn) continue;  // a late interrupt must not stop a newer reply
       if (s.startAt > now) discarded++;
@@ -983,6 +1043,7 @@ export class VoiceSession implements AvatarSession {
       }
     }
     this.sources = [];
+    this.hushed = null;
     if (this.videoElement) {
       this.videoElement.onplaying = null;
       this.videoElement.onended = null;

@@ -31,6 +31,8 @@ TENTH_S = 0.095  # a little less: the sound comes in pieces of 20 ms
 LOOK_AGAIN_S = 0.1  # and then whenever there is so much more
 OVER_WINDOWS = 3  # so many silent windows of 32 ms: the sound over the answer is over, more words do not come
 SOFT_S = 0.55  # the page has made him softer, and the ear of the server has heard no voice since: back to loud
+HUSH_OVER = 7  # silent windows of 32 ms after a short sound
+HUSH_LEFT, HUSH_MOST_S, HUSH_REST_S = 7, 4.0, 1.0  # "hush": tenths of a second after the sound without a word of what it was; seconds at most; and so long not again
 LOUD_S = 0.8  # a sound that goes on so long without words of the caller: back to loud, and it is listened to further
 HM_LEAST_S, HM_REST_S = 5.0, 30.0  # "hmm" only after a thought of some seconds, and not again so soon
 HM_AFTER_S, HM_LONG_S = 0.75, 0.5  # ...so long after his last sound, and so long is it at most
@@ -166,6 +168,7 @@ class Interaction:
         self.gone = True  # it was no line, or there was none yet
         self.part = 0  # which sound of the call it is now (Conversation.lines_begun)
         self.front, self.text = "", ""  # of this line: what was understood before this sound, and all of it so far
+        self.hushes, self.hushed, self.hush_from = self.stop and "hush" in self.parts, None, 0.0  # (the answer that is silent now, since when); not again before
         self.soft, self.softly = 0, None  # the answer that the page has made softer, and who makes it loud again: one thread for a call, however often a page says it
         self.measured = 0  # lines of numbers of this page in the log
         self.looks: list[tuple] = []  # at words over an answer: (which sound, second of it, its words)
@@ -416,6 +419,7 @@ class Interaction:
                 return
             c.barge_hold = None
             self.soft = 0
+            self.goes_on(turn)
             turn.m["words_after_s"] = round(seconds, 2)
             c.log(f"turn {turn.turn_id} he has something to say: known after {seconds:.2f} s of his voice, {self.clock() - c.time_of_sample(onset):.2f} s after its first sound")
             self.begins(c.on_line(onset), guess.line)
@@ -443,6 +447,7 @@ class Interaction:
             return
         with c.lock:
             self.soft = 0
+            self.goes_on(turn)
             if c.turn is turn:
                 self.begins(c.line_end, c.lines_begun)
                 c.cancel_turn(notify=True, reason="barge_in")
@@ -477,20 +482,47 @@ class Interaction:
             return
 
         def still() -> None:
-            if (turn := c.turn) is not None and not c.closed and self.soft == turn.turn_id and c.barge_hold is None:
+            if (turn := c.turn) is not None and not c.closed and self.soft == turn.turn_id and c.barge_hold is None and not self.hushed:
                 self.loud(turn)
         self.softly = threading.Timer(SOFT_S, still)
         self.softly.daemon = True
         self.softly.start()
 
+    def hush(self, turn) -> None:
+        """The part "hush": a voice over him is sure, and nobody knows yet what it says. He is silent until it is known, and goes on where he was if it was nothing (loud)."""
+        if not self.hushes or turn.fallback == "local_greeting" or "playback_started" not in turn.m or self.hushed and self.hushed[0] == turn.turn_id or self.clock() < self.hush_from:
+            return
+        self.hushed, self.soft = (turn.turn_id, self.clock()), turn.turn_id
+        self.conv.send({"type": "hush", "turn_id": turn.turn_id})
+        threading.Thread(target=self._hush_ends, args=(turn, self.hushed), daemon=True).start()
+
+    def _hush_ends(self, turn, hushed) -> None:
+        """Whatever becomes of the sound: nobody is silent for ever because of it."""
+        quiet, c = 0, self.conv
+        while quiet < HUSH_LEFT and self.hushed == hushed and not self.conv.closed and not turn.cancel.is_set():
+            time.sleep(.1)
+            if c.barge_hold is not None and c.vad.silent_run >= HUSH_OVER and c.vad.utt_voiced * 32 < SHORT_MS:
+                break  # a short sound is over, and it was no word to stop: the last ear would need 0.6 s more. If it finds one, he stops then
+            quiet = 0 if self.conv.barge_hold is not None and self.clock() - hushed[1] < HUSH_MOST_S else quiet + 1
+        if self.hushed == hushed and not turn.cancel.is_set():
+            self.loud(turn)
+
+    def goes_on(self, turn) -> None:
+        """The silence of `hush` is over, one way or the other: what was heard of him is counted without it."""
+        if self.hushed and self.hushed[0] == turn.turn_id:
+            turn.m["silent_s"] = turn.m.get("silent_s", 0.0) + self.clock() - self.hushed[1]
+            self.hushed, self.hush_from = None, self.clock() + HUSH_REST_S
+
     def loud(self, turn) -> None:
+        self.goes_on(turn)
         if self.soft == turn.turn_id:
             self.soft = 0
             self.conv.send({"type": "loud", "turn_id": turn.turn_id})
 
     def played(self, turn) -> float:
         """So many seconds of this answer were heard until now."""
-        return self.clock() - turn.m["playback_started"] - turn.m.get("client_wait_ms", 0) / 1000 if "playback_started" in turn.m else 0.0
+        until = self.hushed[1] if self.hushed and self.hushed[0] == turn.turn_id else self.clock()
+        return until - turn.m["playback_started"] - turn.m.get("client_wait_ms", 0) / 1000 - turn.m.get("silent_s", 0.0) if "playback_started" in turn.m else 0.0
 
     def heard(self, turn) -> tuple[str, int]:
         return heard_of(turn.said_at, turn.sent_s, self.played(turn))

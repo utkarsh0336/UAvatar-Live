@@ -10,7 +10,7 @@ export function readTongue(msg: Record<string, unknown>): { lang?: Tongue; writt
   return { ...(TONGUES.includes(msg.lang as string) && { lang: msg.lang as Tongue }), ...(msg.written === true && msg.speaker === "avatar" && { written: true as const }) };
 }
 
-export const PARTS = ["listen", "stop", "pause", "languages", "manner"] as const;
+export const PARTS = ["listen", "stop", "pause", "languages", "manner", "hush"] as const; // "hush" is offered only by its own name (docs/STRICT_INTERACTION.md)
 export type Part = (typeof PARTS)[number];
 
 export interface Offer {

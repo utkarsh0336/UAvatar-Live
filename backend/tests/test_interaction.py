@@ -515,6 +515,87 @@ class WordsOver(unittest.TestCase):
             self.assertFalse(ONLY_STOP.match(line), line)
 
 
+class Hush(unittest.TestCase):
+    """The part "hush": silent at the first sure voice, and he goes on when it was nothing. Only by its own name."""
+
+    def over(self, script, until=3.0, parts=("listen", "stop", "hush"), fallback=None, **more):
+        t = Talk(parts, script, live=True, **more)
+        turn = t.speaks(*ANSWER)
+        turn.fallback = fallback
+        t.goes(until)
+        self.addCleanup(t.over)
+        return t, turn
+
+    def test_all_does_not_contain_it(self):
+        self.assertEqual(parts_of("X", "all"), PARTS)
+        self.assertEqual(parts_of("X", "all,hush"), (*PARTS, "hush"))
+        self.assertEqual(parts_of("X", "stop,hush"), ("stop", "hush"))
+        with self.assertRaisesRegex(ValueError, "stop"):
+            parts_of("X", "listen,hush")  # nobody should think that it is on
+        with self.assertRaisesRegex(ValueError, "hush"):
+            parts_of("SOFIA_INTERACTION", "all,hush", ())
+        with self.assertRaisesRegex(ValueError, "hush"):
+            parts_of("X", "hus")
+
+    def test_a_small_word_silences_him_and_he_goes_on(self):
+        t, turn = self.over(said(1, "mm-hmm"))
+        self.assertFalse(turn.cancel.is_set())
+        hush, loud = t.when("hush"), t.when("loud")
+        self.assertEqual((len(hush), len(loud)), (1, 1))
+        self.assertLess(hush[0] - 1, .2)
+        self.assertLess(loud[0] - hush[0], .7)
+        self.assertAlmostEqual(turn.m["silent_s"], loud[0] - hush[0], delta=.1)
+
+    def test_a_question_stops_him(self):
+        t, turn = self.over(said(1, "what is the price of it and which sizes do you have"), until=2.2)
+        self.assertTrue(turn.cancel.is_set())
+        self.assertLess(t.when("hush")[0], t.when("interrupt")[0])
+        self.assertEqual(t.when("loud"), [])
+
+    def test_not_twice_within_a_second(self):
+        t, turn = self.over([*said(1, "mm-hmm"), *said(1.9, "mm-hmm"), *said(4, "mm-hmm")], until=5)
+        self.assertEqual(len(t.when("hush")), 2, t.when("hush"))
+
+    def test_without_the_part(self):
+        t, _ = self.over(said(1, "mm-hmm"), parts=("listen", "stop"))
+        self.assertEqual(t.when("hush"), [])
+        t, _ = self.over(said(1, "mm-hmm"), parts=("listen", "hush"))
+        self.assertEqual(t.when("hush"), [], "it belongs to stop")
+
+    def test_the_welcome_is_said(self):
+        t, _ = self.over(said(.6, "hello"), until=1.6, fallback="local_greeting")
+        self.assertEqual(t.when("hush"), [])
+
+    def test_nobody_knows_what_it_was(self):
+        """A short sound is over and was no word that the quick ear knows: he does not wait for the last ear (0.6 s more)."""
+        for silent, voiced, soon in ((10, 15, True), (3, 15, False), (10, 60, False)):
+            sent = []
+            me = Interaction.__new__(Interaction)
+            me.clock, me.hushed, me.soft, me.hush_from = time.perf_counter, (4, time.perf_counter()), 4, 0.0
+            me.conv = SimpleNamespace(closed=False, barge_hold=(1, 2), vad=SimpleNamespace(silent_run=silent, utt_voiced=voiced), send=sent.append)
+            turn = SimpleNamespace(turn_id=4, m={}, cancel=threading.Event())
+            thread = threading.Thread(target=me._hush_ends, args=(turn, me.hushed), daemon=True)
+            thread.start()
+            thread.join(.3)
+            self.assertEqual([m["type"] for m in sent], ["loud"] if soon else [], (silent, voiced))
+            turn.cancel.set()
+            thread.join(1)
+
+    def test_what_was_heard_of_him(self):
+        """The seconds of silence do not count as heard."""
+        now = [10.0]
+        me = Interaction.__new__(Interaction)
+        me.clock, me.hushed = (lambda: now[0]), None
+        turn = SimpleNamespace(turn_id=4, m={"playback_started": 8.0})
+        self.assertEqual(me.played(turn), 2.0)
+        me.hushed = (4, 10.0)
+        now[0] = 11.0
+        self.assertEqual(me.played(turn), 2.0, "he is silent")
+        me.hushed, turn.m["silent_s"] = None, 1.0
+        now[0] = 12.0
+        self.assertEqual(me.played(turn), 3.0)
+
+
 class L05L06(unittest.TestCase):
     def over(self, script, noise=(), until=3.0, sentences=ANSWER, parts=("listen", "stop"), fallback=None, **more):
         t = Talk(parts, script, noise=noise, live=True, **more)

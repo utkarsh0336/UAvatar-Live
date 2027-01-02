@@ -14,16 +14,19 @@ SECRET_KEYS = {"GROQ_API_KEY", "SESSION_SECRET"}
 MODELS = Path.home() / ".cache" / "uavatar-live" / "models"
 PRIVATE = Path.home() / "Documents" / "UAvatar-private"
 PARTS = ("listen", "stop", "pause", "languages", "manner")  # of UAV_INTERACTION and SOFIA_INTERACTION (docs/STRICT_INTERACTION.md)
+ALONE = ("hush",)  # not in "all": only by its own name ("all,hush"), until the owner has heard it
 
 
-def parts_of(name: str, text: str) -> tuple[str, ...]:
+def parts_of(name: str, text: str, alone: tuple = ALONE) -> tuple[str, ...]:
     """"listen, stop" or "all" -> the parts, always in the same order. Empty, "0" and "off": none. A word that is no part is refused at the start: nobody should think that something is on."""
     words = [w for w in text.lower().replace(";", ",").replace(" ", ",").split(",") if w]
     if not words or words in (["0"], ["off"], ["none"]):
         return ()
-    if wrong := [w for w in words if w not in PARTS and w != "all"]:
-        raise ValueError(f"{name}: there is no part {wrong[0]!r}; the parts are {', '.join(PARTS)}, or all")
-    return tuple(p for p in PARTS if p in words or "all" in words)
+    if wrong := [w for w in words if w not in PARTS + alone and w != "all"]:
+        raise ValueError(f"{name}: there is no part {wrong[0]!r}; the parts are {', '.join(PARTS)}, or all{''.join(f', and beside all: {p}' for p in alone)}")
+    if "hush" in words and not {"stop", "all"} & {*words}:
+        raise ValueError(f"{name}: hush needs stop")
+    return tuple(p for p in PARTS if p in words or "all" in words) + tuple(p for p in alone if p in words)
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -170,7 +173,7 @@ def load_settings(env_path: Path | None = None) -> Settings:
         sofia_voice_dir=get("SOFIA_VOICE_DIR", ""),
         sofia_per_minute=int(get("SOFIA_PER_MINUTE", "6")),
         sofia_spoken_dir=get("SOFIA_SPOKEN_DIR", ""),
-        sofia_interaction=parts_of("SOFIA_INTERACTION", get("SOFIA_INTERACTION", "")),
+        sofia_interaction=parts_of("SOFIA_INTERACTION", get("SOFIA_INTERACTION", ""), ()),
         sofia_ollama="" if (small := get("SOFIA_OLLAMA", "http://127.0.0.1:11634")) == "off" else small,  # off: her prepared lines and the cards, no free talk
         llm_provider=get("LLM_PROVIDER", "groq").lower(),
         groq_api_key=v.get("GROQ_API_KEY", ""),

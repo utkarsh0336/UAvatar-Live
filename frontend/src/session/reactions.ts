@@ -172,6 +172,13 @@ export class Reactions {
     this.played.set(turn, (this.played.get(turn) ?? []).filter((p) => p.at < at));
   }
 
+  /** From then on he is silent for a moment, in the middle of a piece. */
+  halts(turn: number, at: number): void {
+    this.silent(turn, at);
+    const last = this.played.get(turn)?.at(-1);
+    if (last) last.n = Math.min(last.n, Math.round((at - last.at) * 24000));
+  }
+
   /** When is it due? null: that is not known yet, because this part of the answer does not sound yet. */
   private due(m: ReactionMessage): number | null {
     const s = m.offset_samples / m.sample_rate;

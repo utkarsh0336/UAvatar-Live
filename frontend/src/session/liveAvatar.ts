@@ -403,6 +403,11 @@ export class LiveAvatarPlayer {
     this.turns.get(turn)?.sound.cut(at);
   }
 
+  /** From `at` on he is silent for a moment, in the middle of a piece: the lips wait with the voice. */
+  waits(turn: number, at: number): void {
+    this.turns.get(turn)?.sound.stop(at);
+  }
+
   onFrame(buf: ArrayBuffer): void {
     if (!this.enabled || buf.byteLength <= 17) return;
     const v = new DataView(buf);

@@ -44,6 +44,23 @@ export class Volume {
     t.gain.setTargetAtTime(1, now, UP_S);
     return true;
   }
+  /** Silent, and not for good: his sound waits (voiceSession.ts, hush). -> the moment at which nothing of it is heard any more. */
+  hush(turn: number): number {
+    const t = this.turns.get(turn), now = this.now();
+    if (!t) return now;
+    t.gain.cancelScheduledValues(now);
+    t.gain.setTargetAtTime(0, now, GONE_S);
+    t.softAt = Infinity; // no end by itself
+    return now + SILENT_S;
+  }
+  /** He goes on after `hush`, from `at` on: a short fade, and no word is lost in it. */
+  back(turn: number, at: number): void {
+    const t = this.turns.get(turn);
+    if (!t) return;
+    t.softAt = null;
+    t.gain.cancelScheduledValues(this.now());
+    t.gain.setTargetAtTime(1, at, GONE_S);
+  }
   /** He is softer, and nobody has said yet what it was. Once true it is over. */
   waited(turn: number): boolean {
     const t = this.turns.get(turn);

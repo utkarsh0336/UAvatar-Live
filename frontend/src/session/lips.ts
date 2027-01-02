@@ -66,6 +66,13 @@ export class Sound {
     this.pieces = this.pieces.filter((p) => p.at < at);
   }
 
+  /** From this moment on nothing is heard, also not the rest of the piece that sounds now: it comes later, as a piece of its own. */
+  stop(at: number): void {
+    this.cut(at);
+    const last = this.pieces.at(-1);
+    if (last && last.at + last.s > at) last.s = at - last.at;
+  }
+
   /** What is heard at this moment: the second of the answer, and for how long nothing has been heard since. Null: it has not begun. */
   heard(now: number): { at: number; quiet: number } | null {
     for (let i = this.pieces.length - 1; i >= 0; i--) {

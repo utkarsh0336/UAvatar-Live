@@ -24,7 +24,7 @@ function world() {
       const play: World["plays"][number] = { at: 0, s: 0 }, node = {
         buffer: null as { duration: number; n: number } | null, onended: null as (() => void) | null,
         connect: (to: { name: string }) => (w.log.push(`sound to ${to.name}`), to), disconnect: () => (play.cut = true, void w.log.push("disconnect")),
-        start: (at: number) => (play.at = at, play.s = node.buffer!.duration, w.plays.push(play), void w.log.push(`start ${at.toFixed(4)} ${node.buffer!.n}`), void ends.push([at + play.s, () => play.stop === undefined && node.onended?.()])),
+        start: (at: number, from = 0) => (play.at = at, play.from = from, play.s = node.buffer!.duration - from, w.plays.push(play), void w.log.push(`start ${at.toFixed(4)} ${node.buffer!.n}`), void ends.push([at + play.s, () => play.stop === undefined && node.onended?.()])),
         stop: (at?: number) => (play.stop = at ?? w.now, void w.log.push(`stop ${at === undefined ? "now" : at.toFixed(4)}`)),
       };
       return node;
@@ -165,6 +165,57 @@ test("with it: a voice over his: softer at once, back when it was nothing; inter
   sound(says(2, 1));
   assert.deepEqual([w.plays.length, w.gains.length, w.gains[1].list.length], [3, 2, 0], "the next answer has a loudness of its own");
   c.done();
+});
+
+test("hush: silent at the word of the server, and he goes on with the same sample; what comes meanwhile waits, and nothing is said twice", async () => {
+  const c = await begin({ parts: [...ALL.parts, "hush"] }), { w, tell, sound } = c;
+  assert.deepEqual(w.sent.find((m) => m.type === "interaction")!.parts, [...ALL.parts, "hush"]);
+  speaks(w, 1, 0);
+  sound(says(1, 2)), sound(says(1, 1));
+  const began = w.plays[0].at;
+  speaks(w, 0.5, 0);
+  tell({ type: "hush", turn_id: 1 });
+  const at = w.now, gain = w.gains[0].list;
+  assert.deepEqual(gain.at(-1)!.slice(0, 2), ["to", 0]);
+  assert.ok(Math.abs(w.plays[0].stop! - at - 0.045) < 1e-9 && w.plays[1].cut, "what sounds fades, what waits is kept back");
+  tell({ type: "hush", turn_id: 1 }); // once is enough
+  sound(says(1, 1)), tell({ type: "turn_audio_done", turn_id: 1, chunks: 3 }), tell({ type: "state", state: "listening" });
+  speaks(w, 0.6, 1);
+  assert.equal(w.plays.length, 2, "nothing of it is heard meanwhile");
+  assert.ok(!w.sent.some((m) => m.type === "playback" && m.event === "ended"));
+  tell({ type: "loud", turn_id: 1 });
+  const [first, second, third] = w.plays.slice(2);
+  assert.ok(Math.abs(first.from! - (at - began)) < 1e-6, `goes on at ${first.from}, was at ${at - began}`);
+  assert.ok(first.at - w.now < 0.011 && Math.abs(second.at - first.at - first.s) < 1e-9 && Math.abs(third.at - second.at - 1) < 1e-9, "one after the other");
+  assert.deepEqual([second.from, second.s, third.s], [0, 1, 1]);
+  assert.deepEqual(gain.at(-1)!.slice(0, 2), ["to", 1]);
+  tell({ type: "loud", turn_id: 1 });
+  assert.equal(w.plays.length, 5);
+  speaks(w, 4, 0);
+  assert.equal(w.sent.filter((m) => m.type === "playback" && m.event === "ended").length, 1);
+  c.done();
+});
+
+test("hush: interrupted while he is silent, forgotten by the server, and not without the offer", async () => {
+  for (const how of ["interrupt", "forgotten", "no offer"]) {
+    const c = await begin(how === "no offer" ? ALL : { parts: [...ALL.parts, "hush"], measure: true }), { w, tell, sound } = c;
+    speaks(w, 1, 0);
+    sound(says(1, 3)), sound(says(1, 9));
+    speaks(w, 0.5, 0);
+    tell({ type: "hush", turn_id: how === "no offer" ? 1 : 1 }), tell({ type: "hush", turn_id: 2 });
+    if (how === "no offer") assert.ok(w.plays[0].stop === undefined);
+    else if (how === "interrupt") {
+      const n = w.plays.length;
+      tell({ type: "interrupt", turn_id: 1 }), tell({ type: "loud", turn_id: 1 }), sound(says(1, 1));
+      assert.equal(w.plays.length, n, "nothing of it comes back");
+      sound(says(2, 1));
+      assert.equal(w.plays.length, n + 1);
+    } else {
+      speaks(w, 5.2, 0);
+      assert.equal(w.plays.length, 4, "he goes on by himself");
+    }
+    c.done();
+  }
 });
 
 test("with it: muted, nothing of the line is shown any more; only a server that measures gets times", async () => {
