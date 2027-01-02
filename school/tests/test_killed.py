@@ -31,9 +31,8 @@ class Service:
     def __init__(self, folder):
         import pixeltable_pgserver.utils
         pixeltable_pgserver.utils.POSTGRES_VERSIONS[16] = postgres()
-        (folder / "database").mkdir(parents=True)
         self.folder = folder
-        self.database = pixeltable_pgserver.get_server(folder / "database", cleanup_mode="stop")
+        self.database = pixeltable_pgserver.get_server(db.opened(folder / "database"), cleanup_mode="stop")
         self.program = None
 
     def env(self, **more):
