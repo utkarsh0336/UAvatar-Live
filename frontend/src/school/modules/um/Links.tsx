@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { call, useCall, type Refused } from "../../kit/api";
 import { Btn, Fold, Line, Lines, Many, None, Note, Page, Quiet, Say, Sheet, type IcName } from "../../kit/simple";
-import { comma, useTexts } from "../../kit/texts";
+import { comma, row, useTexts } from "../../kit/texts";
 import { Busy, Select, TextInput, Wrong, tell } from "../../kit/ui";
 import { Doors } from "../safety/offers";
 import { useDo } from "./bits";
@@ -92,7 +92,7 @@ function Keys({ schools, again, onClose }: { schools: School[]; again: () => voi
   if (step === "new") return <NewKey schools={schools.filter((s) => s.interface === "on")} onClose={() => setStep("")} done={reload} />;
   if (step)
     return (
-      <Sheet title={t("um.links.take_ask")} sub={`${step.name}${comma()}${step.school}`} onClose={() => setStep("")} busy={busy}
+      <Sheet title={t("um.links.take_ask")} sub={row([step.name, step.school], comma())} onClose={() => setStep("")} busy={busy}
         foot={<><Btn onClick={() => setStep("")}>{t("um.links.keep")}</Btn><Btn kind="danger" busy={busy} onClick={() => run(() => call("POST", `/links/keys/${step.id}/revoke?school=${step.school_id}`), t("um.links.taken_back")).then((ok) => ok && reload())}>{t("um.links.take_yes")}</Btn></>}>
         <Wrong error={no} />
         <Quiet>{t("um.links.take_what")}</Quiet>
@@ -104,7 +104,7 @@ function Keys({ schools, again, onClose }: { schools: School[]; again: () => voi
       <Wrong error={error} again={() => setTurn((n) => n + 1)} />
       {!keys && !error && <Busy />}
       {keys && !keys.length && <None icon="key" title={t("um.links.no_keys")} />}
-      {keys && keys.length > 0 && <Lines label={t("um.links.keys")}>{keys.map((k) => <Line key={k.id} icon="key" name={k.name} sub={[k.school, reads(k), k.last_used_at ? date(k.last_used_at, { day: "numeric", month: "short" }) : t("um.links.unused")].join(" · ")} right={<Btn small label={`${t("um.links.take")}: ${k.name}`} onClick={() => setStep(k)}>{t("um.links.take")}</Btn>} />)}</Lines>}
+      {keys && keys.length > 0 && <Lines label={t("um.links.keys")}>{keys.map((k) => <Line key={k.id} icon="key" name={k.name} sub={row([k.school, reads(k), k.last_used_at ? date(k.last_used_at, { day: "numeric", month: "short" }) : t("um.links.unused")])} right={<Btn small label={`${t("um.links.take")}: ${k.name}`} onClick={() => setStep(k)}>{t("um.links.take")}</Btn>} />)}</Lines>}
       <Lines>
         <Fold icon="file" label={t("um.links.docs")} value={<bdi dir="ltr">/links/v1</bdi>}><Quiet>{t("um.links.docs_what")}</Quiet><div><Btn small href="/links/docs">{t("um.links.docs_open")}</Btn></div></Fold>
       </Lines>
@@ -117,7 +117,7 @@ function NewKey({ schools, onClose, done }: { schools: School[]; onClose: () => 
   const make = () => run(async () => setMade((await call<{ key: string }>("POST", `/links/keys?school=${school}`, { name: name.trim(), scopes: may })).key));
   if (made)
     return (
-      <Sheet title={t("um.links.made")} sub={`${name.trim()}${comma()}${schools.find((s) => s.id === school)?.name}`} onClose={done} foot={<Btn kind="primary" icon="check" onClick={done}>{t("um.links.done")}</Btn>}>
+      <Sheet title={t("um.links.made")} sub={row([name.trim(), schools.find((s) => s.id === school)?.name], comma())} onClose={done} foot={<Btn kind="primary" icon="check" onClick={done}>{t("um.links.done")}</Btn>}>
         <Note kind="warn" title={t("um.links.copy_now")}>{t("um.links.only_once")}</Note>
         <div className="um-care-key"><code dir="ltr">{made}</code><Btn kind="soft" small icon="clip" onClick={() => navigator.clipboard.writeText(made).then(() => tell(t("um.links.copied")))}>{t("um.links.copy")}</Btn></div>
       </Sheet>

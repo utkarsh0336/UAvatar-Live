@@ -20,6 +20,7 @@ class Book:
         self.second = False  # the second class came. A run that was stopped may have none
         self.lasted = 0.0  # seconds from the first call to the last: a run may be stopped long before its end
         self.accidents: list = []  # accidents.Told
+        self.cuts = None  # cuts.Cuts
 
     def note(self, what: str, seconds: float, wrong: str = "", size: int = 0) -> None:
         """A call that failed has no time among the others: a quick "no" would make the middle look good."""

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Refused, call, useCall } from "../../kit/api";
 import { Btn, Chips, Face, Line, Lines, Many, None, Note, OnOff, Page, Part, Quiet, Say, Sheet, Tag, Tile, Views } from "../../kit/simple";
-import { comma, useTexts } from "../../kit/texts";
+import { comma, row, useTexts } from "../../kit/texts";
 import { LANGUAGES, type Language } from "../../kit/texts-core";
 import { Busy, TextInput, Wrong, tell } from "../../kit/ui";
 
@@ -28,14 +28,14 @@ export function Own() {
   return (
     <Page title={t("professions.own.title")} sub={t("professions.own.sub")} act={data.length ? buttons : undefined}>
       {data.length ? (
-        <Part>
+        <div className="sf-card pr-mine">
           <Lines label={t("professions.own.title")}>
             {data.map((p) => (
-              <Line key={p.id} lead={<Face name={p.avatar_name ?? p.role} picture={PICTURE(p.avatar)} />} name={p.role} sub={`${p.company} · ${p.languages.map((l) => names.of(l)).join(comma())}`}
-                right={<span className="sf-row">{p.practice && <Tag kind="warn">{t("professions.own.practice")}</Tag>}<Say kind={p.ready ? "good" : "wait"}>{t(p.ready ? "professions.own.ready" : "professions.own.draft")}</Say><Btn small onClick={() => setTalk(p)}>{t("professions.own.try")}</Btn><Btn small icon="pen" label={t("professions.own.change", { name: p.role })} onClick={() => setEdit(p)} /></span>} />
+              <Line key={p.id} lead={<Face name={p.avatar_name ?? p.role} picture={PICTURE(p.avatar)} />} name={p.role} sub={row([p.company, p.languages.map((l) => names.of(l)).join(comma())])}
+                right={<span className="sf-row sf-row--wrap">{p.practice && <Tag kind="warn">{t("professions.own.practice")}</Tag>}<Say kind={p.ready ? "good" : "wait"}>{t(p.ready ? "professions.own.ready" : "professions.own.draft")}</Say><span className="sf-row"><Btn small onClick={() => setTalk(p)}>{t("professions.own.try")}</Btn><Btn small icon="pen" label={t("professions.own.change", { name: p.role })} onClick={() => setEdit(p)} /></span></span>} />
             ))}
           </Lines>
-        </Part>
+        </div>
       ) : <None icon="sparkle" title={t("professions.own.none")} act={<div className="sf-row sf-row--wrap">{buttons}</div>}>{t("professions.own.none_why")}</None>}
       {edit && <Form start={edit} avatars={choices.data.avatars} done={() => (setEdit(undefined), again())} shut={() => setEdit(undefined)} />}
       {talk && <Sheet title={t("professions.own.try_of", { name: talk.role })} width={620} onClose={() => setTalk(undefined)}><Talking who={talk} greeting={talk.words[language]?.greeting ?? talk.words[talk.languages[0]]!.greeting} tries={[]} ask={(text) => call<Answer>("POST", `/professions/own/${talk.id}/try`, { text, language })} /></Sheet>}
@@ -102,7 +102,7 @@ function Form({ start, avatars, done, shut }: { start: Settings & { id?: string 
 function Talking({ who, greeting, tries, ask }: { who: { role: string; company: string; avatar: string; avatar_name?: string }; greeting: string; tries: string[]; ask: (text: string) => Promise<Answer> }) {
   const { t } = useTexts(), [said, setSaid] = useState<{ you: boolean; text: string; language?: string; fact?: string }[]>([{ you: false, text: greeting }]), [text, setText] = useState(""), [busy, setBusy] = useState(false), [wrong, setWrong] = useState<Refused>();
   const list = useRef<HTMLOListElement>(null), name = t("professions.own.ai", { name: who.avatar_name ?? who.role });
-  useEffect(() => list.current?.scrollTo(0, list.current.scrollHeight), [said]);
+  useEffect(() => void list.current?.scrollTo(0, list.current.scrollHeight), [said]); // "void": in a new Chrome scrollTo gives a promise, and React takes what comes back for its tidying up
   const send = async (words: string) => {
     if (!words.trim() || busy) return;
     setBusy(true);
@@ -121,7 +121,7 @@ function Talking({ who, greeting, tries, ask }: { who: { role: string; company: 
   };
   return (
     <div className="sf-col">
-      <div className="sf-row"><Face name={who.avatar_name ?? who.role} size={56} picture={PICTURE(who.avatar)} /><span className="sf-line__t"><b dir="auto">{who.role}</b><small dir="auto">{who.company}</small></span><Tag kind="info" icon="sparkle">{t("professions.own.ai_tag")}</Tag></div>
+      <div className="sf-row sf-row--wrap"><Face name={who.avatar_name ?? who.role} size={56} picture={PICTURE(who.avatar)} /><span className="sf-line__t"><b dir="auto">{who.avatar_name ?? who.role}</b><small dir="auto">{who.company}</small></span><Tag kind="info" icon="sparkle">{t("professions.own.ai_tag")}</Tag></div>
       <ol className="pr-own" aria-live="polite" aria-label={t("professions.demo.talk")} ref={list} tabIndex={0}>
         {said.map((s, i) => <li key={i} className={`pr-said pr-said--${s.you ? "you" : "teacher"}`}><b>{s.you ? t("professions.demo.you") : name}</b><span lang={s.language} dir="auto">{s.text}</span>{s.fact && <small dir="auto">{t("professions.own.from", { fact: s.fact })}</small>}</li>)}
       </ol>
@@ -162,7 +162,7 @@ export function Here() {
   return (
     <section className="pr-section" aria-labelledby="pr-here">
       <h2 id="pr-here" className="pr-h2">{t("professions.own.here")}</h2>
-      <Lines label={t("professions.own.here")}>{data.map((p) => <Line key={p.id} href={`/professions/talk/${p.id}`} lead={<Face name={p.avatar_name} picture={PICTURE(p.avatar)} />} name={p.role} sub={p.practice ? `${p.company} · ${t("professions.own.practice")}` : p.company} />)}</Lines>
+      <Lines label={t("professions.own.here")}>{data.map((p) => <Line key={p.id} href={`/professions/talk/${p.id}`} lead={<Face name={p.avatar_name} picture={PICTURE(p.avatar)} />} name={p.role} sub={row([p.company, p.practice && t("professions.own.practice")])} />)}</Lines>
     </section>
   );
 }

@@ -142,20 +142,29 @@ def test_each_guide_is_there_in_three_languages_with_the_same_steps(who):
         assert len(shape(text)) == len(english), f"{who}.{code}.md"
 
 
+MENUS = {"um": "admin", "sm": "office", "te": "teacher", "st": "student", "fa": "parents"}
+
+
+def _menus() -> dict[str, list[tuple[str, str]]]:
+    """The menu of every role, as (key of its word, address): kit/menu.ts."""
+    menu = (REPO / "frontend/src/school/kit/menu.ts").read_text(encoding="utf-8")
+    return {mod: re.findall(r'key: "([^"]+)".*?path: "([^"]+)"', re.search(rf"^  {mod}: \[\n(.*?)^  \],", menu, re.S | re.M)[1]) for mod in MENUS}
+
+
 @pytest.mark.parametrize("code", CODES)
 def test_a_guide_names_only_pages_that_are_there_and_by_their_name_in_the_menu(code):
-    pages, texts = _pages(), _texts(code)
+    pages, texts, menu = _pages(), _texts(code), {(MENUS[mod], path): f"kit.tab.{mod}.{key}" for mod, tabs in _menus().items() for key, path in tabs}
     for who in WHO:
         for name, path in LINK.findall(guide.cut(_guide(who, code), guide.modules())):
             assert path in pages, f"{who}.{code}.md names {path}, which is no page of this app: does its line carry the mark of its module?"
-            assert name == texts[pages[path][0]], f"{who}.{code}.md calls {path} \"{name}\", the menu says \"{texts[pages[path][0]]}\""
+            said = texts[menu.get((who, path)) or pages[path][0]]
+            assert name == said, f"{who}.{code}.md calls {path} \"{name}\", the menu says \"{said}\""
 
 
 def test_every_page_of_the_menu_stands_in_a_guide():
     """What a person finds in the menu (kit/menu.ts) has a line in the guide of this role."""
-    menu = (REPO / "frontend/src/school/kit/menu.ts").read_text(encoding="utf-8")
-    for mod, who in {"um": "admin", "sm": "office", "te": "teacher", "st": "student", "fa": "parents"}.items():
-        tabs = re.findall(r'path: "([^"]+)"', re.search(rf"^  {mod}: \[\n(.*?)^  \],", menu, re.S | re.M)[1])
+    for mod, tabs in _menus().items():
+        who, tabs = MENUS[mod], [path for _, path in tabs]
         named = {path for _, path in LINK.findall(_guide(who, "en"))}
         assert len(tabs) > 3 and not set(tabs) - named, f"in the menu, but not in {who}.en.md: {sorted(set(tabs) - named)}"
 

@@ -4,7 +4,7 @@ import { Offered } from "../../kit/offers";
 import { go } from "../../kit/router";
 import { Badge, Btn, Cards, Chips, Faces, Fold, Go, Ic, Line, Lines, None, Note, OneFold, Page, Quiet, Sheet, Stage, Tile, type IcName } from "../../kit/simple";
 import { useStart } from "../../kit/start";
-import { comma, subjectName, useTexts } from "../../kit/texts";
+import { comma, row, subjectName, useTexts } from "../../kit/texts";
 import { LANGUAGES } from "../../kit/texts-core";
 import { Busy, Select, tell, TextInput, Wrong } from "../../kit/ui";
 import type { Session } from "../classroom/offers";
@@ -118,7 +118,7 @@ export function Setup() {
             {two.map((s) => <Pick key={s.day + s.at} icon="calendar" name={day(s.day, today)} sub={s.at} onClick={() => void make({ day: s.day, at: s.at })} />)}
             <Pick icon="clock" name={t("te.setup.another")} sub={t("te.setup.another_sub")} onClick={() => setOpen("day")} />
           </Cards>
-          <Tile><Line icon="gear" name={t("te.setup.rest")} sub={chosen ? `\u2068${LANGUAGES.find((l) => l.code === (language || chosen.language))?.name ?? chosen.language}\u2069, ${t("te.minutes", { n: Math.max(1, Math.round(chosen.minutes)) })}` : undefined} right={<Btn small onClick={() => setOpen("rest")}>{t("te.setup.look")}</Btn>} /></Tile>
+          <Tile><Line icon="gear" name={t("te.setup.rest")} sub={chosen ? row([LANGUAGES.find((l) => l.code === (language || chosen.language))?.name ?? chosen.language, t("te.minutes", { n: Math.max(1, Math.round(chosen.minutes)) })], comma()) : undefined} right={<Btn small onClick={() => setOpen("rest")}>{t("te.setup.look")}</Btn>} /></Tile>
         </>
       )}
       {step === "done" && made && (

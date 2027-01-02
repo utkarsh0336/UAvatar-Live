@@ -28,11 +28,11 @@ An AI teacher explains at the board in the class of your child. The teacher of y
 - When your child speaks to it, the voice becomes text and is then deleted. No voice, picture or film is kept.
 - Nobody is recognised by the face, and nobody judges the feelings of your child.
 - [What the classroom camera does and does not do](#/camera/sheet): one page, also for printing. The camera is off unless the school switches it on. <!-- camera: The classroom camera that counts people and raised hands, and the page about it. -->
-- [What you may know](#/safety/notice) is the short page. [What we store](#/safety/map) is the whole list, with the time for which each kind is kept. <!-- safety: The page that says which data UAvatar keeps, and for how long. -->
+- [What you may know](#/safety/notice) is the short page. [What is stored](#/safety/map) is the whole list, with the time for which each kind is kept. <!-- safety: The page that says which data UAvatar keeps, and for how long. -->
 
 ## Help for you
 
-- [Accessibility](#/access): larger letters, strong contrast and simple pages. In your menu it is called "What helps me". <!-- access: Larger letters, contrast and simple pages. -->
+- [What helps me](#/access): larger letters, strong contrast and simple pages. <!-- access: Larger letters, contrast and simple pages. -->
 - [Help from UAvatar](#/home/help): tell UAvatar when a page does not work. Write no names there. About your child talk to the school.
 
 ## Still practice

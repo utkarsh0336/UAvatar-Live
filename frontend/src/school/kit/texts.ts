@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { LANGUAGES, text, type Language, type Texts, type Values } from "./texts-core";
+import { LANGUAGES, inOneLine, text, type Language, type Texts, type Values } from "./texts-core";
 
 /** Every module brings its own texts: modules/<name>/texts/en.json, he.json and ar.json. Every key begins with the name of the module. */
 const files = { ...import.meta.glob<Texts>("./texts/*.json", { eager: true, import: "default" }), ...import.meta.glob<Texts>("../modules/*/texts/*.json", { eager: true, import: "default" }) };
@@ -40,6 +40,8 @@ export function setLanguage(code: Language) {
 
 /** Between two parts of a row of names or facts: "8A, Monday", and in Arabic "8A، الاثنين". */
 export const comma = () => (language === "ar" ? "، " : ", ");
+/** Several parts in one line, for example the name of a school, a role and a day: see inOneLine. */
+export const row = (parts: (string | false | null | undefined)[], between?: string) => inOneLine(LANGUAGES.find((l) => l.code === language)!.dir, parts, between);
 
 /** The simple mode of module 8 (PDF A1.4): simpler words wherever a module has given them, as `<key>.simple` in its texts. */
 let simple = false;

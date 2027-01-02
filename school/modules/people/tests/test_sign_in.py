@@ -376,6 +376,7 @@ def test_a_caller_cannot_choose_the_address_that_is_counted(monkeypatch):
     from school.tests.test_serving import served
     monkeypatch.delenv("SCHOOL_PROXY", raising=False)
     monkeypatch.delenv("FORWARDED_ALLOW_IPS", raising=False)
+    monkeypatch.setenv("HOME_PRACTICE_SCHOOL", "0")  # a service that really starts builds the third practice school, and every later test would find it
     login = f"nobody-{uuid.uuid4().hex[:8]}@nowhere.example"
     with served(application(), **serving()) as base:
         asking = Asking(base + "/people/sign-in", data=json.dumps({"login": login, "password": WRONG}).encode(),

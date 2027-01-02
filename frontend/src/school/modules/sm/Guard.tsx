@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call, useCall } from "../../kit/api";
 import { Btn, Fold, Many, Note, Quiet, Sheet } from "../../kit/simple";
 import { comma, useTexts } from "../../kit/texts";
@@ -13,7 +13,9 @@ interface Tried { ok: boolean; say: string; why: string }
 export function Guard({ id, name, grades }: { id: string; name: string; grades: number[] }) {
   const { t, language } = useTexts(), path = `/masters/avatars/${id}/guard`, { data, again } = useCall<Limits>(path), subjects = useCall<Subject[]>("/masters/subjects");
   const [draft, setDraft] = useState<Limits & { topics: string }>(), [text, setText] = useState(""), [tried, setTried] = useState<Tried>(), { busy, wrong, run } = useDo();
+  const said = useRef<HTMLDivElement>(null);
   useEffect(() => setTried(undefined), [text, draft]);
+  useEffect(() => void (tried && said.current?.scrollIntoView({ block: "center" })), [tried]); // the window is higher than the screen: what it would say is seen at once
   if (!data) return null;
   const languages = new Intl.DisplayNames([language], { type: "language" }), limited = [data.subjects, data.grades, data.languages, data.not_topics].filter((l) => l.length).length;
   const shut = () => (setDraft(undefined), setText(""));
@@ -33,11 +35,11 @@ export function Guard({ id, name, grades }: { id: string; name: string; grades: 
           <b>{t("sm.guard.languages")}</b>
           <Many label={t("sm.guard.languages")} value={draft.languages} set={(v) => setDraft({ ...draft, languages: v })} options={LANGUAGES.map((l) => ({ value: l.code as string, label: languages.of(l.code) }))} />
           <TextInput label={t("sm.guard.topics")} hint={t("sm.guard.topics_hint")} value={draft.topics} maxLength={600} dir="auto" onChange={(e) => setDraft({ ...draft, topics: e.target.value })} />
-          <form onSubmit={(e) => (e.preventDefault(), text.trim() && void attempt())}>
+          <form className="sf-col" onSubmit={(e) => (e.preventDefault(), text.trim() && void attempt())}>
             <TextInput label={t("sm.guard.try")} hint={t("sm.guard.try_hint")} value={text} maxLength={300} dir="auto" onChange={(e) => setText(e.target.value)} />
             <Btn type="submit" disabled={!text.trim() || busy}>{t("sm.guard.try_go")}</Btn>
           </form>
-          {tried && <Note kind={tried.ok ? "good" : "info"} title={tried.ok ? t("sm.guard.ok") : tried.say} />}
+          <div ref={said}>{tried && <Note kind={tried.ok ? "good" : "info"} title={tried.ok ? t("sm.guard.ok") : tried.say} />}</div>
         </Sheet>
       )}
     </Fold>

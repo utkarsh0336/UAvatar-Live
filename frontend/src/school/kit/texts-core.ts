@@ -14,6 +14,13 @@ export type Language = (typeof LANGUAGES)[number]["code"];
  * What is missing in a language is shown in English, and what is missing there too shows its key: so nothing is ever empty.
  * simple: the simple mode of module 8 (PDF A1.4). Where a module gives `<key>.simple` in simpler words, that one is shown; else the text itself.
  */
+/** Names and words of the page in one line: the line runs as the page does, each part in the direction of its own letters. Without the first sign a browser takes the
+    direction of the whole line from its first letter, and "עברית, 2 minutes" is shown as "minutes 2 ,עברית". */
+export function inOneLine(dir: "ltr" | "rtl", parts: (string | false | null | undefined)[], between = " \u00b7 "): string {
+  const said = parts.filter(Boolean).map((x) => `\u2068${x}\u2069`);
+  return said.length ? `${dir === "rtl" ? "\u200f" : "\u200e"}${said.join(between)}` : "";
+}
+
 export function text(all: Record<Language, Texts>, language: Language, key: string, values: Values = {}, simple = false): string {
   if (simple) {
     const plain = `${key}.simple`;

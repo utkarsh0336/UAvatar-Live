@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from .cuts import Cuts
 from .data import PASSWORD
 from .numbers import Book
 from .wire import Browser, Place, Screen
@@ -34,6 +35,7 @@ class Day:
     began: float = 0.0
     face: bool = False  # the screens want his live face: large on the big screen, small on the devices of the students (classroom/clock.ts, wish)
     still: bool = False  # the teacher presses nothing, while an accident is measured (accidents.py)
+    cuts: Cuts | None = None  # the line is cut at random moments, and the students keep what did not arrive (cuts.py)
 
     async def measured(self) -> None:
         """A lesson never ends in the middle of an accident."""
@@ -62,6 +64,9 @@ class Somebody:
         self.last = -1
         self.wants = "none"
         self.line_at = self.face_at = 0.0  # when its line opened last, and when the last picture came
+        self.uid = ""
+        if day.cuts:
+            day.cuts.watches(self)
 
     async def call(self, what: str, method: str, path: str, body: object = None, fine: tuple[int, ...] = ()) -> object | None:
         return await self.line.call(f"{self.role}: {what}", method, path, body, fine)
@@ -74,7 +79,7 @@ class Somebody:
 
     async def frame(self) -> None:
         """Every page: who am I, which pages are mine, what matters today; then the line is watched."""
-        await self.call("who am I", "GET", "/me")
+        self.uid = (await self.call("who am I", "GET", "/me") or {}).get("uid", "")
         await self.call("menu", "GET", "/um/tabs")
         await self.call("start page", "GET", "/home/start")
         self.also(self.watch())
@@ -110,7 +115,7 @@ class Somebody:
     async def live(self, screen: str) -> None:
         while not self.day.over.is_set():
             said = await self.call("live: ticket", "POST", "/classroom/ticket", {"session_id": self.group.session, "screen": screen})
-            if said:
+            if said and not self.line.off:
                 self.wants = {"board": "full", "student": "half"}.get(screen, "none") if self.day.face else "none"
                 self.screen = Screen(self.came, self.wants)
                 await self.screen.run(self.day.place, f"/classroom/live/{self.group.session}?ticket={said['ticket']}&after={self.last}", self.day.book)
@@ -166,6 +171,8 @@ class Student(Somebody):
             return
         await self.lesson("student")
         up, at = False, f"/classroom/sessions/{self.group.session}"
+        if self.day.cuts:
+            return await self.keeps(at)
         while not self.day.over.is_set():
             await asyncio.sleep(self.chance.uniform(8, 24))
             if self.chance.random() < 0.75:
@@ -173,6 +180,20 @@ class Student(Somebody):
                 await self.call("hand", "POST", f"{at}/hand", {"up": up}, fine=(409,))
             elif not self.day.still:  # an answer stops the clock for its sentences, and "slower" lets it go slower
                 await self.call("asks with a picture", "POST", f"{at}/ask", {"way": "picture", "picture": self.chance.choice(("example", "not_understood", "slower"))}, fine=(409, 429))
+
+    async def keeps(self, at: str) -> None:
+        """The same with a line that is cut at random moments: each hand and each question can be found again in the database."""
+        kept, up, n = self.day.cuts.device(self), False, 0
+        self.also(kept.send())
+        while not self.day.over.is_set():
+            await asyncio.sleep(self.chance.uniform(6, 18))
+            if self.day.still:
+                continue
+            if self.chance.random() < 0.75:
+                up = not up if await kept.does("hand", {"up": not up}, f"{at}/hand") else up
+            else:
+                n += 1
+                await kept.does("question", {"way": "text", "text": f"What is {n} plus {self.chance.randrange(10, 99)}?"}, f"{at}/ask")
 
     def heard(self, m: dict) -> None:
         if m["kind"] == "quiz" and m["data"].get("question"):
@@ -182,7 +203,10 @@ class Student(Somebody):
         await asyncio.sleep(self.chance.uniform(1.5, 12))
         choices = (question.get("body") or {}).get("choices") or (question.get("body") or {}).get("options")
         given = {"choice": self.chance.randrange(len(choices))} if choices else {"text": str(self.chance.randrange(1, 20))}
-        await self.call("answers in the quiz", "POST", f"/learning/quizzes/{self.group.quiz}/answers", {"id": str(uuid.uuid4()), "question_id": question["id"], "way": "text", "given": given}, fine=(409, 422))
+        path, body = f"/learning/quizzes/{self.group.quiz}/answers", {"id": str(uuid.uuid4()), "question_id": question["id"], "way": "text", "given": given}
+        if self.day.cuts and self.login in self.day.cuts.kept:
+            return await self.day.cuts.kept[self.login].answers_quiz(path, body)
+        await self.call("answers in the quiz", "POST", path, body, fine=(409, 422))
 
 
 class Teacher(Somebody):

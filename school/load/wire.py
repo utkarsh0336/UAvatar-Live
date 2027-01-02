@@ -46,15 +46,31 @@ class Browser:
 
     def __init__(self, place: Place, book: Book, nr: int) -> None:
         self.place, self.book, self.nr, self.cookies, self.lines = place, book, nr, {}, {}
+        self.until = 0.0  # no line before this moment (cuts.py)
 
-    async def call(self, what: str, method: str, path: str, body: object = None, fine: tuple[int, ...] = ()) -> object | None:
+    @property
+    def off(self) -> bool:
+        return time.monotonic() < self.until
+
+    def cut(self, seconds: float) -> None:
+        """This device loses its line for so long: what is on its way breaks without a word, and nothing opens."""
+        self.until = max(self.until, time.monotonic() + seconds)
+        for line in (one for lines in self.lines.values() for one in lines):
+            line.break_()
+
+    async def call(self, what: str, method: str, path: str, body: object = None, fine: tuple[int, ...] = (), lost: object = None) -> object | None:
         self.nr += 1
+        if self.off:
+            await asyncio.sleep(0.05)
+            self.book.note(what, 0, "cut")
+            return lost
         port = self.place.port(path, self.nr)
         lines = self.lines.setdefault(port, [])
         line = next((one for one in lines if not one.one.locked()), None)
         if line is None and len(lines) < self.MOST:
             lines.append(line := Line(self.place, port, self.book, self.cookies))
-        return await (line or lines[self.nr % self.MOST]).call(what, method, path, body, fine)
+            line.away = lambda: self.off
+        return await (line or lines[self.nr % self.MOST]).call(what, method, path, body, fine, lost)
 
     def close(self) -> None:
         for line in (one for lines in self.lines.values() for one in lines):
@@ -70,17 +86,23 @@ class Line:
         self.reader: asyncio.StreamReader | None = None
         self.writer: asyncio.StreamWriter | None = None
         self.one = asyncio.Lock()
+        self.cut, self.away = False, lambda: False
 
-    async def call(self, what: str, method: str, path: str, body: object = None, fine: tuple[int, ...] = ()) -> object | None:
-        """`what`: the name in the table. None: no answer, or a refusal; `fine`: refusals that belong to a lesson, such as "the question is over"."""
+    def break_(self) -> None:
+        if self.writer:
+            self.cut = True
+            self.writer.transport.abort()
+
+    async def call(self, what: str, method: str, path: str, body: object = None, fine: tuple[int, ...] = (), lost: object = None) -> object | None:
+        """`what`: the name in the table. None: a refusal; `fine`: refusals that belong to a lesson, such as "the question is over". `lost`: what comes back when no answer came."""
         async with self.one:  # the time in this queue is the browser's, not the service's
             began = time.perf_counter()
             try:
                 status, content = await asyncio.wait_for(self._ask(method, path, body), PATIENCE)
             except (OSError, EOFError, TimeoutError, ValueError) as e:
-                self.book.note(what, time.perf_counter() - began, type(e).__name__)
+                self.book.note(what, time.perf_counter() - began, "cut" if self.cut else type(e).__name__)
                 self.close()
-                return None
+                return lost
             self.book.note(what, time.perf_counter() - began, "" if status < 400 or status in fine else str(status), len(content))
         if status >= 400:
             return None
@@ -92,6 +114,9 @@ class Line:
     async def _ask(self, method: str, path: str, body: object) -> tuple[int, bytes]:
         fresh = self.writer is None or self.writer.is_closing()
         if fresh:
+            self.cut = self.away()
+            if self.cut:
+                raise ConnectionResetError("this device has no line")
             self.reader, self.writer = await self.place.open(self.port)
         content = b"" if body is None else json.dumps(body).encode()
         head = [f"{method} {self.place.before}{path} HTTP/1.1", f"Host: {self.host}", "Accept: application/json"]
@@ -104,7 +129,7 @@ class Line:
             await self.writer.drain()
             return await self._answer()
         except (OSError, EOFError):
-            if fresh:
+            if fresh or self.cut:
                 raise
             self.close()  # the service closes a line that was quiet for a while: a browser opens a new one and nobody sees it
             return await self._ask(method, path, body)

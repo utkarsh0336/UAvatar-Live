@@ -174,3 +174,6 @@
 }
 .pr-own { display: grid; gap: var(--uav-s-3); margin: 0; padding: 0; list-style: none; max-block-size: 340px; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--uav-r-md); }
 .pr-own:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }
+/* on a phone the buttons of a line stand under its words */
+html[data-compact] .pr-mine .sf-line { flex-wrap: wrap; row-gap: 8px; }
+html[data-compact] .pr-mine .sf-line__t { flex-basis: calc(100% - 70px); }

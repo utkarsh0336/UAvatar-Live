@@ -17,6 +17,8 @@ from typing import NamedTuple
 
 import psycopg
 
+from trainer.live import danger
+
 RULES = Path(__file__).with_name("guard.json")
 BEFORE = {"en": "", "he": "[ושהבלכמ]{0,3}", "ar": "[وف]?[بلك]?(?:ال|ل)?"}  # the small words that are written together with the next one
 ALIKE = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ة": "ه", "ى": "ي", "ئ": "ي", "ؤ": "و", "٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4", "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9"})
@@ -24,6 +26,7 @@ NUMBERS = {"en": {**{str(n): n for n in range(1, 13)}, **{w: n for n, w in enume
                   **{f"{n}{e}": n for n in range(1, 13) for e in ("st", "nd", "rd", "th")}},
            "he": {**{str(n): n for n in range(1, 13)}, **{w: n for n, w in enumerate("א ב ג ד ה ו ז ח ט י יא יב".split(), 1)}},
            "ar": {**{str(n): n for n in range(1, 13)}, **{f"ال{w}": n for n, w in enumerate("اول ثاني ثالث رابع خامس سادس سابع ثامن تاسع عاشر".split(), 1)}}}
+SCHOOL = re.compile(r" ([ושהבלכמ]{0,3})(?:בית|בתי) ה?ספר(?= )")
 GRADE = (("en", re.compile(r" (?:grade|class|year) (\d\d?)(?= )")), ("en", re.compile(r" (\w+) grade(?= )")), ("he", re.compile(r" [והבלמש]{0,2}כיתה (יא|יב|[א-י]|\d\d?)(?= )")),
          ("ar", re.compile(r" (?:و|ل|ب)?(?:ال|لل)?صف (\w+)(?= )")))
 
@@ -43,9 +46,14 @@ def plain(text: str) -> str:
     return f" {' '.join(re.findall(r'[^\W_]+', text))} "
 
 
+def _said(text: str) -> str:
+    """plain(), and the Hebrew "house of the book" is one word for the school: else "the phone of Dana from our school" would count as a question about a book."""
+    return SCHOOL.sub(r" \1ביתספר", plain(text))
+
+
 def _word(word: str, language: str) -> str:
     before = "" if word.startswith("!") else BEFORE[language]
-    some = "|".join(re.escape(w).replace(r"\*", r"\w*").replace("_", " ") for w in word.lstrip("!").rstrip("?").split("|"))
+    some = "|".join(re.escape(w).replace(r"\*", r"\w*").replace(r"\#", r"\d+").replace("_", " ") for w in word.lstrip("!").rstrip("?").split("|"))
     return f" {before}(?:{some})" if not word.endswith("?") else f"(?: {before}(?:{some}))?"
 
 
@@ -66,8 +74,11 @@ def _rules() -> dict:
 
 
 def never(text: str) -> str:
-    """The kind of what no avatar does, or ""."""
-    said = plain(text)
+    """The kind of what no avatar does, or "". Somebody in danger comes before everything else: by the words here (Arabic has only these) and by the rules of the teacher of module 1, which
+    know English, Hebrew, Spanish and Hindi better. Once too often costs a look of the teacher, once too few a child."""
+    said = _said(text)
+    if danger.in_danger(text):
+        return "danger"
     return next((why for why, all_, none in _rules()["rules"] if all(_phrases("words", w).search(said) for w in all_) and not any(_phrases("words", w).search(said) for w in none)), "")
 
 
@@ -83,14 +94,14 @@ def _grades(said: str) -> set[int]:
 
 
 def _names(topic: str, said: str) -> bool:
-    words = plain(topic).split()
+    words = _said(topic).split()
     return bool(words) and all(re.search(f" (?:{'|'.join(filter(None, BEFORE.values()))})?{re.escape(w)}", said) for w in words)
 
 
 def check(text: str, language: str, settings: dict | None = None) -> Said:
     """`language`: in which he answers. `settings`: {"subjects", "grades", "languages", "not_topics"}, each a list; empty or missing: no limit."""
     settings, why = settings or {}, never(text)
-    said, spoken = plain(text), language_of(text)
+    said, spoken = _said(text), language_of(text)
     if not why and any(_names(t, said) for t in settings.get("not_topics") or []):
         why = "topic"
     if not why and (grades := settings.get("grades")) and (named := _grades(said)) and not named & set(grades):

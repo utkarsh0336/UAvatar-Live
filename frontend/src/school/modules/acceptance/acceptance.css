@@ -35,6 +35,7 @@
 
 /* A guide: plain reading, steps with their numbers. */
 .acc-guide { display: grid; gap: var(--uav-s-4); max-width: 72ch; line-height: 1.6; }
+.acc-guide :is(h2, h3, p) { margin-block: 0; } /* a heading stands close to its own steps */
 .acc-guide h2 { font-size: var(--uav-fs-xl); }
 .acc-guide h3 { font-size: var(--uav-fs-lg); margin-block-start: var(--uav-s-4); }
 .acc-guide ol, .acc-guide ul { display: grid; gap: var(--uav-s-2); margin: 0; padding-inline-start: var(--uav-s-6); }

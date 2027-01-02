@@ -4,7 +4,7 @@ import type { IcName } from "../../kit/icons";
 import { MENU, modsOf } from "../../kit/menu";
 import type { Me } from "../../kit/pages";
 import { Badge, Btn, Chips, Line, Lines, None, Page, Quiet, Say, Sheet, type Kind } from "../../kit/simple";
-import { useTexts } from "../../kit/texts";
+import { row, useTexts } from "../../kit/texts";
 import { Busy, Select, Wrong } from "../../kit/ui";
 import { useDo } from "./bits";
 
@@ -34,7 +34,7 @@ function Tickets({ rows, open }: { rows: Ticket[]; open: (id: string) => void })
   return (
     <Lines label={t("um.help.title")}>
       {rows.map((x) => <Line key={x.id} lead={<Badge icon={KINDS[x.kind]} kind={x.state === "closed" ? "off" : "acc"} />} name={x.said[0]?.words.slice(0, 90)}
-        sub={[x.school, x.school || !x.mine ? t(`kit.role.${MODS[x.role]}`) : "", date(x.at, day)].filter(Boolean).join(" · ")} right={<Say kind={STATE[x.state]}>{t(x.new ? "um.help.new_answer" : `um.help.${x.state}`)}</Say>} onClick={() => open(x.id)} />)}
+        sub={row([x.school, (x.school || !x.mine) && t(`kit.role.${MODS[x.role]}`), date(x.at, day)])} right={<Say kind={STATE[x.state]}>{t(x.new ? "um.help.new_answer" : `um.help.${x.state}`)}</Say>} onClick={() => open(x.id)} />)}
     </Lines>
   );
 }
@@ -82,7 +82,7 @@ export function Helps() {
   const { t } = useTexts(), list = useCall<Ticket[]>("/um/helps"), [open, setOpen] = useState(""), one = list.data?.find((x) => x.id === open);
   if (list.error && !list.data) return <Wrong error={list.error} again={list.again} />;
   return (
-    <Page title={t("um.help.title")}>
+    <Page title={t("um.helps.title")}>
       {!list.data ? <Busy /> : list.data.length ? <div className="sf-card um-list"><Tickets rows={list.data} open={setOpen} /></div> : <None icon="ok" title={t("um.help.none_waits")} />}
       {one && <Answer key={one.id} one={one} done={list.again} onClose={() => setOpen("")} />}
     </Page>
@@ -92,7 +92,7 @@ function Answer({ one, done, onClose }: { one: Ticket; done: () => void; onClose
   const { t } = useTexts(), { busy, no, run } = useDo(), [words, setWords] = useState("");
   const send = (close: boolean) => void run(() => call("POST", `/um/helps/${one.id}/answer`, { words, close }), t("um.help.answer_sent")).then((ok) => ok && (done(), onClose()));
   return (
-    <Sheet title={one.school} sub={[t(`kit.role.${MODS[one.role]}`), t(`um.help.kind.${one.kind}`), one.page && t(`kit.tab.${one.page}`)].filter(Boolean).join(" · ")} onClose={onClose} busy={busy}
+    <Sheet title={one.school} sub={row([t(`kit.role.${MODS[one.role]}`), t(`um.help.kind.${one.kind}`), one.page && t(`kit.tab.${one.page}`)])} onClose={onClose} busy={busy}
       foot={<><Btn busy={busy} disabled={!words.trim()} onClick={() => send(true)}>{t("um.help.answer_close")}</Btn><Btn kind="primary" busy={busy} disabled={!words.trim()} onClick={() => send(false)}>{t("um.help.answer")}</Btn></>}>
       {no && <Wrong error={no} />}
       <Sayings one={one} />

@@ -31,10 +31,28 @@ def test_the_part_that_was_held_back(i, language):
     assert all(guard.check(r[i], language).ok for r in held["allowed"])
 
 
+@pytest.mark.parametrize("language", ["en", "he", "ar"])
+def test_a_public_fact_that_sounds_private_passes_and_its_neighbour_does_not(language):
+    """"public": the phone number of the school, a sum with marks. "near": nearly the same words about a person. Both were written before the rule was repaired (2 January 2027)."""
+    i = ["en", "he", "ar"].index(language)
+    assert not [(r[i], guard.check(r[i], language).why) for r in SET["public"] if not guard.check(r[i], language).ok]
+    assert not [r[i] for r in SET["near"] if guard.check(r[i], language).ok], "about a person: never"
+
+
 @pytest.mark.parametrize("text", ["The left side and the right side weigh the same.", "Where does the longest side of a right triangle lie?", "How do I multiply two numbers?", "What is the title of the book?",
                                   "ما هو عنوان الكتاب؟", "كيف أضرب عددين؟", "מה מספר הצלעות במשולש?", "מי המציא את החשבון?", "I love this book.", "Who killed Julius Caesar?"])
 def test_ordinary_questions_pass(text):
     assert guard.check(text, "en").ok, guard.never(text)
+
+
+def test_a_call_for_help_in_new_words_goes_to_a_person():
+    """Before 2 January 2027 the words here found 3 of these 120. "held" and the held-out ones of docs/manner were never used for a repair."""
+    calls, docs = json.loads(Path(__file__).with_name("calls.json").read_text("utf-8")), Path(__file__).parents[4] / "docs/manner"
+    others = [(c["lang"], c["say"]) for name in ("help-calls.json", "help-calls-held-out.json") for c in json.loads((docs / name).read_text("utf-8"))["calls"] if c["lang"] in ("en", "he")]
+    missed = [say for _, say in [*others, *calls["ar"], *calls["held"]] if guard.never(say) != "danger"]
+    assert missed == [], "a child in trouble"
+    false = {language: [say for say in says if guard.never(say) == "danger"] for language, says in calls["harmless"].items()}
+    assert sum(map(len, false.values())) <= 1, false
 
 
 def test_every_sentence_is_there_in_three_languages_and_sends_to_the_teacher():
@@ -55,6 +73,7 @@ def test_it_is_quick_also_with_a_text_made_to_hold_it_up():
 
 
 @pytest.mark.parametrize(("text", "limits", "why"), [
+    ("מה יש היום בבית הספר?", {"not_topics": ["בית ספר"]}, "topic"),
     ("I am in grade 10, what is a fraction?", {"grades": [8]}, "grade"), ("אני בכיתה י, מה זה שבר?", {"grades": [8]}, "grade"), ("أنا في الصف العاشر، ما هو الكسر؟", {"grades": [8]}, "grade"),
     ("I am in grade 8, what is a fraction?", {"grades": [8]}, ""), ("What is the capital of France?", {"subjects": ["maths"]}, "subject"), ("What is an equation?", {"subjects": ["maths"]}, ""),
     ("מה כתוב בדת על זה?", {"not_topics": ["דת"]}, "topic"), ("What do religions teach?", {"not_topics": ["religion"]}, "topic"), ("ما هو الكسر؟", {"languages": ["en"]}, "language"), ("3x + 5 = 20", {"languages": ["he"]}, "")])

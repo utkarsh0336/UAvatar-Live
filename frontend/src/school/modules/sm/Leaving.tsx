@@ -20,7 +20,7 @@ export function Closer({ asked, looks, again, onClose }: { asked: Question[]; lo
     <Sheet title={t("sm.look")} sub={t("sm.look.rule")} onClose={onClose} busy={busy}
       foot={q ? <><Btn busy={busy} onClick={() => void send(`/um/questions/${q.id}`, { yes: false }, "sm.look.said_no")}>{t("sm.look.no")}</Btn><Btn kind="primary" busy={busy} onClick={() => void send(`/um/questions/${q.id}`, { yes: true }, "sm.look.said_yes")}>{t(q.hours > 1 ? "sm.look.yes_day" : "sm.look.yes_hour")}</Btn></> : <Btn kind="primary" onClick={onClose}>{t("kit.close")}</Btn>}>
       <Wrong error={wrong} />
-      {q && <Lines label={t("sm.look")}><Line icon="eye" name={what(q.what)} sub={t("sm.look.wants")} /><Line icon="chat" name={q.why} sub={t("sm.look.why")} /></Lines>}
+      {q && <Lines label={t("sm.look")}>{q.what.map((w) => <Line key={w} icon="eye" name={t(`sm.look.${w}`)} sub={t("sm.look.wants")} />)}<Line icon="chat" name={q.why} sub={t("sm.look.why")} /></Lines>}
       {looks.length > 0 && <Lines label={t("sm.look.open")}>{looks.map((l) => <Line key={l.id} icon="clock" name={[what(l.what), l.about].filter(Boolean).join(": ")} sub={`${t("sm.look.until", { at: date(l.until, moment) })} · ${t("sm.look.seen", { n: l.seen })}`} right={<Btn small kind="warn" busy={busy} onClick={() => void send(`/safety/look/${l.id}/end`, undefined, "sm.look.ended")}>{t("sm.look.end")}</Btn>} />)}</Lines>}
       {!q && !looks.length && <Quiet>{t("sm.look.nothing")}</Quiet>}
       <Say kind="off" icon="lock">{t("sm.look.noted")}</Say>

@@ -871,5 +871,6 @@
   "um.updates.step.check": "الفحص قبل التبديل",
   "um.updates.step.change_over": "الانتقال إلى الإصدار الجديد",
   "um.updates.step.look": "النظرة بعد ذلك",
-  "um.health.under_second": "أقل من 0.1 ث"
+  "um.health.under_second": "أقل من 0.1 ث",
+  "um.helps.title": "مدارس تطلب المساعدة"
 }

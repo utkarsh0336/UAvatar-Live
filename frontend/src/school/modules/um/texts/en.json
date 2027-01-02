@@ -767,5 +767,6 @@
   "um.updates.step.check": "the check before the change",
   "um.updates.step.change_over": "the change to the new version",
   "um.updates.step.look": "the look afterwards",
-  "um.health.under_second": "under 0.1 s"
+  "um.health.under_second": "under 0.1 s",
+  "um.helps.title": "Schools ask for help"
 }

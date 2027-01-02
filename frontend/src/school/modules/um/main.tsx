@@ -13,7 +13,7 @@ export const main: Page[] = [
   { path: "/um", title: "um.dash", roles, view: Dash },
   { path: "/um/schools", title: "um.schools", roles, view: Schools },
   { path: "/um/schools/:id", title: "um.schools", roles, view: Schools },
-  { path: "/um/help", title: "um.help.title", roles, view: Helps },
+  { path: "/um/help", title: "um.helps.title", roles, view: Helps },
   { path: "/um/plans", title: "um.plans", roles, view: Plans },
   { path: "/um/plans/:id", title: "um.plans", roles, view: Plans },
   { path: "/um/languages", title: "um.langs", roles, view: Languages },

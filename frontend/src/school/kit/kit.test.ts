@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { LANGUAGES, text, type Language, type Texts } from "./texts-core.ts";
+import { LANGUAGES, inOneLine, text, type Language, type Texts } from "./texts-core.ts";
 
 const here = import.meta.dirname, modules = join(here, "../modules");
 const folders = [here, ...(existsSync(modules) ? readdirSync(modules).map((m) => join(modules, m)) : [])];
@@ -333,4 +333,10 @@ test("thirty hands at once: one load at a time, one more for all that came meanw
   load();
   assert.deepEqual([loads, most], [3, 1]);
   for (const page of ["te/Live.tsx", "classroom/pages.tsx"]) assert.doesNotMatch(readFileSync(join(modules, page), "utf8"), /const load(People|Questions|Answers) = (?!useMemo\(\(\) => oneByOne)/, `${page}: a list that is loaded with every hand`);
+});
+
+test("a line of several parts runs as the page does, and each part in its own direction", () => {
+  assert.equal(inOneLine("ltr", ["\u05e2\u05d1\u05e8\u05d9\u05ea", "", "2 minutes"], ", "), "\u200e\u2068\u05e2\u05d1\u05e8\u05d9\u05ea\u2069, \u20682 minutes\u2069", "Hebrew first on an English page: the browser takes the first letter for the direction of the whole line");
+  assert.equal(inOneLine("rtl", ["Haifa", "\u05de\u05d5\u05e8\u05d4"]), "\u200f\u2068Haifa\u2069 \u00b7 \u2068\u05de\u05d5\u05e8\u05d4\u2069");
+  assert.equal(inOneLine("rtl", ["", undefined, false]), "");
 });

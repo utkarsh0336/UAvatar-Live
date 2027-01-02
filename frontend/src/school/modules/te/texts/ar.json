@@ -661,7 +661,7 @@
   "te.live.type_put": "ضعه على السبورة",
   "te.assistant.notes": "ملاحظات {name}",
   "te.assistant.mistake": "لدى {n} من الطلاب الخطأ نفسه",
-  "te.assistant.question": "سؤال مفتوح من {n}",
+  "te.assistant.question": "سؤال مفتوح (سأله: {n})",
   "te.assistant.sub": "يتكلم فقط عندما تعطيه الكلمة. لا تُذكر أسماء.",
   "te.assistant.sub_text": "تظهر كلماته على الشاشة الكبيرة بلا صوت. لا تُذكر أسماء.",
   "te.assistant.ai": "مساعد بالذكاء الاصطناعي",

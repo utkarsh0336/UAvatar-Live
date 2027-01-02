@@ -75,6 +75,8 @@ python -m school.load --students 300 --minutes 2 --copies 2 --write numbers.json
 
 It makes a database and a service of its own and deletes both at the end. With 300 students or more it does not begin below 3 GB of free memory, and it stops when less than 1.5 GB are free. One run at a time.
 
+With `--cuts 24` somebody loses the line 24 times at a random moment, for half a second to twelve: one student, five, the teacher, the board or everybody. Afterwards it is counted in the database: nothing lost, nothing twice. `--seed` gives the same moments again. The calls that were cut stand in the table as "cut"; they are no faults. The run of 2 January 2027 stands in [the status of module 2](../status/M02.md) at 2.7.
+
 It never loads another computer. For a new server before its first school, and only by somebody who may do that:
 
 ```

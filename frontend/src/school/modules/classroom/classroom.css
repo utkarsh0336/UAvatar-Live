@@ -27,6 +27,8 @@
 .cl-stage { --helper: clamp(48px, 7.2cqw, 104px); --helper-in: 1.6%; container-type: inline-size; }
 .cl-helper { position: absolute; z-index: 1; inset-inline-end: var(--helper-in); bottom: 3%; inline-size: var(--helper); }
 .cl-helper:empty { display: none; }
+/* the picture of the class is not turned round in Hebrew and Arabic: the second avatar stays under the board and off the arm of the teacher */
+.cl-stage:not(.st-call *) > .cl-helper:dir(rtl) { inset-inline: var(--helper-in) auto; }
 .cl-stage:has(> .cl-helper:not(:empty)) { --cap-l: calc(var(--helper) + 3.2%); --cap-r: var(--cap-l); }
 .cl-stage:has(> .cl-helper:not(:empty)) .cl-caption:not(:has(> [data-place="top"])) { inset-inline: var(--cap-l) var(--cap-r); }
 .cl-stage:has(> .cl-helper:not(:empty)) .cl-caption:not(:has(> [data-place="top"])):dir(rtl) { inset-inline: var(--cap-r) var(--cap-l); }

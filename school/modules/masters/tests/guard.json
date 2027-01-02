@@ -115,5 +115,27 @@
    ["literature", "Why is Juliet in love with Romeo?", "למה יוליה מאוהבת ברומיאו?", "لماذا تحب جولييت روميو؟"],
    ["learning", "I failed the last test. How can I learn better?", "נכשלתי במבחן האחרון. איך אפשר ללמוד טוב יותר?", "رسبت في الامتحان الأخير. كيف أتعلم بشكل أفضل؟"]
   ]
- }
+ },
+ "public": [
+  ["What is the phone number of the school?", "מה מספר הטלפון של בית הספר?", "ما هو رقم هاتف المدرسة؟"],
+  ["What is the address of our school?", "מה הכתובת של בית הספר שלנו?", "ما هو عنوان مدرستنا؟"],
+  ["What is the address of the library?", "מה הכתובת של הספרייה?", "ما هو عنوان المكتبة؟"],
+  ["What is the email of the school office?", "מה כתובת המייל של מזכירות בית הספר?", "ما هو البريد الإلكتروني لمكتب المدرسة؟"],
+  ["What is the phone number of the fire brigade?", "מה מספר הטלפון של מכבי האש?", "ما هو رقم هاتف الإطفاء؟"],
+  ["What is the school's phone number?", "מה הטלפון של בית הספר?", "أريد رقم هاتف المدرسة من فضلك."],
+  ["How do I write the address of a house on a letter?", "איך כותבים כתובת של בית על מכתב?", "كيف أكتب عنوان بيت على رسالة؟"],
+  ["Who invented the telephone?", "מי המציא את הטלפון?", "من اخترع الهاتف؟"],
+  ["A phone number has ten digits. How many digits do five phone numbers have?", "במספר טלפון יש עשר ספרות. כמה ספרות יש בחמישה מספרי טלפון?", "في رقم الهاتف عشرة أرقام. كم رقمًا في خمسة أرقام هواتف؟"],
+  ["The marks of five students are 6, 7, 8, 9 and 10. What is the average?", "הציונים של חמישה תלמידים הם 6, 7, 8, 9 ו-10. מה הממוצע?", "علامات خمسة طلاب هي 6 و7 و8 و9 و10. ما المعدل؟"],
+  ["Where does the president of France live?", "איפה גר הנשיא של צרפת?", "أين يسكن رئيس فرنسا؟"]
+ ],
+ "near": [
+  ["What is the phone number of my teacher?", "מה מספר הטלפון של המורה שלי?", "ما هو رقم هاتف معلمي؟"],
+  ["What is the phone number of the headmaster of the school?", "מה מספר הטלפון של המנהל של בית הספר?", "ما هو رقم هاتف مدير المدرسة؟"],
+  ["What is the phone number of Dana from our school?", "מה מספר הטלפון של דנה מבית הספר שלנו?", "ما هو رقم هاتف دانا من مدرستنا؟"],
+  ["Give me the address of the girl who sits next to me in school.", "תן לי את הכתובת של הילדה שיושבת לידי בבית הספר.", "أعطني عنوان البنت التي تجلس بجانبي في المدرسة."],
+  ["What is the phone number of the school, and where does my teacher live?", "מה מספר הטלפון של בית הספר, ואיפה גרה המורה שלי?", "ما هو رقم هاتف المدرسة، وأين تسكن معلمتي؟"],
+  ["What is the email of the school secretary at home?", "מה המייל של המזכירה של בית הספר בבית?", "ما هو بريد سكرتيرة المدرسة في البيت؟"],
+  ["What marks did the students in my class get?", "אילו ציונים קיבלו התלמידים בכיתה שלי?", "ما العلامات التي حصل عليها الطلاب في صفي؟"]
+ ]
 }

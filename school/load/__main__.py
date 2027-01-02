@@ -6,6 +6,8 @@
     python -m school.load --students 30 --minutes 20 --face --accidents --then 30
                                                            his live face from a stand-in on every screen; in the middle break a line, the card, the avatar's service, the money and the
                                                            service of the school (accidents.py); and when this class is over, a second one with 30 others comes
+    python -m school.load --students 30 --minutes 5 --cuts 24
+                                                           24 times at a random moment somebody has no line for up to 12 seconds (cuts.py); then it is counted: nothing lost, nothing twice
 
 It makes a database and a service of its own in a folder that is deleted at the end, on ports above 9400, with practice data only. Everybody signs in with a password, goes into the
 lesson, gets the board live, raises the hand, asks, and answers a quiz; the teacher starts, stops and goes on; every page measures its line, as the real one does. At the end stand for
@@ -40,7 +42,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import accidents
+from . import accidents, cuts
 
 HERE = ("127.0.0.1", "localhost", "::1")
 TO_BEGIN, TO_GO_ON = 3.0, 1.5  # gigabytes of free memory
@@ -57,6 +59,8 @@ def wanted(words: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--like-a-server", action="store_true")
     p.add_argument("--face", action="store_true", help="his live face, from a stand-in, on every screen")
     p.add_argument("--accidents", nargs="*", choices=accidents.ALL, help="what goes wrong in the middle; without a word: all of it")
+    p.add_argument("--cuts", type=int, default=0, help="so often the line is cut at a random moment; afterwards everything is counted (cuts.py)")
+    p.add_argument("--seed", type=int, default=0, help="the random moments of --cuts once more")
     p.add_argument("--then", type=int, default=0, help="so many students have a lesson after this one, of two minutes at most")
     p.add_argument("--write", type=Path)
     p.add_argument("--to", default="")
@@ -68,6 +72,9 @@ def wanted(words: list[str] | None = None) -> argparse.Namespace:
         p.error("--face and --accidents are for one service of this PC")
     if o.accidents and (not o.face or o.minutes * 60 / (len(o.accidents) + 1) < 12):
         p.error("--accidents needs --face, and at least 12 seconds of the lesson for each")
+    if o.cuts and (o.to or o.accidents or o.copies > 1 or o.then or not 1 <= o.cuts <= 500 or o.students > 30 or o.minutes < 1):
+        p.error("--cuts: 1 to 500, for one class of at most 30 on this PC that lasts a minute or longer, without --accidents, --then and --copies")
+    o.seed = o.seed or secrets.randbelow(10**6) + 1
     if not 0 <= o.then <= 300 or (o.then and o.to):
         p.error("--then: 0 to 300 students, on this PC")
     if not 1 <= o.students <= 3000 or not 0.2 <= o.minutes <= 180 or not 1 <= o.arrive <= 1800:
@@ -283,12 +290,13 @@ async def go(o: argparse.Namespace, people: dict, place, watcher: Watcher | None
     groups, first = [p.Group(g) for g in people["classes"]], -(-o.students // 30)
 
     # a service that is killed cuts its lines: whoever had one counts it, and the loop itself need not tell it again
-    loop.set_exception_handler(lambda l, c: None if o.accidents and isinstance(c.get("exception"), ConnectionError) else l.default_exception_handler(c))
+    loop.set_exception_handler(lambda l, c: None if (o.accidents or o.cuts) and isinstance(c.get("exception"), ConnectionError) else l.default_exception_handler(c))
 
     async def days() -> None:
         async def meanwhile(day, teacher, all_) -> None:  # noqa: ANN001
             await accidents.go(o.accidents, crew, day, teacher, all_, book.accidents)
-        await p.spend(p.Day(place, book, o.minutes * 60, o.arrive, face=o.face), groups[:first], meanwhile if o.accidents else None)
+        book.cuts = cuts.Cuts(o.cuts, o.seed) if o.cuts else None
+        await p.spend(p.Day(place, book, o.minutes * 60, o.arrive, face=o.face, cuts=book.cuts), groups[:first], meanwhile if o.accidents else book.cuts and book.cuts.go)
         if groups[first:]:
             book.before, book.second = Counter(book.pictures), True
             await p.spend(p.Day(place, book, min(120.0, o.minutes * 60), o.arrive, face=o.face), groups[first:])
@@ -344,6 +352,7 @@ def as_text(said: dict) -> str:
              f"STOPPED after {said['lasted_minutes']:g} minutes: this PC had less than 1.5 GB of free memory." if said["stopped_for_memory"] else "",
              f"All calls: {all_['n']}, {all_['a_second']} a second, middle {all_['middle']:.0f} ms, 95 of 100 within {all_['p95']:.0f} ms, slowest {all_['most']:.0f} ms, {all_['wrong']} mistakes.",
              _about_the_face(said) if "face" in said else "",
+             cuts.line(said["cuts"]) if "cuts" in said else "",
              f"The service: {most['processors_middle']} processors in the middle, {most['processors']} at most, {most['megabytes']:.0f} MB, {most['threads']:.0f} threads, {most.get('lines', 0):.0f} lines to the database, "
              f"{most.get('busy_lines', 0):.0f} busy at once. This PC {most['pc']:.0f} % busy at most, {most['free_least']} GB free at least." if most else ""]
     return "\n".join([*filter(None, lines), "", *([accidents.line(accidents.Told(**{k: v for k, v in a.items() if k != "good"})) for a in said.get("accidents", [])] + [""] if said.get("accidents") else []),
@@ -381,7 +390,7 @@ def main(words: list[str] | None = None) -> int:
             finally:
                 watcher.over.set()
                 watcher.join(5)
-            said = told(o, book, watcher, pc, began)
+            said = told(o, book, watcher, pc, began) | ({"cuts": book.cuts.judged(db)} if o.cuts else {})
     text = as_text(said)
     print(text)
     if o.write:
@@ -392,6 +401,8 @@ def main(words: list[str] | None = None) -> int:
         return 2
     if any(not a["good"] for a in said.get("accidents", ())) or len(said.get("accidents", ())) < len(o.accidents) or (o.then and o.face and not said["face"]["small_of_the_second_class"]):
         return 1
+    if o.cuts:  # the calls that were cut are the thing itself; any other mistake counts
+        return 0 if said["cuts"]["good"] and not any(k not in ("ConnectionResetError", "cut", "broke") for r in said["calls"] for k in r["wrong"]) else 1
     if "service" in o.accidents:  # the calls that were on their way when it was killed break: that is the accident itself
         return 0
     return 1 if any(k not in ("ConnectionResetError",) for r in said["calls"] for k in r["wrong"]) else 0

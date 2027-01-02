@@ -22,7 +22,7 @@ export function Assistant({ id, turn, can }: { id: string; turn: string; can: bo
     <>
       <Tile className="te-hand" onClick={() => setOpen(true)}><Badge icon="sparkle" /><span className="te-now__t"><b>{t("te.assistant.notes", { name })}</b><Quiet>{t(`te.assistant.${first.kind}`, { n: first.n })}</Quiet></span><Ic name="next" className="sf-go" /></Tile>
       <Sheet open={open} title={t("te.assistant.notes", { name })} sub={t(data.voice ? "te.assistant.sub" : "te.assistant.sub_text")} onClose={() => setOpen(false)}>
-        <Tag icon="sparkle">{t("te.assistant.ai")}</Tag>
+        <div><Tag icon="sparkle">{t("te.assistant.ai")}</Tag></div>
         <Wrong error={wrong} />
         {data.notes.map((n) => (
           <Tile key={n.key}>
