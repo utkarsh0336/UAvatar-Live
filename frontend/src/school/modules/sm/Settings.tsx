@@ -5,6 +5,7 @@ import { Offered } from "../../kit/offers";
 import { comma, useTexts } from "../../kit/texts";
 import { LANGUAGES } from "../../kit/texts-core";
 import { Busy, Wrong, tell } from "../../kit/ui";
+import { Guard } from "./Guard";
 import { useDo } from "./office";
 
 const WAYS = ["short", "steps", "depth"] as const;
@@ -54,6 +55,7 @@ export function Settings() {
               <li><Fold icon="sound" label={t("sm.ai.voice")} value={known?.voice?.name ?? t("sm.ai.own_voice")}><Quiet>{t("sm.ai.voice_one")}</Quiet></Fold></li>
               <li><Fold icon="speed" label={t("sm.ai.speed")} value={t("sm.ai.speed_own")}><Quiet>{t("sm.ai.speed_how")}</Quiet></Fold></li>
               <li><Fold icon="globe" label={t("sm.ai.language")} value={avatar.languages.map((l) => languages.of(l)).join(comma())}>{LANGUAGES.map((l) => l.code).filter((l) => !avatar.languages.includes(l)).map((l) => <Say key={l} kind="off">{`${languages.of(l)}: ${t("sm.care.not_yet")}`}</Say>)}</Fold></li>
+              <li><Guard key={avatar.id} id={avatar.id} name={avatar.name} grades={data.grades} /></li>
               <li><Offered name="languages.LessonsRead" /></li>
               <li><Offered key={grade} name="learning.Minutes" grade={grade} /></li>
               <li><Offered name="reports.Evening" /></li>

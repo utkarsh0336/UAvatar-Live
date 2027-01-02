@@ -3,12 +3,13 @@ import { call, oneByOne, useCall, type Refused } from "../../kit/api";
 import { Offered } from "../../kit/offers";
 import type { Me } from "../../kit/pages";
 import { link } from "../../kit/router";
-import { Ask, Badge, Btn, Chips, Count, Face, Fold, Ic, Line, Lines, None, OnOff, Page, Quiet, Say, Sheet, Tag, Tile, type IcName } from "../../kit/simple";
+import { Ask, Badge, Btn, Chips, Count, Face, Fold, Ic, Line, Lines, None, Note, OnOff, Page, Quiet, Say, Sheet, Tag, Tile, type IcName } from "../../kit/simple";
 import { comma, setLanguage, useTexts } from "../../kit/texts";
 import { LANGUAGES, type Language } from "../../kit/texts-core";
 import { Busy, tell, TextInput, Wrong } from "../../kit/ui";
 import { clockNow, Practice, Recorder, sendVoice, Stage, useLesson, type Asked, type Script, type Session, type Written } from "../classroom/offers";
 import { bigScreen, Finished, Helps, runs, shortNames, useAsked, useDay, type Ahead, type Today } from "./parts";
+import { Assistant } from "./Assistant";
 
 interface Member {
   person_id: string;
@@ -167,6 +168,7 @@ function Lesson({ me, id }: { me: Me; id: string }) {
           : <Tile className="te-hand"><Badge icon="hand" /><span className="te-now__t"><b>{t("te.live.no_hand")}</b><Quiet>{t("te.here_of", { n: people.filter((p) => p.here).length, of: people.length })}</Quiet></span></Tile>}
         <Tile onClick={() => setOpen("tell")} disabled={mine || state === "planned"} className="te-tell"><Ic name="bulb" size={22} weight={2} /><b>{t("te.live.tell", { name })}</b></Tile>
       </div>
+      {state !== "planned" && <Assistant id={id} turn={`${questions.length} ${waiting.length} ${answers?.answers.length ?? 0} ${answers?.step ?? ""}`} can={!mine && (state === "running" || state === "paused")} />}
       <Offered name="camera.Hands" session={id} turn={camera} />
       <a className="te-room" href={link("/camera")}><Ic name="eye" size={18} />{t("te.live.camera")}</a>
 
@@ -307,7 +309,7 @@ function Questions({ open, onClose, waiting, unsure, name, approval, error, yes,
         <>
           <div className="te-who">{q.who ? <Face name={q.who} size={48} /> : <Badge icon="users" size={48} />}<span className="te-now__t"><b dir="auto">{q.who ? t("te.live.asks", { name: q.who }) : t("te.live.room")}</b><small>{new Intl.RelativeTimeFormat(language, { numeric: "auto" }).format(minutes, "minute")}</small></span></div>
           <p className="te-question" dir="auto">{q.text || (q.picture ? t(`classroom.picture.${q.picture}`) : t("te.live.q_spoken", { name }))}</p>
-          {ready ? <div className="te-would"><small>{t("te.live.would", { name })}</small><span dir="auto">{q.proposal.join(" ")}</span>{!!q.own?.length && <small lang={q.own_language} dir="auto">{q.own.join(" ")}</small>}</div> : <Quiet>{t("te.live.q_none", { name })}</Quiet>}
+          {ready ? <div className="te-would"><small>{t("te.live.would", { name })}</small><span dir="auto">{q.proposal.join(" ")}</span>{!!q.own?.length && <small lang={q.own_language} dir="auto">{q.own.join(" ")}</small>}</div> : q.note === "danger" || q.note === "guard" ? <Note kind={q.note === "danger" ? "bad" : "info"} title={t(`classroom.note.${q.note}`)} /> : <Quiet>{t("te.live.q_none", { name })}</Quiet>}
           {ready && !yes && <Quiet>{t("te.live.q_give_back", { name })}</Quiet>}
         </>
       ) : <None icon="ok" title={t("te.live.q_all")} />}

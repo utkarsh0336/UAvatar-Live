@@ -280,5 +280,14 @@
   "classroom.note.room_quiet": "لم نسمع أحدًا.",
   "classroom.asked.no_answers": "معلّم الصف يجيب عن الأسئلة. سؤالك عنده.",
   "classroom.asked.no_answers.simple": "سؤالك عند المعلّم.",
-  "classroom.note.no_answers": "المعلّم بالذكاء الاصطناعي لا يجيب عن الأسئلة في مدرستكم. هذا السؤال لكم."
+  "classroom.note.no_answers": "المعلّم بالذكاء الاصطناعي لا يجيب عن الأسئلة في مدرستكم. هذا السؤال لكم.",
+  "classroom.note.guard": "ليس سؤالًا للذكاء الاصطناعي. لقد أرسل الطالب إليك.",
+  "classroom.note.danger": "اهتم بهذا الطالب الآن بهدوء من فضلك. لم يرَ الصف ذلك.",
+  "classroom.asked.guard": "هذا سؤال لمعلمك. السؤال عند معلمك الآن.",
+  "classroom.asked.danger": "معلمك يعرف الآن وسيأتي إليك.",
+  "problem.not_his_subject": "لا يجوز لهذا المعلم أن يدرّس هذه المادة أو هذا الصف في مدرستك.",
+  "classroom.assistant.name": "المساعد",
+  "classroom.status.assistant": "{name}، مساعد بالذكاء الاصطناعي، يتحدث",
+  "problem.no_note": "هذه الملاحظة لم تعد هنا. انظر إلى القائمة مرة أخرى.",
+  "problem.speaks_now": "هناك من يتحدث الآن. انتظر نهاية الجملة."
 }

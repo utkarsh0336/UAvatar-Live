@@ -92,7 +92,7 @@ export function Check({ label, ...rest }: { label: ReactNode } & InputHTMLAttrib
   );
 }
 
-const SIGN: Record<string, IconName> = { good: "check", warning: "alert", bad: "alert", info: "info" };
+const SIGN: Record<string, IconName> = { good: "check", warning: "alert", bad: "close", info: "info" };
 /** A state is never only a colour: it always has its word, and here a sign too. */
 export function Pill({ kind = "info", children }: { kind?: "good" | "warning" | "bad" | "info"; children: ReactNode }) {
   return (
@@ -105,7 +105,7 @@ export function Pill({ kind = "info", children }: { kind?: "good" | "warning" | 
 export function Notice({ kind = "info", title, children }: { kind?: "good" | "warning" | "bad" | "info"; title?: string; children?: ReactNode }) {
   return (
     <div className={`ks-notice ks-notice--${kind}`} role={kind === "bad" ? "alert" : "status"}>
-      <Icon name={SIGN[kind]} size={20} />
+      <Icon name={kind === "bad" ? "alert" : SIGN[kind]} size={20} />
       <div>
         {title && <b>{title}</b>}
         {children}

@@ -60,7 +60,7 @@ Milliseconds: in the middle / 95 of 100 were quicker. "Processors": how many the
 *Changed:* it needs no thread any more (`box/api.py`). *Not changed, a proposal:* every 5 seconds while all is well (`frontend/src/school/modules/box/line.ts`, `beat`: `2500` becomes `5000`). Then "Offline" appears up to 2.5 seconds later, so whoever owns that page decides.
 
 **6. The teacher's page loads the whole class again with every hand.** Ten classes: 1,840 times in two minutes. When many raise the hand at once, the teacher's own button waits behind these calls.
-*Not changed, a proposal with exact lines in the hand-back:* one load at a time, and what comes meanwhile is one load more (`te/Live.tsx`, `classroom/pages.tsx`).
+*Changed since, for the list of people:* one load at a time, and what comes meanwhile is one load more (`oneByOne` in `kit/api.ts`, used in `te/Live.tsx` and `classroom/pages.tsx`). The questions and the answers to a quiz still load each time. Not measured again.
 
 **7. Lines to the database.** Each copy opens up to 40, and one more that listens. 37 were used with 300 students. The database of the server allows 360: enough for four copies and four new ones beside them during an update; a test counts that.
 

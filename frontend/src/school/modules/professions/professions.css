@@ -172,3 +172,5 @@
   .pr-board ol { font-size: 1.05rem; }
   .pr-side { position: static; max-inline-size: none; margin-block-start: var(--uav-s-3); }
 }
+.pr-own { display: grid; gap: var(--uav-s-3); margin: 0; padding: 0; list-style: none; max-block-size: 340px; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--uav-r-md); }
+.pr-own:focus-visible { outline: none; box-shadow: var(--uav-focus-ring); }

@@ -15,6 +15,11 @@
       "group": "school", "where": "this_pc", "keep": "while_customer",
       "columns": {"id": "key", "school_id": "key", "device_id": "key", "class_id": "key", "seats": "school_record", "things": "school_record", "code_hash": "secret_hash", "code_until": "time", "sign_hash": "secret_hash", "joined_at": "time", "changed_at": "time"}
     },
+    "masters.guard": {
+      "what": {"en": "What each AI teacher may teach in this school: subjects, grades, languages, and topics that are not for it", "he": "מה כל מורה בינה מלאכותית רשאי ללמד בבית הספר: מקצועות, כיתות, שפות ונושאים שאינם בשבילו", "ar": "ما يجوز لكل معلم بالذكاء الاصطناعي أن يدرّسه في هذه المدرسة: المواد والصفوف واللغات والمواضيع التي ليست له"},
+      "group": "school", "where": "this_pc", "keep": "while_customer",
+      "columns": {"id": "key", "school_id": "key", "avatar_id": "key", "subjects": "school_record", "grades": "school_record", "languages": "school_record", "not_topics": "school_record", "changed_at": "time"}
+    },
     "masters.free": {
       "what": {"en": "Holidays and other days without school", "he": "חופשות וימים ללא לימודים", "ar": "العطل والأيام بلا دراسة"},
       "group": "school", "where": "this_pc", "keep": "while_customer",

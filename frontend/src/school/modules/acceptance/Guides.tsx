@@ -6,8 +6,8 @@ import { useTexts } from "../../kit/texts";
 import { Busy, Button, Notice, PageHead, Tabs, Wrong } from "../../kit/ui";
 import { blocks, parts } from "./read";
 
-type Who = "teacher" | "office" | "admin";
-const WHO: Who[] = ["teacher", "office", "admin"];
+type Who = "teacher" | "office" | "admin" | "student" | "parents";
+const WHO: Who[] = ["teacher", "office", "admin", "student", "parents"];
 interface Guide {
   who: Who;
   asked: string;
@@ -16,18 +16,18 @@ interface Guide {
 }
 
 /** The guide of a person's own work opens first. */
-export const own = (me: Me): Who => (me.roles.includes("platform_admin") ? "admin" : me.roles.includes("school_admin") ? "office" : "teacher");
+export const own = (me: Me): Who => (me.roles.includes("platform_admin") ? "admin" : me.roles.includes("school_admin") ? "office" : me.roles.includes("teacher") ? "teacher" : me.roles.includes("guardian") ? "parents" : "student");
 
-/** 16.2, first version: three short guides, written in docs/school/papers/guides. The service cuts them to the modules that this app has (guide.py). */
+/** 16.2, first version: five short guides, written in docs/school/papers/guides. The service cuts them to the modules that this app has (guide.py). Students and parents get only their own. */
 export function Guides({ me }: { me: Me }) {
   const { t } = useTexts();
-  const [at, setAt] = useState<Who>(own(me));
+  const [at, setAt] = useState<Who>(own(me)), alone = at === "student" || at === "parents" ? !me.roles.some((r) => r === "teacher" || r === "school_admin" || r === "platform_admin") : false;
   return (
     <div className="acc">
-      <PageHead title={t("acceptance.guides.title")} text={t("acceptance.guides.lead")}>
+      <PageHead title={t("acceptance.guides.title")} text={alone ? undefined : t("acceptance.guides.lead")}>
         <Button onClick={() => window.print()}>{t("acceptance.guides.print")}</Button>
       </PageHead>
-      <Tabs label={t("acceptance.guides.which")} at={at} onAt={setAt} tabs={WHO.map((w) => ({ id: w, label: t(`acceptance.guides.${w}`), panel: w === at ? <One who={w} me={me} /> : null }))} />
+      {alone ? <One who={at} me={me} /> : <Tabs label={t("acceptance.guides.which")} at={at} onAt={setAt} tabs={WHO.map((w) => ({ id: w, label: t(`acceptance.guides.${w}`), panel: w === at ? <One who={w} me={me} /> : null }))} />}
     </div>
   );
 }

@@ -28,7 +28,7 @@ PARTS: dict[str, tuple[str, ...]] = {
     "people": ("people",), "masters": ("masters",), "classroom": ("session",), "learning": ("quiz", "question", "mark", "marks", "answer"), "lessons": ("lesson",),
     "knowledge": ("knowledge",), "library": ("library",), "studio": ("avatar", "consent", "training", "lead"), "reports": ("report",), "licences": ("licence", "plan", "switch", "invoice"),
     "languages": ("language",), "access": ("access",), "box": ("box",), "camera": ("camera",), "links": ("key", "roster", "account", "school", "year", "class", "student", "source", "lti", "known", "client", "rooms", "person", "teacher", "students", "seats"), "machines": ("machines",),
-    "safety": ("safety",), "um": ("um",), "pattern": ("notice",)}
+    "safety": ("safety",), "um": ("um",), "pattern": ("notice",), "professions": ("professions",)}
 
 # Details that may be read: names of things, fixed words, dates. Never the text of an answer, a question, a remark or a talk.
 SHOWN = {"step", "kind", "language", "languages", "by", "version", "because", "name", "title", "set", "book", "pages", "before", "after", "role", "roles", "school", "plan", "starts_on", "ends_on",

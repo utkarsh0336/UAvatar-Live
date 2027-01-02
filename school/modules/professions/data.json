@@ -1,6 +1,11 @@
 {
   "about": "The words of this module for the data map of module 14 (docs/school/security/README.md). A new table or column needs its word here.",
   "tables": {
+    "professions.profession": {
+      "what": {"en": "Professions by settings: the role, the company and what the AI avatar may say there. Nobody's data", "he": "מקצועות לפי הגדרות: התפקיד, החברה ומה שמותר לאווטר לומר שם. בלי נתונים של אנשים", "ar": "مهن بالإعدادات: الدور والشركة وما يجوز لأفاتار الذكاء الاصطناعي أن يقوله هناك. بلا بيانات أشخاص"},
+      "group": "technical", "where": "this_pc", "keep": "technical",
+      "columns": {"id": "key", "role": "setting", "company": "setting", "avatar": "setting", "avatar_name": "setting", "languages": "setting", "words": "setting", "not_topics": "setting", "ready": "setting", "practice": "setting", "made_by": "key", "made_at": "time", "changed_at": "time"}
+    },
     "professions.visit": {
       "what": {"en": "Visits to the demo class", "he": "ביקורים בכיתת ההדגמה", "ar": "زيارات الصف التجريبي"},
       "self": {"en": "Deleted after 8 days. No name, no address and no word that was asked.", "he": "נמחק אחרי 8 ימים. בלי שם, בלי כתובת ובלי מילה ממה שנשאל.", "ar": "تُحذف بعد 8 أيام. بلا اسم ولا عنوان ولا أي كلمة مما سُئل."},

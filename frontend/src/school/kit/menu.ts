@@ -20,7 +20,7 @@ export const MENU: Record<Mod, Tab[]> = {
     { key: "dash", icon: "home", path: "/um", also: ["/home"] },
     { key: "schools", icon: "school", path: "/um/schools", gap: true, also: ["/people/schools", "/um/help"] },
     { key: "plans", icon: "card", path: "/um/plans", also: ["/licences"] },
-    { key: "avatar", icon: "face", path: "/um/avatar", gap: true, also: ["/studio"] },
+    { key: "avatar", icon: "face", path: "/um/avatar", gap: true, also: ["/studio", "/professions/own"] },
     { key: "langs", icon: "globe", path: "/um/languages", also: ["/languages"] },
     { key: "know", icon: "folder", path: "/um/books", gap: true, also: ["/knowledge", "/lessons"] },
     { key: "ai", icon: "chip", path: "/um/ai" },

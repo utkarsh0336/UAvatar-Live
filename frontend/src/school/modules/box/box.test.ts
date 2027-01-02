@@ -5,6 +5,10 @@ import { BATCH, isDue, Memory, rests, Safe, sendAll, uuid7, type Kept, type Outc
 import { asksFor, nextShown, stateOf, type Arrived, type Questions, type Shown } from "./view.ts";
 import { quizzesAhead } from "./ahead.ts";
 import { filesOf, keyOf } from "./lesson.ts";
+import { WORKS } from "./works.ts";
+import en from "./texts/en.json" with { type: "json" };
+import he from "./texts/he.json" with { type: "json" };
+import ar from "./texts/ar.json" with { type: "json" };
 import { add, Hold, judge, LIMITS, measure, Pause, practised, PRACTISED, type Probe } from "./watch.ts";
 import { clean, Leaving, MINE, nextAsk, OUT, WISH, type Drawer } from "../../kit/leave.ts";
 
@@ -379,4 +383,17 @@ test("two practice people in one browser do not share a lesson", () => {
 test("loaded before: open quizzes for at home without a time limit, and nothing that is handed in, closed or done in class", () => {
   const q = (id: string, more = {}) => ({ id, state: "open", place: "home", minutes: null, sent: false, ...more });
   assert.deepEqual(quizzesAhead([q("a"), q("b", { sent: true }), q("c", { state: "closed" }), q("d", { place: "class" }), q("e", { minutes: 20 })]), ["/learning/quizzes/a/play"]);
+});
+
+test("the table of what works in which mode: a word for everything in three languages, and no promise that needs the line", () => {
+  assert.equal(new Set(WORKS.map((w) => w.what)).size, WORKS.length);
+  for (const { what, in: modes } of WORKS) {
+    assert.deepEqual(Object.keys(modes).sort(), ["box", "offline", "online", "weak"], what);
+    for (const texts of [en, he, ar] as Record<string, string>[]) for (const key of [`box.works.${what}`, ...Object.values(modes).map(([, word]) => `box.state.${word}`)]) assert.ok(texts[key], key);
+  }
+  const without = (what: string) => WORKS.find((w) => w.what === what)!.in;
+  for (const what of ["begin", "teacher"]) assert.deepEqual(without(what).offline, ["bad", "needs_line"], `${what} does not work without the line`);
+  for (const { what, in: modes } of WORKS) assert.ok(!["works", "at_once"].includes(modes.offline[1]), `${what}: nothing is called "works" without the line and without a classroom PC`);
+  assert.deepEqual(without("teacher").box, ["bad", "needs_line"], "a live face needs a rented computer, also in a room with a classroom PC");
+  assert.deepEqual(without("ai").box, ["info", "prepared_only"]);
 });

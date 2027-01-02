@@ -381,6 +381,17 @@ def _same(c: psycopg.Connection, question: str, how: How) -> bool:
     return bool(words) and any(words == set(content(c, q, how.language)) for q in how.asked)
 
 
+def not_a_lesson(question: str) -> Reply | None:
+    """An order to the machine, or something personal. Module 1 has its own sentences for these two, so none stand in here."""
+    return Reply(kind="an order", sure=False) if ORDER.search(question) else Reply(kind="personal", sure=False) if PERSONAL.search(question) else None
+
+
+def limited(no: dict, question: str) -> Reply:
+    """What masters.allowed has refused (`no`): the fixed sentence of the one place for it. Module 1 keeps its own sentences for an order and for something personal, but
+    never for a student in danger."""
+    return (None if no["why"] == "danger" else not_a_lesson(clean(question))) or Reply("about the lesson", False, [no["say"]])
+
+
 def answer(c: psycopg.Connection, question: str, avatar: str | None, language: str = "en", level: float = 0.5, before: list[str] | None = None,
            lesson_id: object = None, *, way: str = "", about: str = "", grade: int | None = None, subject: str | None = None, style: dict | None = None) -> Reply:
     """The answer (`_answer`), and the picture that goes with it, if the sets of the avatar have one."""
@@ -401,10 +412,8 @@ def _answer(c: psycopg.Connection, question: str, avatar: str | None, language: 
     before = [clean(b) for b in before or [] if isinstance(b, str) and b.strip()]
     how = How(language, min(1.0, max(0.0, float(level))), grade, subject, [b for b in before if not b.endswith(ENDS)], [b for b in before if b.endswith(ENDS)],
               "simple" if style.get("words") == "simple" else "normal", int(style.get("sentences") or 0), str(style.get("age") or ""))
-    if ORDER.search(question):
-        return Reply(kind="an order", sure=False)
-    if PERSONAL.search(question):
-        return Reply(kind="personal", sure=False)
+    if other := not_a_lesson(question):
+        return other
     sets = None
     if avatar is not None:
         sets = attached(c, avatar)

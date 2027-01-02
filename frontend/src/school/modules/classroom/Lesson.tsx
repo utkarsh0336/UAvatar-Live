@@ -176,7 +176,7 @@ export function Stage({ lesson, sound, small, quiz, helper }: { lesson: Lesson; 
         if (Math.hypot(to[0] - goal[0], to[1] - goal[1]) > 8 + (time - before) / 2) (gap = [place[0] - to[0], place[1] - to[1]]), (since = time); // a question or a step back: he goes there softly
         goal = to;
         before = time;
-        const moving = (l.state === "running" || m.kind === "listen" || m.kind === "answer") && !isHushed(), rtl = script.direction === "rtl", a = voice.current, heard = a && !a.paused ? a.currentTime : 0;
+        const moving = (l.state === "running" || m.kind === "listen" || m.kind === "answer") && !isHushed() && l.answer?.a.by !== "assistant", rtl = script.direction === "rtl", a = voice.current, heard = a && !a.paused ? a.currentTime : 0;
         // Where module 1 has filmed him speaking: his film, with the second from the sound itself.
         let seen: Seen | null = null;
         if (films && moving && m.kind === "lesson" && (!hand || WRITING.includes(m.step?.event ?? ""))) {
@@ -337,7 +337,7 @@ export function Stage({ lesson, sound, small, quiz, helper }: { lesson: Lesson; 
   const name = script.teacher.name || session.avatar_name, dir = language === "en" ? "ltr" : "rtl";
   const own = script.own?.said[script.steps.find((s) => s.say === caption)?.id ?? ""]; // a student whose pages are in another language reads him in that one
   const status = shown.kind === "hushed" && lesson.state === "running" ? t("classroom.status.paused") : lesson.state === "taken_over" ? t("classroom.status.taken_over") : lesson.state === "paused" ? t("classroom.status.paused") : lesson.state === "ended" ? t("classroom.status.ended")
-    : lesson.state === "planned" ? t("classroom.status.planned") : shown.kind === "end" ? t(quiz ? "classroom.status.quiz" : "classroom.status.at_end") : lesson.listening ? t("classroom.status.listening") : shown.kind === "answer" && !lesson.answer?.a.by ? t("classroom.status.answering") : t("classroom.status.teaching");
+    : lesson.state === "planned" ? t("classroom.status.planned") : shown.kind === "end" ? t(quiz ? "classroom.status.quiz" : "classroom.status.at_end") : lesson.listening ? t("classroom.status.listening") : shown.kind === "answer" && lesson.answer?.a.by === "assistant" ? t("classroom.status.assistant", { name: lesson.answer.a.name || t("classroom.assistant.name") }) : shown.kind === "answer" && !lesson.answer?.a.by ? t("classroom.status.answering") : t("classroom.status.teaching");
   return (
     <figure className={`cl-stage ${small ? "cl-stage--small" : ""}`} lang={script.language} dir={script.direction}>
       <canvas ref={canvas} width={STAGE.width} height={STAGE.height} role="img" aria-label={t("classroom.stage", { name })} />

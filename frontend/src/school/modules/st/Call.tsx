@@ -32,7 +32,7 @@ export function Call({ params, me }: { params: Record<string, string>; me: Me })
   const [sound, setSound] = useState(() => localStorage.getItem(SOUND) ?? ""), [said, setSaid] = useState(""), [wrong, setWrong] = useState<Refused>();
   const { mode } = useLine(), [speaks, setSpeaks] = useState(false), [mic, setMic] = useState<"" | "opening" | "open" | "sending">(""), recorder = useRef<Recorder | null>(null), finish = useRef(async () => {}), bar = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false), [came, setCame] = useState(false); // came: into the class while the line was gone
-  const [alone, setAlone] = useState(false), [asks, setAsks] = useState(false), [fates, setFates] = useState(0), [hint, setHint] = useState(""); // alone: a step is heard again. asks: he has asked the class
+  const [alone, setAlone] = useState(false), [asks, setAsks] = useState(false), [fates, setFates] = useState(0), [hint, setHint] = useState(""), [his, setHis] = useState(""); // alone: a step is heard again. asks: he has asked the class
   const show = (question: unknown) => {
     setQuiz(question ?? null);
     setOpen((o) => (question ? "quiz" : o === "quiz" ? "" : o));
@@ -41,7 +41,7 @@ export function Call({ params, me }: { params: Record<string, string>; me: Me })
     if (m.kind === "hand") setHand(!!m.data.up);
     if (m.kind === "camera") setCamera((n) => n + 1);
     if (m.kind === "quiz") show(m.data.question);
-    if (m.kind === "asked") (tellFate(String(m.data.state), String(m.data.note ?? "")), setFates((n) => n + 1));
+    if (m.kind === "asked") (tellFate(String(m.data.state), String(m.data.note ?? "")), setFates((n) => n + 1), m.data.say && setHis(String(m.data.say)));
     if (m.kind === "hint") setHint(String(m.data.text)); // from the own teacher, for this student only
   });
   const s = lesson.session;
@@ -146,6 +146,8 @@ export function Call({ params, me }: { params: Record<string, string>; me: Me })
             </div>
             <HisQuestion id={params.id} lesson={lesson} mic={mic !== ""} onOpen={setAsks} />
             <div className="ks-hidden" role="status">{hint && `${t("st.hint")}: ${hint}`}</div>
+            <div className="ks-hidden" role="status">{his}</div>
+            {his && <div className="st-hint"><Ic name="sparkle" size={24} weight={2} /><span><small>{t("st.ai", { name: s.avatar_name })}</small><b dir="auto">{his}</b></span><Btn kind="ghost" icon="close" label={t("kit.close")} onClick={() => setHis("")} /></div>}
             {hint && <div className="st-hint"><Ic name="bulb" size={24} weight={2} /><span><small>{t("st.hint")}</small><b dir="auto">{hint}</b></span><Btn kind="ghost" icon="close" label={t("kit.close")} onClick={() => setHint("")} /></div>}
           </div>
           <div className="st-tiles">

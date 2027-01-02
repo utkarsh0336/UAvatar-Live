@@ -716,5 +716,15 @@
   "safety.value.lead.go_to_board": "הליכה אל הלוח",
   "safety.value.lead.leave_board": "התרחקות מהלוח",
   "safety.what.report.evening_made": "הדוח היומי נוצר לבד",
-  "safety.value.evening": "דף קצר על היום שלו"
+  "safety.value.evening": "דף קצר על היום שלו",
+  "safety.what.masters.guard_changed": "השתנה מה מותר למורה בינה מלאכותית ללמד",
+  "safety.key.subjects": "מקצועות",
+  "safety.key.grades": "כיתות",
+  "safety.key.topics": "נושאים",
+  "safety.what.professions.added": "נוסף מקצוע",
+  "safety.what.professions.changed": "השתנה מקצוע",
+  "safety.what.professions.deleted": "נמחק מקצוע",
+  "safety.key.ready": "פתוח למבקרים",
+  "safety.key.facts": "עובדות",
+  "safety.part.professions": "מקצועות"
 }

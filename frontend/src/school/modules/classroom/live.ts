@@ -104,7 +104,9 @@ export interface Answer {
   practice: string;
   seconds: number;
   /** Who wanted him to say it. Empty: a question was asked. */
-  by?: "" | "teacher" | "praise" | "reminder";
+  by?: "" | "teacher" | "praise" | "reminder" | "assistant";
+  /** The name of the second avatar, when `by` is the assistant. */
+  name?: string;
 }
 
 /** Every voice of his that plays on this page. Stop, take over and the space bar silence them in that very moment. */

@@ -496,7 +496,8 @@ def try_it(asked: Try, me: Person = rights.knowledge_admin()) -> Tried:
     """The admin asks as a student would, and sees the answer with book and page: exactly what the avatar would say."""
     with store.admin(me) as c:
         avatar = _known_avatar(c, asked.avatar)
-        reply = find.answer(c, asked.question, avatar, asked.language)
+        no = ask("masters.allowed", c, None, asked.question, asked.language, stand_in={"ok": True})  # UAvatar asks: the limits of one school are not in it
+        reply = find.answer(c, asked.question, avatar, asked.language) if no["ok"] else find.limited(no, asked.question)
         n = len(find.attached(c, avatar))
     shown = [Passage(text=f.text, book=f.book, page=f.page, paragraph=f.paragraph) for f in reply.found]
     return Tried(**reply.plain(), passages=shown, sets=n)
@@ -682,6 +683,8 @@ def door_ask(asked: Asked, at: Door = Depends(door)) -> dict[str, Any]:
             return find.Reply("about the lesson", False).plain()  # UAvatar has switched the answers off for this school: the avatar passes the question on to the human teacher
         lesson = asked.place.lesson.removeprefix("lesson:")
         again = {"way": "simpler", "about": " ".join(asked.before[-3:])} if asked.before else {}  # `before`: what he explained and the student did not understand
+        if not (no := ask("masters.allowed", c, avatar, asked.question, asked.language, stand_in={"ok": True}))["ok"]:  # the same place as in a class: he says the fixed sentence
+            return find.limited(no, asked.question).plain()
         reply = find.answer(c, asked.question, avatar, asked.language, before=[*asked.before, *asked.wrong], lesson_id=lesson if at.school else None, **again)
     return reply.plain()
 

@@ -303,3 +303,17 @@ test("every place in a menu has its name and a short one for a phone: UMaster ca
   }
   assert.ok(places > 30, "the menus were not found");
 });
+
+test("nothing is said by colour alone: each kind of pill has a sign of its own, and no pill stands without a word", () => {
+  const sign = /const SIGN\b[^=]*= \{([^}]*)\}/.exec(readFileSync(join(here, "ui.tsx"), "utf8"))![1];
+  const signs = [...sign.matchAll(/(\w+): "(\w+)"/g)];
+  assert.deepEqual(signs.map((m) => m[1]).sort(), ["bad", "good", "info", "warning"]);
+  assert.equal(new Set(signs.map((m) => m[2])).size, 4, "four kinds, four signs");
+  let pills = 0;
+  for (const folder of folders) for (const file of readdirSync(folder).filter((f) => f.endsWith(".tsx"))) {
+    const code = readFileSync(join(folder, file), "utf8");
+    pills += code.match(/<Pill\b/g)?.length ?? 0;
+    assert.ok(!/<Pill\b[^<]*(\/>|><\/Pill>)/.test(code.replace(/=>/g, "")), `${file}: a pill without a word`);
+  }
+  assert.ok(pills > 50, `${pills} pills read`);
+});

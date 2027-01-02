@@ -510,5 +510,14 @@
   "te.live.type": "Type",
   "te.live.type_title": "Write on the board",
   "te.live.type_line": "One line",
-  "te.live.type_put": "Put it on the board"
+  "te.live.type_put": "Put it on the board",
+  "te.assistant.notes": "Notes of {name}",
+  "te.assistant.mistake": "{n} students have the same mistake",
+  "te.assistant.question": "An open question of {n}",
+  "te.assistant.sub": "It speaks only when you hand over. Nobody is named.",
+  "te.assistant.sub_text": "Its words stand on the big screen, without a voice. Nobody is named.",
+  "te.assistant.ai": "AI assistant",
+  "te.assistant.would": "It will say",
+  "te.assistant.hand": "Hand over",
+  "te.assistant.speaks": "{name} speaks to the class"
 }

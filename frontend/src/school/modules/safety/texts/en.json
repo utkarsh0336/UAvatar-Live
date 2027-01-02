@@ -695,5 +695,15 @@
   "safety.value.lead.go_to_board": "Going to the board",
   "safety.value.lead.leave_board": "Leaving the board",
   "safety.what.report.evening_made": "Report of the day made by itself",
-  "safety.value.evening": "short page of the own day"
+  "safety.value.evening": "short page of the own day",
+  "safety.what.masters.guard_changed": "What an AI teacher may teach changed",
+  "safety.key.subjects": "Subjects",
+  "safety.key.grades": "Grades",
+  "safety.key.topics": "Topics",
+  "safety.what.professions.added": "Profession added",
+  "safety.what.professions.changed": "Profession changed",
+  "safety.what.professions.deleted": "Profession deleted",
+  "safety.key.ready": "Open for visitors",
+  "safety.key.facts": "Facts",
+  "safety.part.professions": "Professions"
 }

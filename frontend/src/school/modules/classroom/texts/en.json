@@ -260,5 +260,14 @@
   "classroom.note.room_quiet": "Nobody was heard.",
   "classroom.asked.no_answers": "Your teacher answers questions. Your teacher has yours.",
   "classroom.asked.no_answers.simple": "Your teacher has your question.",
-  "classroom.note.no_answers": "The AI teacher does not answer questions in your school. This one is yours."
+  "classroom.note.no_answers": "The AI teacher does not answer questions in your school. This one is yours.",
+  "classroom.note.guard": "Not a question for the AI. It sent the student to you.",
+  "classroom.note.danger": "Please look after this student now, quietly. The class has not seen it.",
+  "classroom.asked.guard": "This is a question for your teacher. Your teacher has it now.",
+  "classroom.asked.danger": "Your teacher knows now and will come to you.",
+  "problem.not_his_subject": "This AI teacher may not teach this subject or this grade in your school.",
+  "classroom.assistant.name": "The assistant",
+  "classroom.status.assistant": "{name}, AI assistant, speaks",
+  "problem.no_note": "This note is not there any more. Look at the list again.",
+  "problem.speaks_now": "Somebody speaks at the moment. Wait for the end of the sentence."
 }

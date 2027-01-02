@@ -1,0 +1,15 @@
+{"role": "Trainer for new employees", "company": "Bikes of the North (made up)", "avatar": "eitan", "avatar_name": "Eitan", "languages": ["en", "he", "ar"], "not_topics": ["salary", "משכורת", "راتب"], "practice": true, "words": {
+ "en": {"greeting": "Hello, and welcome to Bikes of the North. I help you through your first days.", "goal": "Shall we go on with the next rule for your first day?", "facts": [
+   {"asks": "When does the work start? working hours, begin, end of the day", "says": "The workshop opens at eight, and the day ends at half past four."},
+   {"asks": "Where do I get my key? locker, badge, entrance", "says": "You get your key and your badge from the office on the first floor."},
+   {"asks": "What do I wear? clothes, shoes, gloves, safety", "says": "Wear closed shoes and gloves in the workshop. We give you both on your first day."},
+   {"asks": "How do I report that I am ill? sick, absent, day off", "says": "Call the office before eight in the morning. They tell your team."},
+   {"asks": "How do I check the brakes? brake test, bicycle check", "says": "Press each brake three times, then push the bike forward. The wheel may not turn."}]},
+ "he": {"greeting": "שלום, וברוכים הבאים לאופני הצפון. אני מלווה אתכם בימים הראשונים.", "goal": "נמשיך לכלל הבא של היום הראשון?", "facts": [
+   {"asks": "מתי מתחילה העבודה? שעות עבודה, סוף היום", "says": "בית המלאכה נפתח בשמונה, והיום נגמר בארבע וחצי."},
+   {"asks": "איפה מקבלים מפתח? לוקר, תג, כניסה", "says": "את המפתח ואת התג מקבלים במשרד בקומה הראשונה."},
+   {"asks": "מה לובשים? בגדים, נעליים, כפפות, בטיחות", "says": "בבית המלאכה לובשים נעליים סגורות וכפפות. נותנים לכם את שניהם ביום הראשון."}]},
+ "ar": {"greeting": "مرحبًا بكم في دراجات الشمال. أنا أرافقكم في أيامكم الأولى.", "goal": "هل نتابع القاعدة التالية ليومك الأول؟", "facts": [
+   {"asks": "متى يبدأ العمل؟ ساعات العمل، نهاية اليوم", "says": "تفتح الورشة في الثامنة، وينتهي اليوم في الرابعة والنصف."},
+   {"asks": "أين أستلم المفتاح؟ خزانة، بطاقة، مدخل", "says": "تستلم المفتاح والبطاقة من المكتب في الطابق الأول."},
+   {"asks": "ماذا ألبس؟ ملابس، حذاء، قفازات، سلامة", "says": "البس حذاءً مغلقًا وقفازات في الورشة. نعطيك الاثنين في يومك الأول."}]}}}

@@ -23,7 +23,7 @@ from school.offers import ask
 from school.people import Person, need
 from school.problems import Refused
 
-from . import judge, live, says, teacher, voice
+from . import assistant, judge, live, says, teacher, voice
 
 router = APIRouter()
 HOLD = 15  # seconds: so long he waits for a student who is writing an answer
@@ -143,7 +143,7 @@ def take(me: Person, id: UUID, step: str, way: str, text: str) -> Answer:
                                  at = clock_timestamp() returning tries""", (me.school_id, row["id"], me.id, step, way, text, right)).fetchone()["tries"]
             live.send(c, row["id"], "answered", {"step": step}, to="teacher")
         said = says.one(says.RIGHT if right else says.THANKS if right is None else says.NOT_YET, language, name)
-        loud = right is not False and row["state"] == "running" and row["praised"] != step and _still(made, i, t) and ask("safety.may", c, "listen", stand_in=True)
+        loud = right is not False and row["state"] == "running" and row["praised"] != step and _still(made, i, t) and not assistant.speaking(c, row["id"], "assistant") and ask("safety.may", c, "listen", stand_in=True)
         if loud:
             api.talk(c, row, praised=step)  # before he is asked for the sound: two right answers in the same second, and he praises once
         pace = voice.pace_of(c, row["trainer_id"])

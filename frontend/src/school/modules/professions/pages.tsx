@@ -1,6 +1,7 @@
 import type { Page, Role } from "../../kit/pages";
 import { Demo } from "./Demo";
 import "./professions.css";
+import { Own, Talk } from "./Own";
 import { Area, Overview } from "./Visit";
 
 const EVERYONE: Role[] = ["student", "teacher", "school_admin", "guardian", "platform_admin"];
@@ -16,4 +17,7 @@ export const pages: Page[] = [
   { path: "/professions/sales", title: "professions.sales.title", roles: EVERYONE, open: true, view: ({ me }) => <Area name="sales" me={me} /> },
   { path: "/professions/professional", title: "professions.professional.title", roles: EVERYONE, open: true, view: ({ me }) => <Area name="professional" me={me} /> },
   { path: "/professions/demo", title: "professions.demo.title", roles: EVERYONE, open: true, menu: { order: 131, icon: "play", not: ["student"] }, view: Demo },
+  // 13.7: UMaster makes a profession out of settings; a visitor meets only those that are open
+  { path: "/professions/own", title: "professions.own.title", roles: ["platform_admin"], view: Own },
+  { path: "/professions/talk/:id", title: "professions.professional.title", roles: EVERYONE, open: true, view: Talk },
 ];

@@ -24,6 +24,11 @@ THANKS = {"en": ("Thank you, {name}. Let us see.", "Thank you. Let us see."), "h
 # Before he explains something once more for the human teacher: in simpler words, or with one more example.
 SIMPLER = {"en": "Let me say that in simpler words.", "he": "אסביר את זה במילים פשוטות יותר.", "ar": "سأشرح ذلك بكلمات أبسط."}
 EXAMPLE = {"en": "Here is one more example.", "he": "הנה עוד דוגמה.", "ar": "إليكم مثالًا آخر."}
+# The assistant (assistant.py), when the teacher hands over: the same answer of three students or more, and a question that is still open. Nobody is named and nothing is called wrong.
+# Hebrew and Arabic: no native speaker has read them yet.
+MANY_THINK = {"en": "Some of you wrote: {text}. Many think so at first. Listen to this once more: {again}", "he": "כמה מכם כתבו: {text}. רבים חושבים כך בהתחלה. הקשיבו לזה עוד פעם: {again}",
+              "ar": "كتب بعضكم: {text}. كثيرون يظنون ذلك في البداية. استمعوا إلى هذا مرة أخرى: {again}"}
+STILL_OPEN = {"en": "One question is still open: {text} Your teacher answers it now.", "he": "עוד שאלה אחת פתוחה: {text} המורה עונה עליה עכשיו.", "ar": "ما زال هناك سؤال مفتوح: {text} يجيب عنه معلمكم الآن."}
 SLOWER = {"en": "All right, I will go a little slower.", "he": "בסדר, אדבר קצת יותר לאט.", "ar": "حسنًا، سأتحدث أبطأ قليلًا."}
 
 

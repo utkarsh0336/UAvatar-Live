@@ -1,3 +1,4 @@
+import { Here } from "./Own";
 import type { CSSProperties, ReactNode } from "react";
 import { useCall } from "../../kit/api";
 import type { Me } from "../../kit/pages";
@@ -204,6 +205,8 @@ export function Area({ name, me }: { name: Name; me: Me }) {
           ))}
         </ul>
       </section>
+      {name === "professional" && <Here />}
+      {name === "professional" && me?.roles.includes("platform_admin") && <div className="ks-row"><a className="uav-btn uav-btn--primary" href={link("/professions/own")}>{t("professions.own.title")}</a></div>}
       <Others not={name} />
     </div>
   );

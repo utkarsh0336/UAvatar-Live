@@ -205,7 +205,7 @@ def _close(place: Place) -> int:
     try:
         place.wipe() if (place.folder / "blocked").exists() else place.close(place.key())
     finally:
-        place.running.unlink(missing_ok=True)
+        place.ends()
     return 0
 
 
@@ -230,10 +230,10 @@ def seal_up(place: Place) -> int:
         say("This PC is not a box.")
         return 1
     elif place.lies_open():
-        place.running.unlink(missing_ok=True)
+        place.ends()
         place.begins("seal", os.getpid())
         place.close(place.key())
-    place.running.unlink(missing_ok=True)
+    place.ends()
     say("Everything on the disk is sealed.")
     return 0
 

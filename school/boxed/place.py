@@ -59,6 +59,16 @@ class Place:
         with open(self.running, "a", encoding="ascii") as f:
             f.write(f"{who} {number} {psutil.Process(number).create_time()}\n")
 
+    def ends(self) -> None:
+        """Nobody works on the folder any more. Windows does not delete a file that somebody reads in this moment, so it is tried again."""
+        for pause in (0.01, 0.05, 0.2, 0.5, 1, 2, 0):
+            try:
+                return self.running.unlink(missing_ok=True)
+            except PermissionError:
+                if not pause:
+                    raise
+                time.sleep(pause)
+
     def works(self, who: str = "") -> int:
         """The number of the program that works on this folder now; 0: none. Its number alone says nothing: after a power cut Windows gives it to another program, and then the box
         would "run already" with every start. So the moment at which it began has to be the same too."""

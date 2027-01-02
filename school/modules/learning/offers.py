@@ -12,6 +12,22 @@ def topics(c: psycopg.Connection, subject_id: object, grade: int | None = None, 
     return [{"code": r["code"], "name": r["names"].get(language) or r["names"]["en"], "grade": r["grade"]} for r in rows]
 
 
+def asks_running_test(c: psycopg.Connection, text: str, class_id: object) -> bool:
+    """Is this a question of a test that the class writes at the moment? Then the AI teacher says nothing to it (masters.allowed). A test: a quiz in the class, or one with a time.
+    The same: it holds all numbers of the question (three or more of them), or nearly all of its words."""
+    import re
+
+    parts = lambda said: re.findall(r"\d+|[^\W\d_]+", said.lower())  # noqa: E731
+    asked = parts(text)
+    for row in c.execute("""select q.text from learning.quiz z join learning.quiz_question n on n.quiz_id = z.id join learning.question q on q.id = n.question_id
+                            where z.class_id = %s and z.state = 'open' and (z.place = 'class' or z.minutes is not null)""", (str(class_id),)).fetchall():
+        theirs = parts(row["text"])
+        numbers, words = [w for w in theirs if w.isdigit()], {w for w in theirs if not w.isdigit()}
+        if sorted(numbers) == sorted(w for w in asked if w.isdigit()) and (len(numbers) >= 3 or len(words) >= 3 and len(words & set(asked)) >= 0.75 * len(words)):
+            return True
+    return False
+
+
 def export_person(c: psycopg.Connection, person_id: str) -> dict:
     """Everything that module 5 holds about one person: his answers to quizzes, each with all its marks, and the quizzes he began or handed in."""
     answers = c.execute("""select a.id, z.title as quiz, q.text as question, a.given, a.way, a.at,

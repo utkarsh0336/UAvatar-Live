@@ -265,5 +265,14 @@
   "classroom.note.room_quiet": "לא נשמע קול.",
   "classroom.asked.no_answers": "המורה בכיתה עונה על שאלות. השאלה שלך אצלו.",
   "classroom.asked.no_answers.simple": "השאלה שלך אצל המורה.",
-  "classroom.note.no_answers": "המורה ה-AI לא עונה על שאלות בבית הספר שלכם. השאלה הזאת שלכם."
+  "classroom.note.no_answers": "המורה ה-AI לא עונה על שאלות בבית הספר שלכם. השאלה הזאת שלכם.",
+  "classroom.note.guard": "לא שאלה בשביל הבינה המלאכותית. היא הפנתה את התלמיד אליך.",
+  "classroom.note.danger": "בבקשה פנו עכשיו לתלמיד הזה, בשקט. הכיתה לא ראתה את זה.",
+  "classroom.asked.guard": "זאת שאלה למורה. היא כבר אצל המורה.",
+  "classroom.asked.danger": "המורה יודע עכשיו ויבוא אליך.",
+  "problem.not_his_subject": "המורה הזה אינו רשאי ללמד את המקצוע או את הכיתה האלה בבית הספר שלך.",
+  "classroom.assistant.name": "העוזר",
+  "classroom.status.assistant": "{name}, עוזר בינה מלאכותית, מדבר",
+  "problem.no_note": "ההערה הזאת כבר לא כאן. כדאי להסתכל שוב ברשימה.",
+  "problem.speaks_now": "מישהו מדבר כרגע. חכו לסוף המשפט."
 }

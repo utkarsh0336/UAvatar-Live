@@ -85,7 +85,7 @@ It does not start while a lesson runs (`--while-classes-run` if it has to: a liv
 | The teacher's own board | `classroom/helps.py` `_boards` | the same copy. Lost when it ends in the middle of a take-over |
 | The last word of a reminder, the script of a lesson, what he follows | `classroom/remind.py` `_last`, `classroom/api.py` `_scripts`, `classroom/voice.py` `_following`, `classroom/teacher.py` | only a memory to be quicker, or the same copy |
 | How often a student may hold "Ask" | `classroom/api.py` `_speaking` | the same copy |
-| What a camera counts, who looks away | `camera/api.py` `NOW`, `camera/attention.py` `NOW` | reading and the students' own word go to the same copy. **Not solved:** the counting device says it by class (`PUT /camera/classes/{id}/count`), which may be another copy. With more than one copy the camera needs the lesson in that address |
+| What a camera counts, who looks away | `camera/api.py` `NOW`, `camera/attention.py` `NOW` | reading and the students' own word go to the same copy. So does the counting device since 2 January 2027: its address names the lesson (`PUT /camera/sessions/{id}/count`). The old address by class stays for pages that were open before; with more than one copy its numbers may reach the wrong one until the page is loaded again |
 | How many demo classes one visitor begins | `professions/visits.py` `_begun` | so many times the limit. Harmless |
 | Who a school may let in, for 5 seconds | `um/gate.py` `_kept` | a stop of a school reaches the other copy 5 seconds later, as today |
 | Steps of a sign-in at Moodle | `links/lti.py` (keys for some minutes), `links/aside.py` | read again by each copy |
@@ -119,6 +119,10 @@ It writes `state.json` (how everything is now) and `changes.log` (a line for eac
 | last copy: … hours old | UMaster → UAvatar → Security and log | is the second place mounted? `docker logs school-keeper-1` |
 | proof of a copy: … | the same | `docker compose … exec keeper python -m school backup prove` |
 | only https: … | somebody changed the Caddyfile | `git status` in the folder |
+| A class does not get the live face of the AI teacher | UMaster, page "Servers and GPUs": is there a place, is a limit reached, does the card answer? | Nothing in the class: it goes on without the live face. No card is connected to the school's server yet; for a card of the trainer see [GPU-RUNBOOK.md](../../GPU-RUNBOOK.md), part "Stop" first |
+| A key is lost (nobody else has it) | `/etc/school/service.env`, `/etc/school/keeper.env` and the second place of `SCHOOL_BACKUP_KEY` | Every key except `SCHOOL_BACKUP_KEY` stands in both files: take it from the other one. Both gone: with a new `SCHOOL_KEY` the staff sets the phone app up once more; without the old `SCHOOL_FILE_KEY` the files that people brought never open again. `SCHOOL_BACKUP_KEY` gone in both places: a new one and a copy **at once**; the copies made before never open again |
+| A key was seen by somebody | | [security/INCIDENTS.md](../security/INCIDENTS.md), part 4 |
+| Somebody signed in who should not, or data is lost | | [security/INCIDENTS.md](../security/INCIDENTS.md), parts 1 to 3 |
 
 A whole server is lost: a new one, `server.py first`, then bring the copy back with `python -m school restore --into-database` and the kept `SCHOOL_BACKUP_KEY` ([security/SERVER.md](../security/SERVER.md)).
 

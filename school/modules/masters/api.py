@@ -7,18 +7,20 @@ the wall of the database. What an avatar knows is shown, never changed: only UAv
 from __future__ import annotations
 
 from datetime import date
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints
 
 from school import events
+from school.languages import Language
 from school.offers import ask
 from school.people import Person, need
 from school.problems import Refused
 from school.settings import practice
 
-from . import days, excel, rooms, up
+from . import days, excel, guard, rooms, up
 from . import store as s
 
 router = APIRouter()
@@ -425,6 +427,57 @@ def _knows(c, avatar_id: str) -> list[dict] | None:
         return ask("knowledge.sets", c, avatar_id, stand_in=None)
     except RuntimeError:
         return None
+
+
+class Guard(BaseModel):
+    """What one avatar may teach in this school. An empty list: no limit."""
+    subjects: list[str] = Field([], max_length=30)
+    grades: list[Annotated[int, Field(ge=1, le=12)]] = Field([], max_length=12)
+    languages: list[Language] = []
+    not_topics: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=60)]] = Field([], max_length=40)
+
+
+class GuardTry(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+    language: Language = "en"
+
+
+def _avatar(c, id: UUID) -> None:
+    if not c.execute("select 1 from core.avatar where id = %s", (id,)).fetchone():
+        raise Refused(404, "There is no such avatar.", code="no_avatar")
+
+
+@router.get("/avatars/{id}/guard")
+def guard_of(id: UUID, me: Person = need(*ADMIN)) -> Guard:
+    with s.school(me) as c:
+        _avatar(c, id)
+        return Guard(**guard.settings(c, id))
+
+
+@router.put("/avatars/{id}/guard")
+def set_guard(id: UUID, new: Guard, me: Person = need(*ADMIN)) -> Guard:
+    """It counts from the next question on. What no avatar ever does (guard.json) cannot be switched off here."""
+    with s.school(me) as c:
+        _avatar(c, id)
+        known = {r["code"] for r in c.execute("select code from core.subject").fetchall()}
+        if wrong := [x for x in new.subjects if x not in known]:
+            raise Refused(422, f"There is no subject {wrong[0]}.", "Choose subjects of your school.", code="no_subject")
+        kept = {k: list(dict.fromkeys(v)) for k, v in new.model_dump().items()}
+        c.execute("""insert into masters.guard (school_id, avatar_id, subjects, grades, languages, not_topics) values (%s, %s, %s, %s, %s, %s)
+                     on conflict (avatar_id) do update set subjects = excluded.subjects, grades = excluded.grades, languages = excluded.languages, not_topics = excluded.not_topics""",
+                  (me.school_id, id, kept["subjects"], kept["grades"], kept["languages"], kept["not_topics"]))
+        events.audit(c, me, "masters.guard_changed", str(id), subjects=len(kept["subjects"]), grades=len(kept["grades"]), languages=kept["languages"], topics=len(kept["not_topics"]))
+        return Guard(**kept)
+
+
+@router.post("/avatars/{id}/guard/try")
+def try_guard(id: UUID, what: GuardTry, me: Person = need(*ADMIN)) -> dict:
+    """What he would say to this question: {"ok", "say", "why"}. Nothing is kept."""
+    from .offers import allowed
+
+    with s.school(me) as c:
+        _avatar(c, id)
+        return allowed(c, id, what.text, what.language)
 
 
 @router.post("/avatars", status_code=201)

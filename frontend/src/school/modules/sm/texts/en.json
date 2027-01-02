@@ -748,5 +748,21 @@
   "sm.acc.stop_ask": "Stop the sign-in of {name}?",
   "sm.acc.stop_what": "For a stolen phone or a password that somebody saw. It ends everywhere at once, and the old password no longer works. Then give a new start code.",
   "sm.acc.stop_yes": "Stop it now",
-  "sm.acc.stopped": "Stopped. {name} signs in again only with a new start code."
+  "sm.acc.stopped": "Stopped. {name} signs in again only with a new start code.",
+  "sm.guard.title": "May teach",
+  "sm.guard.all": "All that its books hold",
+  "sm.guard.limited": "With limits of your school",
+  "sm.guard.always": "Other people's data, tests, medical, legal and political advice, violence, drugs and flirting are never for it. Such a question goes to the human teacher.",
+  "sm.guard.change": "Set limits",
+  "sm.guard.of": "What {name} may teach",
+  "sm.guard.sub": "Nothing chosen: no limit.",
+  "sm.guard.subjects": "Subjects",
+  "sm.guard.grades": "Grades",
+  "sm.guard.languages": "Languages",
+  "sm.guard.topics": "Topics that are not for it",
+  "sm.guard.topics_hint": "With commas between them, for example: religion, football",
+  "sm.guard.try": "Try a question",
+  "sm.guard.try_hint": "With the limits that are saved",
+  "sm.guard.try_go": "Try it",
+  "sm.guard.ok": "It may answer this from its books."
 }

@@ -55,7 +55,7 @@ def test_a_visitor_tries_the_class_without_signing_in(client):
 
 def test_the_demo_class_keeps_no_words_no_person_and_no_school(client, haifa):
     with db.pool().connection() as c:
-        columns = {r["column_name"] for r in c.execute("select column_name from information_schema.columns where table_schema = 'professions'").fetchall()}
+        columns = {r["column_name"] for r in c.execute("select column_name from information_schema.columns where table_schema = 'professions' and table_name = 'visit'").fetchall()}
     assert columns == {"id", "started_at", "ended_at", "language", "steps", "questions"}
     with pytest.raises(psycopg.errors.InsufficientPrivilege), db.school(haifa) as c:
         c.execute("select count(*) from professions.visit").fetchone()
@@ -176,15 +176,18 @@ def test_old_visits_go_at_the_start_and_every_hour(monkeypatch):
     assert api.router.lifespan_context is not None
 
 
-def test_the_role_of_the_visitors_reaches_one_table(client):
-    """Whatever an open call does, the database gives it nothing of a school."""
+def test_the_role_of_the_visitors_reaches_two_tables_and_nothing_of_a_school(client):
+    """Whatever an open call does, the database gives it nothing of a school: its own visits, and, only to read, the professions that UMaster has opened (13.7)."""
     with db.pool().connection() as c:
         tables = [r["t"] for r in c.execute("""select format('%I.%I', n.nspname, r.relname) as t from pg_class r join pg_namespace n on n.oid = r.relnamespace
                   where r.relkind in ('r', 'p', 'v', 'm') and n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')
                   and (has_table_privilege('school_visitor', r.oid, 'select') or has_table_privilege('school_visitor', r.oid, 'insert') or has_table_privilege('school_visitor', r.oid, 'update')
                        or has_table_privilege('school_visitor', r.oid, 'delete') or has_any_column_privilege('school_visitor', r.oid, 'select, insert, update'))""").fetchall()]
         others = c.execute("select has_schema_privilege('school_app', 'professions', 'usage') as app, has_table_privilege('school_platform', 'professions.visit', 'select') as platform").fetchone()
-    assert tables == ["professions.visit"] and others == {"app": False, "platform": False}
+        writes = c.execute("""select has_any_column_privilege('school_visitor', 'professions.profession', 'insert, update') or has_table_privilege('school_visitor', 'professions.profession', 'insert, update, delete, truncate') as any,
+                                     (select relrowsecurity and relforcerowsecurity from pg_class where oid = 'professions.profession'::regclass) as walled""").fetchone()
+    assert sorted(tables) == ["professions.profession", "professions.visit"] and others == {"app": False, "platform": False}
+    assert writes == {"any": False, "walled": True}, "he only reads them, and the policy shows him only those that are ready"
     with pytest.raises(psycopg.errors.InsufficientPrivilege), db.visitor() as c:
         c.execute("select * from core.person").fetchall()
 

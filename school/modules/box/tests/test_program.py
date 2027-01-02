@@ -146,11 +146,20 @@ def test_stop_after_a_power_cut_seals_at_once(cut, monkeypatch):
 
 def test_a_start_waits_until_the_last_end_has_sealed_everything(cut):
     cut.begins("seal", os.getpid())
-    threading.Timer(0.8, cut.running.unlink).start()
+    threading.Timer(0.8, cut.ends).start()
     began = time.monotonic()
     assert main.sealed_by_now(cut, 20) and 0.5 < time.monotonic() - began < 15
     cut.begins("seal", os.getpid())
     assert not main.sealed_by_now(cut, 0.6)
+
+
+def test_the_note_of_what_runs_goes_away_also_while_somebody_reads_it(cut):
+    """Windows does not delete a file that is open, and a start that waits for the last end reads it five times a second."""
+    cut.begins("seal", os.getpid())
+    reader = open(cut.running, encoding="ascii")
+    threading.Timer(0.3, reader.close).start()
+    cut.ends()
+    assert not cut.running.exists()
 
 
 def test_remove_after_a_power_cut_says_that_something_may_still_wait(cut, capsys):

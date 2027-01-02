@@ -5,6 +5,38 @@ from datetime import date, timedelta
 
 import psycopg
 
+from school.offers import ask
+
+
+def allowed(c: psycopg.Connection, avatar_id: object, text: str, language: str = "en", class_id: object = None, limits: dict | None = None) -> dict:
+    """May this AI teacher answer that? Asked before every answer, here and nowhere else (guard.py): {"ok", "say", "why"}. Not ok: `say` is the friendly sentence in `language`
+    that sends the student to the human teacher, and `why` the kind of it; "danger": the teacher has to hear of it at once.
+    `avatar_id`: its row in core.avatar or its name in module 1; None: only what no avatar ever does. class_id: also no question of a test that this class writes at the moment.
+    limits: the same lists as in masters.guard, for an avatar that works in no school (professions, 13.7); then `c` may be None."""
+    from . import guard
+
+    said = guard.check(text, language, guard.settings(c, avatar_id) if limits is None else limits)
+    if said.ok and class_id and ask("learning.asks_running_test", c, text, class_id, stand_in=False):
+        said = guard.Said(False, guard.sentence("test", language), "test")
+    return said._asdict()
+
+
+def plain_words(text: str) -> list[str]:
+    """The words of a text as guard.py compares them: small letters, without points and vowels, Arabic letters made alike."""
+    from . import guard
+
+    return guard.plain(text).split()
+
+
+def teaches(c: psycopg.Connection, avatar_id: object, subject_id: object, grade: int | None) -> bool:
+    """May this avatar give a lesson of this subject in this grade? As the school's office set it; no limit: yes."""
+    from . import guard
+
+    limits = guard.settings(c, avatar_id)
+    subjects, grades = limits.get("subjects") or [], limits.get("grades") or []
+    code = (c.execute("select code from core.subject where id = %s", (str(subject_id),)).fetchone() or {}).get("code") if subjects and subject_id else None
+    return (not subjects or code is None or code in subjects) and (not grades or grade is None or grade in grades)
+
 
 def curriculum(c: psycopg.Connection, subject_id: object, grade: int | None = None) -> list[dict]:
     """The topics of a subject that the school office entered, in their order: [{"code", "name", "grade"}], the same form as learning.topics."""

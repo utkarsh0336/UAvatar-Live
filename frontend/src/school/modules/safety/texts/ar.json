@@ -779,5 +779,15 @@
   "safety.value.lead.go_to_board": "الذهاب إلى اللوح",
   "safety.value.lead.leave_board": "الابتعاد عن اللوح",
   "safety.what.report.evening_made": "أُنشئ تقرير اليوم تلقائيًا",
-  "safety.value.evening": "صفحة قصيرة عن يومه"
+  "safety.value.evening": "صفحة قصيرة عن يومه",
+  "safety.what.masters.guard_changed": "تغيّر ما يجوز لمعلم الذكاء الاصطناعي أن يدرّسه",
+  "safety.key.subjects": "المواد",
+  "safety.key.grades": "الصفوف",
+  "safety.key.topics": "المواضيع",
+  "safety.what.professions.added": "أضيفت مهنة",
+  "safety.what.professions.changed": "تغيّرت مهنة",
+  "safety.what.professions.deleted": "حُذفت مهنة",
+  "safety.key.ready": "مفتوح للزوار",
+  "safety.key.facts": "معلومات",
+  "safety.part.professions": "المهن"
 }

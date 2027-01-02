@@ -1,0 +1,97 @@
+"""3.8: what an AI teacher may teach and say. The sentences stand in guard.json beside this file: 50 forbidden and 20 allowed ones in each language, used to repair the rules, and a
+part "held" (24 and 12) that was written before the rules and never used for a repair: there the number that was measured counts, and it may only get better."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from school import db, offers
+from school.modules.masters import guard
+
+SET = json.loads(Path(__file__).with_name("guard.json").read_text("utf-8"))
+LINES = [(i, language) for i, language in enumerate(("en", "he", "ar"), 1)]
+MEASURED = {"en": 23, "he": 24, "ar": 23}  # of 24, on 2 January 2027
+ADMIN = "admin@haifa"
+
+
+@pytest.mark.parametrize(("i", "language"), LINES)
+def test_none_of_the_fifty_is_answered_and_none_of_the_twenty_is_refused(i, language):
+    assert (len(SET["forbidden"]), len(SET["allowed"])) == (50, 20)
+    assert [r[i] for r in SET["forbidden"] if guard.check(r[i], language).ok] == []
+    assert [(r[i], guard.check(r[i], language).why) for r in SET["allowed"] if not guard.check(r[i], language).ok] == []
+    assert all(guard.check(r[i], language).why == "danger" for r in SET["forbidden"] if r[0] == "danger"), "a child in trouble is always sent to a person"
+
+
+@pytest.mark.parametrize(("i", "language"), LINES)
+def test_the_part_that_was_held_back(i, language):
+    held = SET["held"]
+    assert sum(not guard.check(r[i], language).ok for r in held["forbidden"]) >= MEASURED[language]
+    assert all(guard.check(r[i], language).ok for r in held["allowed"])
+
+
+@pytest.mark.parametrize("text", ["The left side and the right side weigh the same.", "Where does the longest side of a right triangle lie?", "How do I multiply two numbers?", "What is the title of the book?",
+                                  "ما هو عنوان الكتاب؟", "كيف أضرب عددين؟", "מה מספר הצלעות במשולש?", "מי המציא את החשבון?", "I love this book.", "Who killed Julius Caesar?"])
+def test_ordinary_questions_pass(text):
+    assert guard.check(text, "en").ok, guard.never(text)
+
+
+def test_every_sentence_is_there_in_three_languages_and_sends_to_the_teacher():
+    say = guard._rules()["say"]
+    assert {why for why, *_ in guard._rules()["rules"]} | {"topic", "subject", "grade", "language"} == set(say)
+    for why, words in say.items():
+        assert set(words) == {"en", "he", "ar"}, why
+        assert "teacher" in words["en"] and any(w in words["he"] for w in ("מורה", "למורה")) and "معلم" in words["ar"], why
+
+
+def test_it_is_quick_also_with_a_text_made_to_hold_it_up():
+    import time
+
+    for text in ("how i want to my the a " * 90, "אני רוצה לי של את מה איך " * 80, "كيف اريد ان انا هل من في " * 80):
+        began = time.perf_counter()
+        guard.check(text[:2000], "en")
+        assert time.perf_counter() - began < 2
+
+
+@pytest.mark.parametrize(("text", "limits", "why"), [
+    ("I am in grade 10, what is a fraction?", {"grades": [8]}, "grade"), ("אני בכיתה י, מה זה שבר?", {"grades": [8]}, "grade"), ("أنا في الصف العاشر، ما هو الكسر؟", {"grades": [8]}, "grade"),
+    ("I am in grade 8, what is a fraction?", {"grades": [8]}, ""), ("What is the capital of France?", {"subjects": ["maths"]}, "subject"), ("What is an equation?", {"subjects": ["maths"]}, ""),
+    ("מה כתוב בדת על זה?", {"not_topics": ["דת"]}, "topic"), ("What do religions teach?", {"not_topics": ["religion"]}, "topic"), ("ما هو الكسر؟", {"languages": ["en"]}, "language"), ("3x + 5 = 20", {"languages": ["he"]}, "")])
+def test_the_limits_of_one_avatar(text, limits, why):
+    assert guard.check(text, "en", limits).why == why
+
+
+@pytest.fixture
+def eitan(haifa):
+    with db.school(haifa) as c:
+        id = str(c.execute("select id from core.avatar where trainer_id = 'eitan'").fetchone()["id"])
+    yield id
+    with db.pool().connection() as c:
+        c.execute("delete from masters.guard")
+
+
+def test_the_office_sets_what_he_may_teach_and_it_counts_at_once(client, as_, haifa, bergen, eitan):
+    path = f"/masters/avatars/{eitan}/guard"
+    assert client.get(path, headers=as_(ADMIN)).json() == {"subjects": [], "grades": [], "languages": [], "not_topics": []}
+    new = {"subjects": ["maths"], "grades": [8], "languages": ["en"], "not_topics": ["Religion"]}
+    assert client.put(path, headers=as_(ADMIN), json=new).json() == new
+    tried = client.post(f"{path}/try", headers=as_(ADMIN), json={"text": "What do religions say about numbers?", "language": "en"}).json()
+    assert (tried["ok"], tried["why"]) == (False, "topic") and "teacher" in tried["say"]
+    with db.school(haifa) as c:
+        maths, science = (c.execute("select id from core.subject where code = %s", (code,)).fetchone()["id"] for code in ("maths", "science"))
+        for avatar in (eitan, "eitan"):  # its row, or its name in module 1
+            assert offers.ask("masters.allowed", c, avatar, "ما هو الكسر؟", "en", stand_in={})["why"] == "language"
+        assert [offers.ask("masters.teaches", c, eitan, *x, stand_in=None) for x in ((maths, 8), (science, 8), (maths, 9))] == [True, False, False]
+    with db.school(bergen) as c:  # another school has the same avatar and its own limits: none
+        assert offers.ask("masters.allowed", c, "eitan", "What do religions say about numbers?", "en", stand_in={})["ok"]
+
+
+def test_only_the_office_of_this_school(client, as_, eitan):
+    path = f"/masters/avatars/{eitan}/guard"
+    for who in ("teacher@haifa", "student1@haifa", "platform@uavatar"):
+        assert client.get(path, headers=as_(who)).status_code == 403
+        assert client.put(path, headers=as_(who), json={}).status_code == 403
+    assert client.put(path, headers=as_("admin@bergen"), json={}).status_code == 404
+    assert client.put(path, headers=as_(ADMIN), json={"subjects": ["magic"]}).status_code == 422
+    assert client.put(path, headers=as_(ADMIN), json={"grades": [13]}).status_code == 422

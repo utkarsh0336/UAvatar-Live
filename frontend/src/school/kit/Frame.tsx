@@ -89,7 +89,7 @@ export function Frame({ me, mod, mods, change, address, title, leave, main, chil
             <div className="sf-drop__head"><Face name={me.name} size={48} /><h2 className="sf-h2"><bdi>{me.name}</bdi><small dir="auto">{role}</small></h2><Btn kind="ghost" icon="close" label={t("kit.close")} onClick={shut} /></div>
             <Lines>
               <Line icon="users" name={t("kit.account")} href="/people/mine" />
-              {(mod === "um" || mod === "sm" || mod === "te") && <Line icon="book" name={t("kit.guide")} href="/acceptance/guides" />}
+              <Line icon="book" name={t("kit.guide")} href="/acceptance/guides" />
               <Line icon="info" name={t("kit.help")} href={mod === "um" ? "/um/help" : "/home/help"} />
               {mods.filter((m) => m !== mod).map((m) => <Line key={m} icon="sync" name={t("kit.change_to", { to: t(`kit.mod.${m}`) })} onClick={() => (change(m), go(MENU[m][0].path))} />)}
               <div className="sf-drop__own"><Offered name="access.Button" me={me} /></div>

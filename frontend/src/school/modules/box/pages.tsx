@@ -10,6 +10,7 @@ import type { Kept } from "./outbox";
 import { State } from "./State";
 import { asksFor, nextShown, RECENT, stateOf, type Questions, type Shown } from "./view";
 import type { Mode } from "./watch";
+import { WORKS } from "./works";
 import "./box.css";
 
 const KIND: Record<Mode, "good" | "warning" | "bad"> = { online: "good", weak: "warning", offline: "bad" };
@@ -180,17 +181,6 @@ interface Overview {
   rounds: Sync[];
   changes: Change[];
 }
-
-/** What works in which mode (docs/school/papers/MODES.md). The last one: no internet, and a classroom box in the room. */
-const WORKS: { what: string; in: Record<Mode | "box", ["good" | "warning" | "bad" | "info", string]> }[] = [
-  { what: "begin", in: { online: ["good", "works"], weak: ["warning", "slower"], offline: ["bad", "needs_line"], box: ["good", "works"] } },
-  { what: "lesson", in: { online: ["good", "works"], weak: ["good", "works"], offline: ["info", "goes_on"], box: ["good", "works"] } },
-  { what: "voice", in: { online: ["good", "works"], weak: ["good", "works"], offline: ["info", "goes_on"], box: ["good", "works"] } },
-  { what: "answers", in: { online: ["good", "at_once"], weak: ["good", "kept"], offline: ["good", "kept"], box: ["good", "at_once"] } },
-  { what: "ai", in: { online: ["good", "works"], weak: ["warning", "slower"], offline: ["info", "kept"], box: ["info", "prepared_only"] } },
-  { what: "teacher", in: { online: ["info", "prepared"], weak: ["warning", "slower"], offline: ["bad", "needs_line"], box: ["bad", "needs_line"] } },
-  { what: "log", in: { online: ["good", "works"], weak: ["good", "works"], offline: ["warning", "afterwards"], box: ["warning", "afterwards"] } },
-];
 
 /**
  * Has everything arrived? The service knows only what each device has said. So a device that went silent is named, with the time of its last word, and what it holds is

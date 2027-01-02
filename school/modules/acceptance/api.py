@@ -1,14 +1,13 @@
-"""Module 16, first version: what is done of the requirements, and three short guides.
+"""Module 16, first version: what is done of the requirements, and five short guides.
 
 - `GET /acceptance/lines`: the table of all 83 lines of the requirements, read at this moment from the private folder of this PC
   (`lines.md`, kept by the lead). Where the folder or the file is missing (GitHub, another PC, a server) it says so and shows nothing invented.
-- `GET /acceptance/guides/{who}`: the short guide for teachers, the school office or UAvatar's own admin, in the language asked,
+- `GET /acceptance/guides/{who}`: the short guide for teachers, the school office, UAvatar's own admin, students or parents, in the language asked,
   from `docs/school/papers/guides`; English where a language is still missing, and the answer says so. A part of a module that is not in this app
   is left out and stands under "Not there yet" (guide.py).
 
 Who may read the table: only UAvatar's admin, on a PC in practice mode too (the owner's decision of 27 December 2026): it is the owner's
-private list. The guides are for the people they are written for: teachers, the school office and UAvatar's admin. Students, parents and trustees
-have none yet, and the service refuses them.
+private list. Students and parents read their own guide; who works for the school or for UAvatar reads all of them, also to hand them out on paper.
 """
 from __future__ import annotations
 
@@ -30,7 +29,9 @@ from . import table
 router = APIRouter()
 
 GUIDES = REPO / "docs/school/papers/guides"
-Who = Literal["teacher", "office", "admin"]
+Who = Literal["teacher", "office", "admin", "student", "parents"]
+STAFF = ("platform_admin", "school_admin", "teacher")
+OWN = {"student": "student", "guardian": "parents"}  # the one guide of who does not work for the school
 State = Literal["works", "first", "practice", "open", "unknown"]
 
 
@@ -87,7 +88,9 @@ def lines(me: Person = need("platform_admin")) -> Lines:
 
 
 @router.get("/guides/{who}")
-def guide(who: Who, language: Language | None = None, me: Person = need("platform_admin", "school_admin", "teacher")) -> Guide:
+def guide(who: Who, language: Language | None = None, me: Person = need(*STAFF, *OWN)) -> Guide:
+    if not me.is_a(*STAFF) and who not in {OWN[role] for role in me.roles if role in OWN}:
+        raise Refused(403, "This guide is for somebody else.", code="no_right")
     asked = language or (me.language if me.language in CODES else FIRST)
     for code in dict.fromkeys([asked, "en"]):
         path = GUIDES / f"{who}.{code}.md"

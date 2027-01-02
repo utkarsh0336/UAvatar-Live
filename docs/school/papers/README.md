@@ -2,7 +2,7 @@
 
 Architecture, guides and the list of licences, written by module 16. Prices, offers, contracts and the requirements PDF are not here: the repository is public.
 
-- `guides/`: short guides for teachers (`teacher`), the school office (`office`) and UAvatar's admin (`admin`), each in English, Hebrew and Arabic (`<who>.<language>.md`). First version of 27 December 2026; the app shows them on the page "Guides".
+- `guides/`: short guides for teachers (`teacher`), the school office (`office`), UAvatar's admin (`admin`), students (`student`) and parents (`parents`), each in English, Hebrew and Arabic (`<who>.<language>.md`). First version of 27 December 2026, students and parents of 2 January 2027; the app shows them on the page "Guides", to students and parents only their own. The Hebrew and Arabic ones were read by no native speaker yet.
 - `MODES.md`: what works online, on a weak line and offline. `OFFLINE-TEST.md`: how the plug was pulled by program, and the numbers.
 - `LANGUAGES.md`: English, Hebrew and Arabic: what there is, what is missing, what the native readers do, how the ear is measured.
 - `ACCESSIBILITY.md`: keyboard, screen reader, contrast, 400 % zoom and large text: what was checked by program, what was repaired, what is open, and what only people can say.
@@ -20,4 +20,4 @@ How a guide is written, so that it stays true by itself:
 - The last part of each guide is "Not there yet". What is practice has a part of its own before it.
 - The three languages have the same steps in the same order.
 
-The tests of module 16 check all of this, and also that every page in the menu of a grown-up stands in a guide: `python -m school test acceptance`.
+The tests of module 16 check all of this, and also that every page in the menu of a person stands in the guide of this person: `python -m school test acceptance`.

@@ -98,7 +98,7 @@ def test_only_our_admin_sees_the_table(client, as_, private):
 
 
 GUIDES = REPO / "docs/school/papers/guides"
-WHO, CODES = ("teacher", "office", "admin"), ("en", "he", "ar")
+WHO, CODES = ("teacher", "office", "admin", "student", "parents"), ("en", "he", "ar")
 LINK = re.compile(r"\[([^\]]+)\]\(#(/[^)]*)\)")
 PAGE = re.compile(r'\{ path: "([^"]+)", title: "([^"]+)", (.*)')
 
@@ -152,12 +152,12 @@ def test_a_guide_names_only_pages_that_are_there_and_by_their_name_in_the_menu(c
 
 
 def test_every_page_of_the_menu_stands_in_a_guide():
-    """What a grown-up finds in the menu (kit/menu.ts) has a line in the guide of this role. Students and parents have no guide yet."""
+    """What a person finds in the menu (kit/menu.ts) has a line in the guide of this role."""
     menu = (REPO / "frontend/src/school/kit/menu.ts").read_text(encoding="utf-8")
-    for mod, who in {"um": "admin", "sm": "office", "te": "teacher"}.items():
+    for mod, who in {"um": "admin", "sm": "office", "te": "teacher", "st": "student", "fa": "parents"}.items():
         tabs = re.findall(r'path: "([^"]+)"', re.search(rf"^  {mod}: \[\n(.*?)^  \],", menu, re.S | re.M)[1])
         named = {path for _, path in LINK.findall(_guide(who, "en"))}
-        assert len(tabs) > 5 and not set(tabs) - named, f"in the menu, but not in {who}.en.md: {sorted(set(tabs) - named)}"
+        assert len(tabs) > 3 and not set(tabs) - named, f"in the menu, but not in {who}.en.md: {sorted(set(tabs) - named)}"
 
 
 @pytest.mark.parametrize("code", CODES)
@@ -221,10 +221,16 @@ def test_a_missing_language_falls_back_to_english_and_says_so(client, as_, tmp_p
     assert gone.status_code == 404 and gone.json()["code"] == "no_guide"
 
 
-def test_guides_are_for_adults_of_the_school_and_nothing_else(client, as_):
-    for who in ("student1@haifa", "parent@haifa"):
-        assert client.get("/acceptance/guides/teacher", headers=as_(who)).status_code == 403, who
-    assert client.get("/acceptance/guides/student", headers=as_("teacher@haifa")).status_code == 422
+def test_students_and_parents_read_their_own_guide_and_staff_read_all(client, as_):
+    """Who works for the school hands the guides of students and parents out on paper; nobody else needs the guide of another role."""
+    may = {"student1@haifa": {"student"}, "parent@haifa": {"parents"}, "teacher@haifa": set(WHO), "admin@haifa": set(WHO), "platform@uavatar": set(WHO)}
+    for person, guides in may.items():
+        for who in WHO:
+            got = client.get(f"/acceptance/guides/{who}?language=en", headers=as_(person))
+            assert got.status_code == (200 if who in guides else 403), (person, who)
+            assert got.status_code == 403 or got.json()["text"].startswith("# Guide for"), who
+    assert client.get("/acceptance/guides/student").status_code == 401
+    assert client.get("/acceptance/guides/trustee", headers=as_("teacher@haifa")).status_code == 422
     assert client.get("/acceptance/guides/teacher?language=de", headers=as_("teacher@haifa")).status_code == 422
     assert client.get("/acceptance/guides/..%2F..%2Fsettings", headers=as_("teacher@haifa")).status_code in (404, 422)
 

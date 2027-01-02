@@ -547,5 +547,14 @@
   "te.live.type": "הקלדה",
   "te.live.type_title": "כתיבה על הלוח",
   "te.live.type_line": "שורה אחת",
-  "te.live.type_put": "להעלות על הלוח"
+  "te.live.type_put": "להעלות על הלוח",
+  "te.assistant.notes": "הערות של {name}",
+  "te.assistant.mistake": "ל-{n} תלמידים יש אותה טעות",
+  "te.assistant.question": "שאלה פתוחה של {n}",
+  "te.assistant.sub": "הוא מדבר רק כשמעבירים לו את רשות הדיבור. אין שמות.",
+  "te.assistant.sub_text": "המילים שלו מופיעות על המסך הגדול, בלי קול. אין שמות.",
+  "te.assistant.ai": "עוזר בינה מלאכותית",
+  "te.assistant.would": "הוא יאמר",
+  "te.assistant.hand": "העברת רשות הדיבור",
+  "te.assistant.speaks": "{name} מדבר אל הכיתה"
 }

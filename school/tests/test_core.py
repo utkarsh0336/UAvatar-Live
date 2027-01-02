@@ -21,6 +21,7 @@ NO_SCHOOL |= {"links.client"}  # module 11: UAvatar's own entry at Google and at
 NO_SCHOOL |= {"core.platform_audit"}  # what the people of UAvatar itself did: they belong to no school (events.audit)
 NO_SCHOOL |= {"licences.plan", "licences.counter"}  # module 12: UAvatar's plans and the counter of its invoice numbers belong to no school. Only school_platform writes them; a school reads only the plans of its own licences
 NO_SCHOOL |= {f"knowledge.{t}" for t in ("book", "passage", "kset", "set_book", "attached")}  # module 4: UAvatar's own knowledge base. Only the role school_knowledge writes; a school reads approved rows, never another school's (owner_school), through row level security
+NO_SCHOOL |= {"professions.profession"}  # module 13: a profession by settings belongs to UAvatar and holds nobody's data (13.7); a visitor only reads those that are ready (policy)
 NO_SCHOOL |= {"professions.visit"}  # module 13: the demo class of a visitor has no school and no person (13.6); only the role school_visitor of the open calls writes it, totals only
 NO_SCHOOL |= {f"machines.{t}" for t in ("state", "day", "alarm", "taken_in")}  # module 15: the servers, GPUs and alarms of UAvatar itself. Only the role school_machines reads them; a school has no right on them at all (school/modules/machines/tests)
 NO_SCHOOL |= {"safety.platform_keep", "safety.platform_refused", "safety.platform_log_end"}  # module 14: UAvatar's own numbers of days, refused calls and the end of its log; only school_platform reads them

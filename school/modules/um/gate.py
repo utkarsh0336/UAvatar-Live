@@ -31,7 +31,7 @@ OF = {"school_admin": "sm", "teacher": "te", "student": "st"}
 # What is not named here (the start page, texts, the own account) is for everybody. The longest beginning counts.
 CALLS: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
     ("/licences", ("plans",), ("dash", "schools")), ("/people/schools", ("schools",), ("dash", "plans")), ("/um/schools", ("schools",), ("dash", "plans", "langs", "users")), ("/um/asks", ("schools",), ()), ("/um/helps", ("schools",), ("dash",)),
-    ("/um/staff", ("users",), ()), ("/um/access", ("users",), ()), ("/um/languages", ("langs",), ()), ("/um/ai", ("ai",), ()), ("/studio", ("avatar",), ("ai",)),
+    ("/um/staff", ("users",), ()), ("/um/access", ("users",), ()), ("/um/languages", ("langs",), ()), ("/um/ai", ("ai",), ()), ("/studio", ("avatar",), ("ai",)), ("/professions/own", ("avatar",), ("ai",)),
     ("/knowledge/admin/try", ("know", "ai"), ()), ("/knowledge/admin", ("know",), ("ai",)), ("/links", ("links",), ()), ("/machines", ("health",), ("dash", "ai")), ("/acceptance", ("health",), ()), ("/online", ("health",), ("dash",)),
     ("/safety/copies", ("health",), ("dash", "audit")), ("/safety/map", TABS["um"], ()), ("/safety", ("audit",), ("health",)),
 ]
