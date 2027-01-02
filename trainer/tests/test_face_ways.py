@@ -80,7 +80,7 @@ class Ways(unittest.TestCase):
         Made.breaks = ("all",)
         calls = []
         with mock.patch.object(sys, "argv", ["server.py", str(self.model), str(self.root), "--port", "8803", "--fast", "all"]), mock.patch.object(self.server.subprocess, "call", lambda c: calls.append(c) or 0), \
-                mock.patch.object(self.server.os, "name", "nt"), self.assertRaises(SystemExit):
+                mock.patch.object(self.server, "WINDOWS", True), self.assertRaises(SystemExit):
             self.server.loaded(self.server.words())
         with mock.patch.object(sys, "argv", calls[0][3:]):
             v = self.server.words()
@@ -98,7 +98,7 @@ class Ways(unittest.TestCase):
 
     def test_on_a_rented_machine_it_begins_again_in_the_same_process_with_an_empty_card(self) -> None:
         done = []
-        with mock.patch.object(self.server.os, "name", "posix"), mock.patch.object(self.server.os, "closerange", lambda *a: done.append("lines")), mock.patch.object(sys, "argv", ["server.py", "a", "b", "--why", "old", "--kept", "k"]), \
+        with mock.patch.object(self.server, "WINDOWS", False), mock.patch.object(self.server.os, "closerange", lambda *a: done.append("lines")), mock.patch.object(sys, "argv", ["server.py", "a", "b", "--why", "old", "--kept", "k"]), \
                 mock.patch.object(self.server.os, "execv", lambda program, call: done.append(call)):
             self.server.begin_again("", "new")
         self.assertEqual(done[0], "lines")

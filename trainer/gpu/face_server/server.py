@@ -43,6 +43,7 @@ from engine import SIDE, STEP, Drawn, FlashHead
 from PIL import Image
 
 MOST = 32 << 20  # bytes of one message
+WINDOWS = os.name == "nt"
 
 
 def log(say: str) -> None:
@@ -228,7 +229,7 @@ def begin_again(way: str, why: str) -> None:
         skip = not skip and w in ("--fast", "--why")
     call = [sys.executable, "-X", "utf8", os.path.abspath(__file__), *words, "--fast", way or "slow", "--why", why]
     sys.stdout.flush()
-    if os.name == "nt":  # no exec there, and no card that is large enough: only so that it ends in an order
+    if WINDOWS:  # no exec there, and no card that is large enough: only so that it ends in an order
         sys.exit(subprocess.call(call))
     os.closerange(3, 4096)  # also the lines to the card
     os.execv(call[0], call)

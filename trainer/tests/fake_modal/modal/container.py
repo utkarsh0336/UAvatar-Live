@@ -46,6 +46,7 @@ def main() -> None:
         for n, port in enumerate(app.PORTS):
             app.PORTS[port] = _free()
         app.programs = lambda: {part: ([sys.executable, "-X", "utf8", str(Path(call["file"]).parents[2] / "trainer/tests/drawn_call.py"), part, str(port)], "READY") for part, port in app.PORTS.items()}
+    os.environ["UAV_JOBS"] = str(room / "jobs")  # a container has a disk of its own
     app.work.mount = room / "work"
     app.work.mount.mkdir()
     app.work.reload()
@@ -79,16 +80,20 @@ def _free(many: int = 1) -> int:
                 s.close()
 
 
+FIRST = 18.0  # seconds more until somebody comes for the first time
+
+
 def _serve(thing) -> None:
     """A class with an address: what begins, begins; then its address answers, only with the proxy token. It ends with its app, with the program that asked for it, or two
-    seconds after the last connection (scaledown_window)."""
+    seconds after the last connection (scaledown_window). Before the first one it waits longer: whoever asked for it looks again only every few seconds, and where a closed
+    door says no at once (Linux) the container was gone before the second look."""
     import uvicorn
 
     def all_(word: str) -> None:
         for f in [getattr(thing, n) for n in dir(type(thing)) if getattr(getattr(type(thing), n), "at_modal", "") == word]:
             f()
 
-    now = {"open": 0, "since": time.monotonic()}
+    now = {"open": 0, "since": time.monotonic() + FIRST}
     answers, port = thing.address(), _free()
 
     async def door(scope, receive, send) -> None:

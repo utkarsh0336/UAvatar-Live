@@ -239,7 +239,7 @@ def _jobs(run: str, deadline: float) -> dict:
             if missing := [other for other in needs.values() if not (root / "done" / other).is_file()]:  # b: to_class_1 ran without the turn of to_board_1, and ffmpeg broke
                 said[job.name] = f"not begun: it is {missing[0].split('/')[0]} backwards, and that clip was not made"
                 continue
-            here = Path("/tmp/jobs") / job.name
+            here = Path(os.environ.get("UAV_JOBS") or "/tmp/jobs") / job.name  # the tests run many of these containers on one PC
             shutil.rmtree(here, ignore_errors=True)
             shutil.copytree(job, here)
             for name, other in needs.items():  # a turn that the job before made: this one is the same backwards
