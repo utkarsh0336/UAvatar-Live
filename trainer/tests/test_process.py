@@ -103,3 +103,10 @@ class TheCommand(unittest.TestCase):
             command.attempt(Path(sys.executable))
             self.assertEqual(found, [(True, {"avatars/eitan/avatar.json": "as he came", "avatars/eitan/photos/head_front.png": "a photo", "avatars/eitan/photos/kit.json/x.png": "deep"})])
             self.assertEqual(files(Path(folder) / "avatars/eitan"), mine)
+
+
+class TheNotesAtGitHub(unittest.TestCase):
+    def test_a_class_that_failed_is_named_with_its_test_and_its_reason(self) -> None:
+        said = "F.\nE       AssertionError: 1 != 2, 50%\nE         more\nFAILED trainer/tests/test_x.py::Some::test_that - AssertionError: 1 != 2\n1 failed, 1 passed in 2 s"
+        self.assertEqual(command.note("test_x", "Some", said), "::error title=test_x Some test_that::AssertionError: 1 != 2, 50%25%0Amore")
+        self.assertEqual(command.note("test_x", "Some", "it fell down\nwithout a word"), "::error title=test_x Some ::it fell down%0Awithout a word")

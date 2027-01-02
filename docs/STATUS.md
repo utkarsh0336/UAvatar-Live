@@ -4,6 +4,13 @@ Start of every session, on both devices: [worklog/START-HERE.md](../worklog/STAR
 
 The module Avatar Trainer (photos in, a teacher at a smart board out) has its own status: [avatar-trainer/STATUS.md](avatar-trainer/STATUS.md).
 
+## 2027-01-02: he listens while you speak, four languages, and the rest of the education plan
+- **The calls (Nancy, Jarvis), Sofia and the teacher** answer in the face during a sentence, stop at an interruption, wait for a thought and talk English, Hindi, Hebrew and Spanish. All behind switches that are off; off is as before, byte for byte. Row by row, with what fails: [STRICT_INTERACTION.md](STRICT_INTERACTION.md). No person was heard, no card was used, nothing of it is on the live site.
+- **The education module:** accessibility in three languages by program, the teacher's evening page, online classes at the door (LiveKit itself is not loaded), what each avatar may teach and say, a profession by settings, an assistant for common mistakes, guides for students and parents, a test for every finished point of the requirements. State of each module: `docs/school/status`.
+- **Ready for a rented card, never run there:** one command with a hard end and a limit, [GPU-RUNBOOK.md](GPU-RUNBOOK.md).
+- **The first page of the website** has three modules: Sales with Nancy, Education with Eitan, Training with Jarvis. In `main`, not on the live site.
+- Open and by whom: [log](../worklog/2027-01-02.md).
+
 ## 2026-12-31, night: the owner's design is the education module
 - On the owner's word of 21:07 the pages from Claude Design are built into `school/` and `frontend/src/school`: UMaster, School Master, Teacher and Student with one frame, the class as a full-screen video call. They read the real service with practice data. What is where, what is practice, what is missing, what was not tried: [M22](school/status/M22.md); the day: [log](../worklog/2026-12-31.md).
 - The button "Sign In for Education Module" of the website opens it on this PC. Online it leads nowhere yet: the education module is on no server.

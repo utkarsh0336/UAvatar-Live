@@ -29,7 +29,17 @@ If LiveKit is away or sends no picture for 4 seconds, every page takes the own l
 | The line of one student | only this student waits; the page comes back at the right second | nothing |
 | LiveKit | the own line | `docker compose ... logs line` |
 
-**Numbers so far** (2 January 2027, one PC, a stand-in face and invented money; not a proof for a server). The trial of 30 students for 20 minutes is **not passed yet**: it stopped itself after about 8 minutes, because the PC had less than 1.5 GB of free memory. Until then: 30 students, 10,171 calls, no mistake, middle 19 ms, 95 of 100 within 113 ms; the service used a third of one processor and 205 MB; his pictures were roughly 30 megabits a second for the 30 screens together. The line of one student was back after 0.6 s, and his face 0.1 s after a new card was there. Only in short trials with 3 to 6 students: the avatar's service died (his face 0.8 s after it ran again), the limit of money (16.5 s after it was raised), the service of the school was killed (lines and face after 4 to 12 s, the lesson 0.01 s off), and a second class after the first. The minutes that a real card needs to start are in none of these numbers. Again: `python -m school.load --students 30 --minutes 20 --face --accidents --then 30` (about 24 minutes, at least 4 GB free, nothing else running; it ends with 0 only when everything was good).
+**Numbers** (2 January 2027, 13:58 IST, one PC with 32 GB, a stand-in face and invented money; not a proof for a server). 30 students, a lesson of 20 minutes, then a second class of 30: **passed**. 31,153 calls, middle 5 ms, 95 of 100 within 23 ms; 3 were refused in the 4 seconds in which the service itself lay dead. The service used 0.15 of a processor in the middle and 238 MB; his pictures were 35 megabits a second for the 30 screens together. Five accidents, and after each the lesson was 0 s off and no screen was lost:
+
+| Minute | What happened | Lines back after | His face back after |
+| ---: | --- | ---: | ---: |
+| 3.4 | the line of one student broke | 0.6 s | 0.6 s |
+| 6.7 | the rented card was gone (the next stand-in was there at once) | stayed | 0.1 s |
+| 10.0 | the avatar's service was killed | stayed | 1.6 s |
+| 13.4 | the money for faces was used up, then the limit was raised | stayed | 16.2 s |
+| 16.7 | the school's service was killed | 4.0 s | 4.0 s |
+
+The minutes that a real card needs to start are in none of these numbers. An earlier try the same morning stopped itself after 8 minutes, because other work had left the PC less than 1.5 GB of memory. Again: `python -m school.load --students 30 --minutes 20 --face --accidents --then 30` (about 24 minutes, at least 4 GB free, nothing else running; it ends with 0 only when everything was good).
 
 **What has to be loaded for LiveKit** (from memory, none of it checked here; all free, Apache-2.0 if not said): the server `livekit/livekit-server` 1.9 (container, about 60 MB, Docker Hub); `livekit-client` 2 for the browser (npm, about 0.5 MB, its file goes to `frontend/public/livekit/livekit-client.esm.mjs`); `livekit` 1 for Python (PyPI, about 15 MB) and `Pillow` 12 (PyPI, about 7 MB, MIT-CMU) in `school/requirements.txt`. Then, before any class: compare `livekit.yaml`, the passes and the calls with this version, and see one picture on a phone in a strict network. There is no TURN: behind a firewall that lets only port 443 out, a page stays on the own line.
 

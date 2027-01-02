@@ -24,7 +24,7 @@ Two numbers: in the middle, and 95 of 100 were quicker.
 | From the teacher's button to every screen | within 500 ms | 30 students: 34 and 78 ms. 300 students: 1.7 and 7.3 s on one copy, 0.5 and 2.3 s on two, each measured once | the same |
 | The start page | within 1 s | its largest call: 72 and 114 ms with 30 students. A whole page in a browser: not measured | the same |
 | Signing in | within 3 s | 1.2 and 1.7 s with the lighter passwords of a PC. With the settings of a server and 60 people within 20 s: 12.9 and 24.8 s, **too slow here**. On a server: not measured | the same |
-| Students at once in one class | 30 | 30, nothing wrong in 3,499 calls | the same |
+| Students at once in one class | 30 | 30, nothing wrong in 3,499 calls. Online for 20 minutes with five accidents: nothing lost, 3 of 31,153 calls refused while the service lay dead | 1 Jan 2027, laptop; 2 Jan 2027, desktop, [ONLINE.md](ONLINE.md) |
 | Students at once in all | not decided | 300 in ten classes: everything arrived, too slow on one laptop. 1,000: not tried | the same |
 
 ## Safety of the work

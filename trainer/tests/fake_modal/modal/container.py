@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import random
 import socket
 import subprocess
 import sys
@@ -35,7 +36,7 @@ def main() -> None:
         del os.environ[name]
     name = Path(call["file"]).stem
     if call.get("cls"):
-        os.environ["UAV_CLASS_PORT"] = str(_free_pair())
+        os.environ["UAV_CLASS_PORT"] = str(_free(2))
     spec = importlib.util.spec_from_file_location(name, call["file"])
     app = importlib.util.module_from_spec(spec)
     sys.modules[name] = app
@@ -43,7 +44,7 @@ def main() -> None:
     if name == "live_app":  # the call of Nancy and Jarvis: its Volume is named otherwise, and its three programs have stand-ins
         app.work, app.BIG, app.HOME = app.volume, room / "work", room
         for n, port in enumerate(app.PORTS):
-            app.PORTS[port] = _free_port()
+            app.PORTS[port] = _free()
         app.programs = lambda: {part: ([sys.executable, "-X", "utf8", str(Path(call["file"]).parents[2] / "trainer/tests/drawn_call.py"), part, str(port)], "READY") for part, port in app.PORTS.items()}
     app.work.mount = room / "work"
     app.work.mount.mkdir()
@@ -61,22 +62,21 @@ def main() -> None:
     os._exit(0)
 
 
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def _free_pair() -> int:
-    """A free port with a free one behind it: the face, and the voice beside it."""
+def _free(many: int = 1) -> int:
+    """A free port with as many free ones behind it as are asked for. Not one that the system gives out by itself (Windows from 49152, Linux from 32768): it hands these
+    out one after the other, so the port behind a free one went to the next test that ran beside this one, before the voice could take it."""
     while True:
-        first = _free_port()
-        with socket.socket() as s:
-            try:
-                s.bind(("127.0.0.1", first + 1))
-                return first
-            except OSError:
-                pass
+        first = random.randrange(20000, 32000)
+        doors = [socket.socket() for _ in range(many)]
+        try:
+            for n, s in enumerate(doors):
+                s.bind(("127.0.0.1", first + n))
+            return first
+        except OSError:
+            pass
+        finally:
+            for s in doors:
+                s.close()
 
 
 def _serve(thing) -> None:
@@ -89,7 +89,7 @@ def _serve(thing) -> None:
             f()
 
     now = {"open": 0, "since": time.monotonic()}
-    answers, port = thing.address(), _free_port()
+    answers, port = thing.address(), _free()
 
     async def door(scope, receive, send) -> None:
         if scope["type"] == "lifespan":

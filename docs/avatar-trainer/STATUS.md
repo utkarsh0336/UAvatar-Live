@@ -2,6 +2,8 @@
 
 Read this first in every session. Keep it short: facts, not stories. Newest on top.
 
+**2 January 2027:** the teacher listens, stops and talks four languages (`TRAINER_INTERACTION`, off), and everything for the card is one list of commands ([FIRST-RUN.md](FIRST-RUN.md), [GPU-RUNBOOK.md](../GPU-RUNBOOK.md)): tried with stand-ins only. Online classes (prompt 17) are built at the door of the school, without LiveKit. Nothing was started on a card.
+
 **Next prompt:** 14 goes on, on the laptop. Of the owner's yes of 27 December 2026 one more round of clips and one recording of his talk are left; only the lead session starts them, and nothing runs on the rented card now. The big work on the desktop's own card (prompt 18, the rest of the queue) waits for the desktop's turn. Prompts 15 to 17 never start without a new yes of the owner, with a place and a limit in rupees.
 
 | Prompt | State | Tried on | Evidence |

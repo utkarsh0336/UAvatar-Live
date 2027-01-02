@@ -482,3 +482,14 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 - [x] Guides for teachers, office and admin name the new pages, in three languages.
 - [ ] What stands under "Not there yet" and "Not tried" in [M22](docs/school/status/M22.md).
 - [ ] The education module on a server: only on the owner's word.
+
+## He listens while you speak, in four languages (2 January 2027; [STRICT_INTERACTION.md](docs/STRICT_INTERACTION.md))
+
+- [x] The logic of L01 to L09 and P01 to P10 for Nancy, Jarvis, Sofia and the teacher, behind switches that are off.
+- [x] The one run on a rented card as one command, tried with stand-ins.
+- [ ] L05: silent within 250 ms (p95). Here 0.74 s and more.
+- [ ] The ear for Hindi, Hebrew and Spanish quick enough for a talk: only possible on a card, not measured.
+- [ ] Calls for help in new words, with a real language model behind the rules.
+- [ ] The run on the card: place, minutes and limit from the owner.
+- [ ] Real people: an interruption, an echo, each language by somebody who speaks it.
+- [ ] Nancy's signed consent, and the yes to move her picture while she listens.

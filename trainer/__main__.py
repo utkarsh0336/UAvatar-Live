@@ -86,6 +86,15 @@ def as_it_came(folder: str, names: list[str]) -> list[str]:
     return [name for name in names if Path(folder).name == "eitan" and name not in ("avatar.json", "kit.json", "photos", "voices", "cutouts")]
 
 
+def note(file: str, name: str, said: str) -> str:
+    """One line for a class of tests that failed, in the form that GitHub shows beside the run: its log opens only for somebody who is signed in, these notes for everybody."""
+    lines = said.splitlines()
+    failed = [x.removeprefix("FAILED ").split(" - ")[0].split("::")[-1] for x in lines if x.startswith(("FAILED ", "ERROR "))]
+    why = [x[1:].strip() for x in lines if x.startswith("E  ")][:12] or lines[-3:]
+    safe = lambda text: text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+    return f"::error title={safe(f'{file} {name} ' + ' '.join(failed[:4])).replace(':', ' ').replace(',', ' ')}::{safe(chr(10).join(why)[:1500])}"
+
+
 def tests(exe: Path, more: list[str]) -> int:
     """Every class with tests is a program of its own, and as many run at the same time as this PC has processors. The one that counts seconds runs first, alone."""
     run, how = [exe, "-m", "pytest", "-q", "-p", "no:cacheprovider"], {"cwd": REPO, "env": os.environ | UTF8}
@@ -106,6 +115,8 @@ def tests(exe: Path, more: list[str]) -> int:
         for (file, name), end in zip(some, ends):
             said, worst = end.stdout.strip(), max(worst, end.returncode)
             print(f"{file.stem} {name}: {said.splitlines()[-1]}" if not end.returncode else said, flush=True)
+            if end.returncode and os.environ.get("GITHUB_ACTIONS"):
+                print(note(file.stem, name, said), flush=True)
         return worst
 
     worst = told(timed, map(one, timed))
