@@ -133,7 +133,7 @@ First sound on this PC with other work beside it, middle of 8 sentences, best of
 
 ## Private files (never in git)
 
-`Documents/UAvatar-private/live-avatars/faces/<avatar>/`: `jarvis-face.bin`, `nancy-face.bin`. The page looks for them in `frontend/public/local-media/`. A build of the site copies that folder, so **take `nancy-face.bin` out before any build for a server** until the owner has her signed consent for her portrait.
+`Documents/UAvatar-private/live-avatars/faces/<avatar>/`: `jarvis-face.bin`, `nancy-face.bin`. The page looks for them in `frontend/public/local-media/`. A build of the site copies that folder, so **`nancy-face.bin` goes to a server only with the owner's word for the live site** (the owner's word of 2 January 2027: her picture is made by AI, and the file says so itself, so no consent form is needed).
 
 ## Tools
 

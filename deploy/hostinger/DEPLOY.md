@@ -199,7 +199,7 @@ getent passwd 10001 || { groupadd --gid 10001 uavatar-app && useradd --uid 10001
 install -d -m 755 /srv/uavatar-live/private/knowledge /srv/uavatar-live/private/knowledge/spm      # then copy cards.json into spm/, mode 644
 install -d -o 10001 -g 10001 -m 700 /srv/uavatar-live/private/calls /srv/uavatar-live/private/live-gpu
 ```
-The picture of Jarvis goes to `private/media/jarvis.jpg`, mode 644, beside Nancy's; his moving face to `private/media/jarvis-face.bin`. **`nancy-face.bin` does not go there** without her signed consent; without it the page shows her photo until the live picture comes.
+The picture of Jarvis goes to `private/media/jarvis.jpg`, mode 644, beside Nancy's; his moving face to `private/media/jarvis-face.bin`. **`nancy-face.bin` goes there only with the owner's word for the live site** (the owner's word of 2 January 2027: her picture is made by AI, and the file says so itself); without it the page shows her photo until the live picture comes.
 
 Since 31 December 2026 also the folder of the kept voice, before the trial (compose.yml names it; the sentences of the cards from another computer with the same `cards.json` may be copied in, then the server makes none of them):
 ```bash

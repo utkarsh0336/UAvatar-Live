@@ -15,6 +15,7 @@ import tempfile
 import time
 import types
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -26,6 +27,9 @@ from .helper import Folder, drawn
 from .modal_here import ModalHere
 
 KNOWN = {"first": 0.4, "batch": 0.9, "stop": 0.12, "lag": 2, "ear": 0.1}
+
+
+REAL = mock.patch.dict(call_try.WHO, nancy=replace(call_try.WHO["nancy"], real=True))  # as if Nancy were somebody's likeness: what then needs a signed paper
 
 
 class AtModal(ModalHere, Folder):
@@ -118,7 +122,7 @@ class AtModal(ModalHere, Folder):
         with mock.patch.dict(os.environ, FAKE_CALL=json.dumps(KNOWN | {"dies": 4})):
             entry = call_try.step(lambda _: None, ("jarvis",))[0]
         said = self.measured()
-        self.assertEqual(list(said["blocks"]), ["jarvis/face"])
+        self.assertEqual(list(said["blocks"]), ["jarvis/face"], f"it ended before its first numbers: {said['problem']}")
         self.assertTrue(said["problem"])
         self.assertEqual((self.working(), entry["nothing_runs"], len(self.calls())), ([], True, 1))
 
@@ -160,7 +164,8 @@ class AtModal(ModalHere, Folder):
         self.assertGreater(b["late"], 0, "and a card that is too slow is seen: 28 pictures in 1.5 s")
         self.assertAlmostEqual(b["interval_speaking"]["most"], 1.5 - 27 / 25, delta=0.15)
 
-    def test_nancy_only_with_her_signed_paper(self) -> None:
+    @REAL
+    def test_a_real_person_only_with_her_signed_paper(self) -> None:
         for paper in (None, {"allows": ["generated video"]}, {"paper": "gone.pdf"}, {"signed": ""}):
             if paper is not None:
                 self.signed(**paper)
@@ -241,6 +246,7 @@ class TheNumbers(unittest.TestCase):
         mouth = np.stack([g[48:78, 28:68] for g in greys]).astype(np.float32)
         self.assertEqual(call_try.lips_lag(call_try.opening(mouth), sound), 80)
 
+    @REAL
     def test_the_table_lowers_no_target(self) -> None:
         fine = {"n": 20, "p50": 0.1, "p95": 0.2, "most": 0.3}
         names = {name: dict(fine) for name, *_ in call_try.ROWS if not name.startswith("page_")} | {"lips": {"n": 20, "p50": 40, "p95": 120, "most": 120}}
@@ -272,6 +278,7 @@ class TheNumbers(unittest.TestCase):
         with self.assertRaises(cloud.Refused):
             call_try.table(said | {"stand_in": True})
 
+    @REAL
     def test_a_try_that_did_not_stop_him_is_no_missing_number(self) -> None:
         """The page writes it as "stopped": false and no time. Without it the row of the silence would look better than it is."""
         rows = [{"page_onset_to_picture": 0.1, "page_onset_to_silence": 0.1, "stopped": True}] * 3 + [{"page_onset_to_picture": 0.1, "stopped": False}, {"page_onset_to_picture": 0.1}]
@@ -398,6 +405,10 @@ class TheNumbers(unittest.TestCase):
             old["page_tries"] = 0
             work._pages()
             self.assertEqual((old["page_tries"], old["numbers"]["page_lips"]["n"], "page_problem" in old), (2, 2, False))
+
+    def test_nobody_of_the_three_is_a_real_person(self) -> None:
+        with mock.patch.dict(os.environ, TRAINER_CONSENT="nowhere"):
+            self.assertEqual([call_try.consent(w) for w in call_try.WHO], ["", "", ""], "pictures made by AI need no paper")
 
     def test_no_card_when_only_an_ear_without_a_yes_is_left(self) -> None:
         with mock.patch.multiple(call_try, measured=lambda: {"blocks": {f"jarvis/{w}": {} for w in call_try.WAYS}}, ears_to_hear=lambda _: list(call_try.EARS[1:2]), more_to_do=lambda _: [], pages_to_do=lambda *_: [],

@@ -96,7 +96,7 @@ class Way:
             sizes |= {f"{m.folder}/{name}": f["size"] for name, f in files.items()} | ({f"{m.folder}/code/README.md": 10} if m.code else {})
         (self.modal.home / "sizes.json").write_text(json.dumps({"uavatar-models": sizes}), "utf-8")
         calls = self.modal.home / f"volumes/{call_try.VOLUME}"
-        for name in ("face/Model_Pro/x", "face/VAE_Wan/x", "ear/model.safetensors", "speech/whisper/large-v3-turbo/x", "speech/whisper/small/model.bin", "speech/whisper/small.en/model.bin", "speech/kokoro/kokoro-v1.0.onnx", "portraits/eitan/portrait.png"):
+        for name in ("face/Model_Pro/x", "face/VAE_Wan/x", "ear/model.safetensors", "speech/whisper/large-v3-turbo/x", "speech/whisper/small/model.bin", "speech/whisper/small.en/model.bin", "speech/kokoro/kokoro-v1.0.onnx", "portraits/eitan/portrait.png", "portraits/nancy/portrait.png"):
             (calls / name).parent.mkdir(parents=True, exist_ok=True)
             (calls / name).write_bytes(b"made up")
         for name in ("small", "small.en"):  # never the real copies of this PC: each made-up container would copy a gigabyte

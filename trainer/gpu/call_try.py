@@ -102,11 +102,12 @@ class Who:
     name: str
     folder: str  # of the portrait on the Volume
     voice: str  # of the worker
-    real: bool = False  # a picture of a real person: only with the signed paper
+    real: bool = False  # a picture of a real person: only with the signed paper. None of the three is one today
     of_trainer: str = ""  # the avatar of the trainer whose photo is taken
 
 
-WHO = {"nancy": Who("Nancy", "nancy", "af_heart", real=True), "jarvis": Who("Jarvis", "eitan", "am_fenrir"), "eitan": Who("Eitan", "teacher-eitan", "am_michael", of_trainer="eitan")}
+# Nancy counted as a real person until 2 January 2027. The owner says that her picture is made by AI, and the file says so itself (the mark of its maker, C2PA: created, by AI, no picture it came from)
+WHO = {"nancy": Who("Nancy", "nancy", "af_heart"), "jarvis": Who("Jarvis", "eitan", "am_fenrir"), "eitan": Who("Eitan", "teacher-eitan", "am_michael", of_trainer="eitan")}
 # What he says: long enough to be spoken over
 SAYS = ("Of course. Let me explain that to you slowly, one step after the other, so that nothing is left out. And if something is not clear, please say so at once, and we go back.", "That is a good question. We look at the order first, and then at the delivery. After that you know what is ready, what is missing, and who takes care of it.",
         "I understand. There are three ways to go on from here, and the first one is the simplest. The second one takes longer, but it costs less, and the third one is for later.", "Yes, we can do that. I only need two small things from you before we begin. The first one is the date, and the second one is the name of the product.")

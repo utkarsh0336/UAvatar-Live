@@ -9,7 +9,7 @@ Start of every session, on both devices: [worklog/START-HERE.md](worklog/START-H
 - [x] Round 3, what works without a rented GPU: colours, sharpness, teeth and folds of the live picture; shot list and draft consent form.
 - [ ] One call with the real live face (the owner's written yes for exactly this call).
 - [ ] The owner: "real lag raha hai, live karo". Before that nothing goes to GitHub, the server or the website.
-- [ ] Before the site is built for the server: take `nancy-face.bin` out, unless the consent for her portrait is there.
+- [ ] Before the site is built for the server: take `nancy-face.bin` out, unless the owner has said yes for the live site (her picture is made by AI: no consent form is needed, word of 2 January 2027).
 
 ## Phase 3 — FlashTalk-14B live renderer (owner choice 2026-12-22: most realistic)
 - [x] Sync latest main in a clean worktree; merge the desktop's uncommitted work on a branch; all offline suites pass.
@@ -494,4 +494,4 @@ Mark items only when actually completed, with evidence in [docs/STATUS.md](docs/
 - [ ] The same lists once with the model of the live call (goes to an outside service: the owner's yes).
 - [ ] The run on the card: place, minutes and limit from the owner.
 - [ ] Real people: an interruption, an echo, each language by somebody who speaks it.
-- [ ] Nancy's signed consent, and the yes to move her picture while she listens.
+- [x] Nancy's picture is made by AI (the owner's word and the mark in the file, 2 January 2027): no consent form, and she may move while she listens. On the laptop since then; the live site waits for the owner's word.

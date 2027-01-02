@@ -21,7 +21,7 @@ Check: the log says how many approved cards each pack has. If a pack is missing,
 
 ## 2. Calls for every visitor, by voice only
 
-- [ ] The signed consent form of the person behind Nancy covers a public website, live calls, her picture and the voice.
+- [x] Nancy's picture is made by AI (the owner's word and the mark in the file, 2 January 2027), and her voice is a stock voice of Kokoro: no consent form of a person is needed. The label "AI avatar" stays in every call.
 - [ ] You have approved the sentences of the page and the picture of Jarvis. It must lie beside Nancy's in the media folder as `jarvis.jpg`.
 - [ ] The privacy text is approved: voice not kept, words go to a language service, one cookie, addresses only scrambled.
 - [ ] The language service (Groq) allows enough requests. The free key stops after about 100 a day.
