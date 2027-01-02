@@ -32,6 +32,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -318,6 +319,28 @@ def _engine(folder: Path, stop: bool = True):
             server.cleanup()
 
 
+def _bring_back(pieces: Iterator[bytes], address: str, target: Path) -> None:
+    """What pg_dump said, opened again, into the empty database at this address."""
+    how = ("pg_restore", "--no-owner", "--exit-on-error", "--single-transaction", "--dbname=" + str(conninfo_to_dict(address)["dbname"]))
+    if os.name == "nt":
+        # pg_restore 16.15 of Windows cannot read from a pipe ("unsupported version in file header", 2 January 2027), only from a file. So for these seconds it lies in a file
+        # without a name of ours beside the database that comes back, which holds the same in plain. Windows deletes it when it is closed, also if this program is killed.
+        with tempfile.TemporaryFile(dir=target) as plain:
+            for piece in pieces:
+                plain.write(piece)
+            plain.seek(0)
+            with _running(*how, where=address, stdin=plain):
+                pass
+        return
+    with _running(*how, where=address, stdin=subprocess.PIPE) as p:
+        try:
+            for piece in pieces:
+                p.stdin.write(piece)
+            p.stdin.close()
+        except BrokenPipeError:
+            pass  # it ended by itself: its own words say why
+
+
 def restore(name: str, target: Path, where: str = "", for_good: bool = False) -> dict:
     """Brings a copy back into `target`, which has to be empty or not there: the files, the keys of this PC and the database (or, with `where`, into that empty database).
     It compares every table with the list of the copy, takes out who was deleted since, and says how long it took."""
@@ -348,14 +371,8 @@ def restore(name: str, target: Path, where: str = "", for_good: bool = False) ->
             for role, can in [*((r, "nologin") for r in said["roles"]), *((r, "login noinherit") for r in said["logins"])]:  # a login comes back without its password: migrate() sets it again
                 if role not in there:
                     c.execute(sql.SQL("create role {} " + can).format(sql.Identifier(role)))
-        with open(folder / "database", "rb") as sealed, _running("pg_restore", "--no-owner", "--exit-on-error", "--single-transaction", "--dbname=" + str(conninfo_to_dict(address)["dbname"]),
-                                                                  where=address, stdin=subprocess.PIPE) as p:
-            try:
-                for piece in vault.unseal(sealed.read, ring, f"{name}/database"):
-                    p.stdin.write(piece)
-                p.stdin.close()
-            except BrokenPipeError:
-                pass  # it ended by itself: its own words say why
+        with open(folder / "database", "rb") as sealed:
+            _bring_back(vault.unseal(sealed.read, ring, f"{name}/database"), address, target)
         db.migrate(address)
         with psycopg.connect(address, row_factory=dict_row) as c:
             now = tables(c)

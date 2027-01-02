@@ -4,6 +4,10 @@ For the tests of a module, use these too: `client`, `as_`, `haifa`, `bergen`.
 """
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -14,6 +18,11 @@ from school.people import Person, by_email
 
 @pytest.fixture(scope="session", autouse=True)
 def database():
+    if Path(os.environ.get("UAVATAR_SCHOOL_DATA", "")).name.startswith("school-test-") and not os.environ.get("SCHOOL_DATABASE"):
+        # The folder that `python -m school test` made and throws away: nobody waits for the disk there. Only a loss of power could hurt it; a killed program does not.
+        with psycopg.connect(db.owner(), autocommit=True) as c:
+            c.execute("alter system set fsync = off")
+            c.execute("select pg_reload_conf()")
     demo.build()
     yield
     db.close()

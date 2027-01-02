@@ -33,6 +33,11 @@ def _person(c, school_id, name="Copy Testperson"):
     return c.execute("insert into core.person (school_id, uid, given_name, family_name, shown_name, kind) values (%s, 'SCH-COPY-TEST', 'Copy', 'Testperson', %s, 'student') returning id", (school_id, name)).fetchone()["id"]
 
 
+def _in_plain(folder) -> list[str]:
+    """Files outside of the database itself in which the words of pg_dump lie open: on Windows they go through a file for some seconds (backup._bring_back)."""
+    return [f.name for f in folder.rglob("*") if f.is_file() and "database" not in f.relative_to(folder).parts[:1] and b"PGDMP" in f.read_bytes()]
+
+
 def test_a_copy_comes_back_whole_and_tells_nobody_anything(second, haifa, tmp_path):
     with db.pool().connection() as c:
         gone = _person(c, haifa.school_id)
@@ -52,7 +57,7 @@ def test_a_copy_comes_back_whole_and_tells_nobody_anything(second, haifa, tmp_pa
         assert str(gone).encode() not in (second / "gone").read_bytes()
         back = tmp_path / "back"
         result = backup.restore(said["name"], back)
-        assert result["rows"] == said["rows"] and result["deleted_again"] == 1
+        assert result["rows"] == said["rows"] and result["deleted_again"] == 1 and not _in_plain(back)
         assert (back / "library/uavatar/test-of-the-copies").read_bytes().startswith(vault.FIRST)
         ring = [base64.b64decode(w) for w in (back / "keys/files.key").read_text().split()]
         with open(back / "library/uavatar/test-of-the-copies", "rb") as f:
@@ -80,6 +85,7 @@ def test_a_damaged_copy_or_another_key_is_refused(second, tmp_path, monkeypatch)
     (folder / "copy.json").write_text(json.dumps(facts))
     with pytest.raises((vault.Locked, backup.NoCopy)):
         backup.restore(said["name"], tmp_path / "b")
+    assert not _in_plain(tmp_path)
     monkeypatch.setenv("SCHOOL_BACKUP_KEY", base64.b64encode(os.urandom(32)).decode())
     with pytest.raises(vault.Locked, match="key of this file is not here"):
         backup.restore(said["name"], tmp_path / "c")

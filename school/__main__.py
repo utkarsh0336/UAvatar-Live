@@ -1,7 +1,8 @@
 """The one command of the school part. In the folder of the repository:
 
     python -m school            the service and the pages, with two practice schools; ends with Ctrl+C
-    python -m school test       all tests; `test quizzes` only the module of this name; `test -k word` only tests with this word
+    python -m school test       all tests; `test quizzes` only the module of this name; `test -k word` only tests with this word;
+                                `test --part 1/3` the first of three parts that together are all of them, for computers that work side by side
     python -m school status     which module is how far, read from docs/school/status
     python -m school fresh      throws the practice database of THIS session away; the next start builds a new one
     python -m school sql "..."  asks this session's own database
@@ -92,12 +93,35 @@ def run() -> int:
     return max(abs(p.wait() or 0) for p in both) if any(p.returncode for p in both) else 0
 
 
+def test_folders() -> list[str]:
+    """All of them: the foundation, every module, the package for a server and the load test."""
+    return ["school/tests", *(p.relative_to(REPO).as_posix() for p in sorted((REPO / "school/modules").glob("*/tests"))), "deploy/school/tests", "school/load/tests"]
+
+
+def part(k: int, n: int) -> list[str]:
+    """Part k of n. Each folder with tests is in exactly one part, whole: the tests of a module may lean on what the ones before them made. The largest first, each into the part
+    that has the least so far; how large it is say its files, so a new module or a new test needs no line here."""
+    if not 1 <= k <= n:
+        raise SystemExit(f"--part {k}/{n}: the parts are 1/{n} to {n}/{n}")
+    size = {f: sum(len(re.findall(r"^\s*(?:async )?def test_", t.read_text("utf-8"), re.M)) for t in (REPO / f).rglob("test_*.py")) for f in test_folders()}
+    parts: list[list[str]] = [[] for _ in range(n)]
+    for f in sorted(size, key=lambda f: (-size[f], f)):
+        min(parts, key=lambda p: sum(size[x] for x in p)).append(f)
+    return sorted(parts[k - 1])
+
+
 def test(rest: list[str]) -> int:
     """In a database of its own that is thrown away afterwards."""
     import tempfile
+    mine = None
+    if "--part" in rest:
+        i = rest.index("--part")
+        if not (said := re.fullmatch(r"(\d+)/(\d+)", rest[i + 1] if i + 1 < len(rest) else "")):
+            raise SystemExit("--part 1/3: the first of three parts")
+        mine, rest = part(int(said[1]), int(said[2])), rest[:i] + rest[i + 2:]
     words = [f"school/modules/{w}/tests" if (REPO / "school/modules" / w).is_dir() else w for w in rest] or []
     if not any(w.startswith("school/") for w in words):
-        words += ["school/tests", *(str(p.relative_to(REPO)) for p in sorted((REPO / "school/modules").glob("*/tests")))]
+        words += test_folders() if mine is None else mine
     # Not tempfile.TemporaryDirectory: on Windows its folder (mode 0o700) is closed to all but this user, and the initdb of an
     # administrator runs with fewer rights and then cannot look into it ("could not create directory ... File exists", GitHub's runner).
     folder = Path(tempfile.gettempdir()) / f"school-test-{secrets.token_hex(6)}"
