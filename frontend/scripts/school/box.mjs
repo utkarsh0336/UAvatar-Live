@@ -130,6 +130,7 @@ await part("1", async () => {
   await page.locator(".box-question").nth(1).getByText("Kept on this device").waitFor();
   const kept = await keptHere(page);
   check(kept.length === 2 && kept.every((k) => k.by && k.id), `two answers are kept on the device at once (${kept.length})`);
+  check(kept.every((k) => k.sealed?.data && !/choice|box-\d/.test(JSON.stringify(k))), "and nobody can read them there: they are sealed");
   check(await page.getByText("2 answers wait here to be sent.").isVisible(), "the page says that two wait here");
   await picture(page, "1-offline-kept");
   await page.reload().catch(() => undefined);
@@ -155,11 +156,14 @@ await part("2", async () => {
   const page = await open(made, "/box");
   await page.locator(".box-now").waitFor();
   check(await sign(page, "Online"), "the teacher's sign says Online");
-  await made.route("**/school-api/box/ping**", async (route) => (await sleep(900), route.continue()));
+  // the line itself is slow, not the sending: the page counts from the moment in which its question has left (took() in line.ts)
+  const line = await made.newCDPSession(page), slow = (latency) => line.send("Network.emulateNetworkConditions", { offline: false, latency, downloadThroughput: -1, uploadThroughput: -1 });
+  await line.send("Network.enable");
+  await slow(900);
   check(await sign(page, "Weak line", 30), "every probe takes 900 ms: the sign says Weak line");
   check((await page.locator(".box-now__works").innerText()).includes("Weak line"), "and one sentence says what works now");
   await picture(page, "2-weak");
-  await made.unroute("**/school-api/box/ping**");
+  await slow(0);
   check(await sign(page, "Online", 90), "the line is good again: Online");
   await page.getByRole("heading", { name: "Changes of the line" }).waitFor();
   const list = page.locator("section.ks-card", { has: page.getByRole("heading", { name: "Changes of the line" }) });

@@ -146,8 +146,8 @@ try {
   }
 
   // ---- the guides
-  const GUIDE = { teacher: "teacher@haifa", office: "admin@haifa", admin: "platform@uavatar" };
-  const HEAD = { en: { teacher: "teachers", office: "school office", admin: "UAvatar" }, he: { teacher: "למורים", office: "למזכירות", admin: "UAvatar" }, ar: { teacher: "المعلّمين", office: "سكرتارية", admin: "UAvatar" } };
+  const GUIDE = { teacher: "teacher@haifa", office: "admin@haifa", admin: "platform@uavatar", student: "student1@haifa", parents: "parent@haifa" };
+  const HEAD = { en: { teacher: "teachers", office: "school office", admin: "UAvatar", student: "students", parents: "parents" }, he: { teacher: "למורים", office: "למזכירות", admin: "UAvatar", student: "לתלמידים", parents: "להורים" }, ar: { teacher: "المعلّمين", office: "سكرتارية", admin: "UAvatar", student: "الطلاب", parents: "أولياء الأمور" } };
   const texts = {};
   for (const [who, person] of Object.entries(GUIDE)) {
     for (const language of ["en", "he", "ar"]) {

@@ -15,6 +15,8 @@ export const WISH = "uav-school-sign-out";
 export const MINE = "uav-mine-";
 /** Every sign-out of this browser writes a new mark here, and it stays. */
 export const OUT = "uav-school-signed-out";
+/** What a person wrote or loaded on this device beside the store of module 9 (drafts of a quiz, lessons in writing) begins with one of these, and goes at the sign-out too: others use the device. */
+export const LEFT_HERE = ["uav-learning-", "uav-st-things-"];
 export interface Shelf extends Drawer {
   readonly length: number;
   key(at: number): string | null;
@@ -58,9 +60,14 @@ export class Leaving {
     try {
       this.drawer().setItem(WISH, new Date().toISOString());
       this.drawer().setItem(OUT, `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+      this.sweep(this.drawer());
     } catch {
       // see `here`
     }
+  }
+  private sweep(all: Drawer & Partial<Shelf>) {
+    const keys = Array.from({ length: all.length ?? 0 }, (_, i) => all.key?.(i)).filter((k): k is string => !!k && LEFT_HERE.some((own) => k.startsWith(own)));
+    for (const key of keys) all.removeItem(key);
   }
   private done() {
     this.here = false;

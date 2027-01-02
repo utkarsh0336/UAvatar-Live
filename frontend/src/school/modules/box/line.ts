@@ -10,7 +10,7 @@
 import { useSyncExternalStore } from "react";
 import { call, Refused, standIn } from "../../kit/api";
 import { MINE } from "../../kit/leave";
-import { isLasting, kept } from "./kept";
+import { isLasting, kept, keys, seal } from "./kept";
 import { belongsTo, wipe } from "./lesson";
 import { isDue, sendAll, uuid7, type Kept, type Outcome, type Round, type Taken } from "./outbox";
 import { add, Hold, judge, LIMITS, measure, Pause, practised, PRACTISED, type Mode, type Practice, type Probe } from "./watch";
@@ -119,6 +119,14 @@ export function device(): string {
   return name;
 }
 
+let sealedFor = "", triedAt = 0;
+/** Sees to it that what waits here is sealed for this person (seal.ts). Asked with every beat of a line that is there, at most once in half a minute until it has worked. */
+async function sealFor(uid: string) {
+  if (sealedFor === uid || Date.now() - triedAt < 30_000) return;
+  triedAt = Date.now();
+  if (await seal(uid)) sealedFor = uid;
+}
+
 /** One after the other, also between the pages of this browser. */
 const alone = (name: string, work: () => Promise<void>) => (navigator.locks ? navigator.locks.request(name, work) : work());
 
@@ -139,6 +147,8 @@ export function start(me?: Who) {
   if (me?.uid !== who?.uid) {
     who = me;
     standsFor = chosenFor(me);
+    sealedFor = "";
+    triedAt = 0;
     bye = false;
     settled = false;
     spoke = 0;
@@ -204,6 +214,7 @@ function beat(now = false) {
   if (state.practice === "cut") return; // as without line: nothing is asked and nothing is sent
   if (now || at - probed >= (state.mode === "online" && !state.checking ? 2500 : 1000)) void probe();
   if (at - spoke >= BEAT && state.mode !== "offline") void say();
+  if (who && !bye && sameOne() && !state.checking && state.mode !== "offline") void sealFor(who.uid);
   if (at >= next && !state.checking && state.mode !== "offline") void flush();
 }
 
@@ -303,7 +314,7 @@ function goodbye() {
 export async function leaving() {
   bye = true;
   if (state.practice) end();
-  await Promise.race([Promise.allSettled([say(false), wipe(standsFor)]), new Promise((later) => setTimeout(later, 1500))]);
+  await Promise.race([Promise.allSettled([say(false), wipe(standsFor), keys.clear()]), new Promise((later) => setTimeout(later, 1500))]); // without the key what waits stays sealed until this person signs in here again
 }
 
 const post = (round: Round) => call<Taken>("POST", "/box/answers", round, { seconds: 10 });
@@ -329,7 +340,8 @@ async function toItsModule(piece: Kept): Promise<Outcome> {
 export async function flush({ now = false, all = false }: { now?: boolean; all?: boolean } = {}): Promise<void> {
   const me = who;
   if (!me || bye || !sameOne() || state.sending || state.practice === "cut" || (!now && !all && (state.mode === "offline" || Date.now() < pause.until))) return;
-  if (!(await kept.all()).some((k) => k.by === me.uid && (all ? !k.refused : isDue(k, Date.now())))) return;
+  if ((await kept.all()).some((k) => k.by === me.uid && k.locked)) await sealFor(me.uid); // kept here before a sign-out: the key first
+  if (!(await kept.all()).some((k) => k.by === me.uid && !k.locked && (all ? !k.refused : isDue(k, Date.now())))) return;
   if (state.sending) return;
   const run = async () => {
     set({ sending: true });
@@ -424,7 +436,7 @@ export async function inClass<T>(me: { uid: string }, session: string, what: "he
 
 /** What this person kept on this device and is not yet in the school, or was refused. */
 export async function mine(uid: string, to = "box"): Promise<Kept[]> {
-  return (await kept.all()).filter((k) => k.by === uid && k.to === to);
+  return (await kept.all()).filter((k) => k.by === uid && k.to === to && !k.locked);
 }
 /** What was refused, of every kind: the person sees why and lets it go. */
 export async function refusals(uid: string): Promise<Kept[]> {

@@ -1,11 +1,14 @@
 /** node --test: the line is judged without jumping, and what a device kept reaches the service once, never twice, never lost, also when the line is cut. */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { BATCH, isDue, Memory, rests, Safe, sendAll, uuid7, type Kept, type Outcome, type Round, type Store, type Taken } from "./outbox.ts";
 import { asksFor, nextShown, stateOf, type Arrived, type Questions, type Shown } from "./view.ts";
 import { quizzesAhead } from "./ahead.ts";
 import { filesOf, keyOf } from "./lesson.ts";
 import { WORKS } from "./works.ts";
+import { Keys, Sealed, type Entry } from "./seal.ts";
 import en from "./texts/en.json" with { type: "json" };
 import he from "./texts/he.json" with { type: "json" };
 import ar from "./texts/ar.json" with { type: "json" };
@@ -277,6 +280,22 @@ test("signing out without a line: the wish stays on the device, also after a rel
   assert.equal(asked, before, "said once");
 });
 
+test("signing out takes what a person wrote and loaded from the device, and leaves what belongs to the browser", () => {
+  class Shelf extends Drawers {
+    get length() {
+      return this.rows.size;
+    }
+    key(at: number) {
+      return [...this.rows.keys()][at] ?? null;
+    }
+  }
+  const all = new Shelf();
+  for (const key of ["uav-learning-H-1-q1", "uav-school-language", "uav-st-things-H-1", "uav-learning-H-1-q2", "uav-school-device"]) all.setItem(key, "x");
+  new Leaving(() => all, async () => 0).wish();
+  assert.deepEqual([...all.rows.keys()].sort(), [WISH, OUT, "uav-school-device", "uav-school-language"].sort());
+  for (const [file, name] of [["st/paper.ts", "uav-learning-$"], ["learning/student.tsx", "uav-learning-$"], ["st/kept.ts", "uav-st-things-$"]]) assert.ok(readFileSync(join(import.meta.dirname, "..", file), "utf8").includes(name), `${file} keeps it under another name now`);
+});
+
 test("two tabs: after a sign-out in one the other knows nobody, whether the line came back before or after, also when it slept", async () => {
   class Tab extends Drawers {
     get length() {
@@ -396,4 +415,92 @@ test("the table of what works in which mode: a word for everything in three lang
   for (const { what, in: modes } of WORKS) assert.ok(!["works", "at_once"].includes(modes.offline[1]), `${what}: nothing is called "works" without the line and without a classroom PC`);
   assert.deepEqual(without("teacher").box, ["bad", "needs_line"], "a live face needs a rented computer, also in a room with a classroom PC");
   assert.deepEqual(without("ai").box, ["info", "prepared_only"]);
+});
+
+// ---- what waits in the browser is sealed
+
+/** A browser: its two stores outlive the page, and a key that lies there cannot be read out. */
+function browser() {
+  const disk = new Memory(), shelf = new Map<string, Entry>(), OF: Record<string, string[]> = { yusuf: [btoa("1".repeat(32))], maya: [btoa("2".repeat(32))] };
+  const b = { disk, shelf, OF, mark: "", signedIn: "yusuf", line: true, asked: 0, page: () => {
+    const keys = new Keys({ get: async (uid) => shelf.get(uid), set: async (uid, e) => void shelf.set(uid, e), clear: async () => shelf.clear() }, () => b.mark, async () => {
+      if (!b.line) throw new Error("no line");
+      b.asked++;
+      return { uid: b.signedIn, keys: OF[b.signedIn] };
+    });
+    return { keys, store: new Sealed(disk, keys) };
+  } };
+  return b;
+}
+const waits = (by: string, n: number): Kept => ({ id: `p-${n}`, to: "learning", by, session_id: "s-1", question: `q-${n}`, answer: { text: `my secret ${n}` }, made_at: "2027-01-02T09:00:00Z", call: "/learning/quizzes/1/answers" });
+const onDisk = (b: ReturnType<typeof browser>) => JSON.stringify([...b.disk.rows.values()].map((r) => { const s = (r as { sealed?: { data: ArrayBuffer } }).sealed; return { ...r, sealed: s && new TextDecoder("latin1").decode(s.data) }; }));
+
+test("sealed: nothing of an answer can be read on the device, and a page that is loaded again without a line opens it", async () => {
+  const b = browser(), first = b.page();
+  assert.equal(await first.keys.fetch("yusuf"), true);
+  await first.store.put(waits("yusuf", 1));
+  assert.doesNotMatch(onDisk(b), /secret|q-1|s-1|quizzes/, "neither the answer nor the question nor the class");
+  await assert.rejects(crypto.subtle.exportKey("raw", b.shelf.get("yusuf")!.keys[0]), "no page can read the key out");
+  b.line = false;
+  const again = b.page();
+  assert.deepEqual(await again.store.all(), [{ ...waits("yusuf", 1), say: undefined }].map(({ say: _, ...k }) => k), "the same piece");
+  await again.store.put({ ...(await again.store.all())[0], waited: true });
+  assert.equal((await again.store.all())[0].waited, true);
+  assert.equal(b.asked, 1);
+});
+
+test("sealed: after a sign-out nobody reads it, the next person neither; its own person signs in again and nothing is lost", async () => {
+  const b = browser(), page = b.page(), sent: string[] = [];
+  const post = async (r: Round): Promise<Taken> => (sent.push(...r.items.map((i) => (i.answer as { text: string }).text)), { saved: r.items.map((i) => i.id), had: [], later: [], refused: [] });
+  await page.keys.fetch("yusuf");
+  await page.store.put({ ...waits("yusuf", 1), call: undefined });
+  b.mark = "a sign-out in another tab";
+  b.signedIn = "maya";
+  for (const other of [page, b.page()]) {
+    await other.keys.fetch("maya");
+    const [k] = await other.store.all();
+    assert.deepEqual([k.by, k.locked, k.question, k.answer, k.refused], ["yusuf", true, "", {}, undefined], "it is counted as his, and says nothing");
+    await sendAll(other.store, post, "maya", "d", "online");
+    await sendAll(other.store, post, "yusuf", "d", "online");
+    await other.store.put(k);
+  }
+  assert.equal(b.shelf.has("yusuf"), false, "his key is gone from the browser");
+  assert.deepEqual(sent, [], "and nothing was sent empty");
+  b.mark = "her sign-out";
+  b.signedIn = "yusuf";
+  const back = b.page();
+  await back.keys.fetch("yusuf");
+  await sendAll(back.store, post, "yusuf", "d", "online");
+  assert.deepEqual(sent, ["my secret 1"]);
+  assert.equal(b.disk.rows.size, 0);
+});
+
+test("sealed: what was kept before the key came is sealed when it comes, and without any key it is kept as before", async () => {
+  const b = browser(), page = b.page();
+  b.line = false;
+  await assert.rejects(page.keys.fetch("yusuf"));
+  await page.store.put(waits("yusuf", 1));
+  await page.store.put(waits("maya", 2));
+  assert.equal((await page.store.all())[0].answer.text, "my secret 1", "no answer waits for a key");
+  b.line = true;
+  assert.equal(await page.keys.fetch("yusuf"), true);
+  await page.store.sealOpenOnes("yusuf");
+  assert.doesNotMatch(onDisk(b), /secret 1/);
+  assert.match(onDisk(b), /secret 2/, "hers waits for her own key");
+  b.signedIn = "maya";
+  assert.equal(await b.page().keys.fetch("zoe"), false, "a key for somebody else is not taken");
+});
+
+test("sealed: an older key of the service still opens; a changed piece and a lost key are said, not waited for", async () => {
+  const b = browser(), page = b.page();
+  await page.keys.fetch("yusuf");
+  await page.store.put(waits("yusuf", 1));
+  b.mark = "signed out";
+  b.OF.yusuf = [btoa("3".repeat(32)), ...b.OF.yusuf];
+  const later = b.page();
+  await later.keys.fetch("yusuf");
+  assert.equal((await later.store.all())[0].answer.text, "my secret 1");
+  const row = b.disk.rows.get("p-1") as Kept & { sealed: { data: ArrayBuffer } };
+  b.disk.rows.set("p-2", { ...row, id: "p-2" });
+  assert.deepEqual((await later.store.all()).map((k) => [k.id, k.locked, k.refused]), [["p-1", undefined, undefined], ["p-2", true, "wrong_input"]], "the seal belongs to this one piece");
 });

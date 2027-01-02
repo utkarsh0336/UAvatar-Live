@@ -317,3 +317,20 @@ test("nothing is said by colour alone: each kind of pill has a sign of its own, 
   }
   assert.ok(pills > 50, `${pills} pills read`);
 });
+
+test("thirty hands at once: one load at a time, one more for all that came meanwhile, and a load that broke does not end it", async () => {
+  const code = readFileSync(join(here, "api.ts"), "utf8").replaceAll("\r", "").split("export function oneByOne")[1].split("\n}\n")[0];
+  const oneByOne = new Function(`return function oneByOne${code.replace("(load: () => Promise<unknown>): () => void", "(load)")}\n}`)() as (load: () => Promise<unknown>) => () => void;
+  let loads = 0, now = 0, most = 0, end = () => {};
+  const load = oneByOne(() => (loads++, (most = Math.max(most, ++now)), new Promise((_, broke) => (end = () => (now--, broke(new Error("no line")))))));
+  for (let hand = 0; hand < 30; hand++) load();
+  assert.equal(loads, 1);
+  end();
+  await new Promise(setImmediate);
+  assert.equal(loads, 2, "the last hand is in it too");
+  end();
+  await new Promise(setImmediate);
+  load();
+  assert.deepEqual([loads, most], [3, 1]);
+  for (const page of ["te/Live.tsx", "classroom/pages.tsx"]) assert.doesNotMatch(readFileSync(join(modules, page), "utf8"), /const load(People|Questions|Answers) = (?!useMemo\(\(\) => oneByOne)/, `${page}: a list that is loaded with every hand`);
+});

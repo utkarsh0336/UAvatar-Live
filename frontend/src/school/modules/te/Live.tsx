@@ -72,8 +72,8 @@ function Lesson({ me, id }: { me: Me; id: string }) {
   const [wrong, setWrong] = useState<Refused>(), [camera, setCamera] = useState(0);
   const quizzes = useCall<Quiz[]>("/learning/quizzes");
   const loadPeople = useMemo(() => oneByOne(() => call<Member[]>("GET", `/classroom/sessions/${id}/people`).then(setPeople)), [id]);
-  const loadQuestions = useCallback(() => void call<Asked[]>("GET", `/classroom/sessions/${id}/questions`).then(setQuestions, () => undefined), [id]);
-  const loadAnswers = useCallback(() => void call<OfClass | null>("GET", `/classroom/sessions/${id}/answers`).then(setAnswers, () => undefined), [id]);
+  const loadQuestions = useMemo(() => oneByOne(() => call<Asked[]>("GET", `/classroom/sessions/${id}/questions`).then(setQuestions)), [id]);
+  const loadAnswers = useMemo(() => oneByOne(() => call<OfClass | null>("GET", `/classroom/sessions/${id}/answers`).then(setAnswers)), [id]);
   useEffect(() => (loadPeople(), loadQuestions(), loadAnswers()), [loadPeople, loadQuestions, loadAnswers]);
   const lesson = useLesson(id, "console", (m) => {
     if (m.kind === "joined" || m.kind === "hand" || m.kind === "hands") loadPeople();

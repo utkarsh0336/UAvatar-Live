@@ -1,6 +1,7 @@
 """Offline mode and sync: what a device kept arrives once, never twice, never lost; the person is checked when it arrives; the line becomes the mode of a lesson."""
 from __future__ import annotations
 
+import base64
 import random
 import threading
 import uuid
@@ -34,6 +35,24 @@ def send(client, as_, who: str, items: list[dict], device: str = DEVICE, waiting
 def count(sql: str, *values) -> int:
     with db.pool().connection() as c:
         return c.execute(f"select count(*) as n from {sql}", values).fetchone()["n"]
+
+
+def test_the_key_of_a_browser_is_the_persons_own_and_always_the_same(client, as_, monkeypatch):
+    """Frontend seal.ts: what waits in a browser is sealed with it, so the same person must get the same key after every sign-in, and nobody else."""
+    got = lambda who: client.get("/box/seal", headers=as_(who))
+    first, again, other, teacher = (got(w) for w in ("student1@haifa", "student1@haifa", "student2@haifa", "teacher@haifa"))
+    assert first.status_code == 200 and first.json() == again.json() and first.json()["uid"] == uid("student1@haifa")
+    assert len({a.json()["keys"][0] for a in (first, other, teacher)}) == 3, "each has a key of his own"
+    assert len(base64.b64decode(first.json()["keys"][0])) == 32 and first.headers["cache-control"] == "no-store"
+    assert client.get("/box/seal").status_code == 401
+    old, new = (bytes([n]) * 32 for n in (1, 2))
+    monkeypatch.setenv("SCHOOL_FILE_KEY", base64.b64encode(old).decode())
+    before = got("student1@haifa").json()["keys"]
+    monkeypatch.setenv("SCHOOL_FILE_KEY", ",".join(base64.b64encode(k).decode() for k in (new, old)))
+    after = got("student1@haifa").json()["keys"]
+    assert len(after) == 2 and after[1] == before[0] and old not in base64.b64decode(before[0]), "after a new key of the service the older one still opens"
+    monkeypatch.setattr(api.keys, "ring", lambda name: (_ for _ in ()).throw(api.keys.NoKey("none")))
+    assert got("student1@haifa").json()["keys"] == [], "without a key of the service the page keeps it as before"
 
 
 @pytest.fixture(autouse=True)

@@ -92,7 +92,7 @@
   "te.rest.new": "Let the AI write a new one",
   "te.rest.offline": "Without internet",
   "te.rest.offline_value": "Answers wait and are sent later",
-  "te.rest.offline_text": "Saving a whole lesson on this computer is not set up yet.",
+  "te.rest.offline_text": "Without a classroom PC a class goes on only on the devices where it was open. With one it can also begin without internet.",
   "te.rest.line": "The connection",
   "te.rest.ready": "Questions of students",
   "te.rest.ready_n.one": "{n} answer is ready",

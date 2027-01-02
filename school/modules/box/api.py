@@ -7,6 +7,7 @@ Who sent it and to which school it belongs is decided when it arrives, by the si
 
     POST /box/answers   a round: {"device", "mode", "waiting", "now", "items": [...]} -> {"saved", "had", "later", "refused"}
     POST /box/here      the word of an open page, every few seconds: I am here, so much still waits on my device; and goodbye when it is closed
+    GET  /box/seal      the person's own key, with which a browser seals what waits in it (frontend seal.ts)
     GET  /box/ping      open, tiny: the pages measure the line with it (there and back, losses, speed)
 
 What a device holds while it has no line, nobody knows but the device. So the teacher's page says who is away since when, and "all saved" only when every device
@@ -14,6 +15,8 @@ that was open has said so (devices()).
 """
 from __future__ import annotations
 
+import base64
+import hmac
 import json
 import logging
 from collections import defaultdict
@@ -22,11 +25,11 @@ from typing import Literal
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
-from school import db, events, people, rights
+from school import db, events, keys, people, rights
 from school.offers import ask
 from school.people import Person, need
 
@@ -96,6 +99,22 @@ class Taken(BaseModel):
 @router.get("/ping", openapi_extra={"x-open": True})  # open: it says nothing but the time, and the pages measure the line with it before anybody signed in
 async def ping(size: int = Query(0, ge=0, le=65536)) -> dict:
     return {"at": datetime.now(UTC).isoformat(), "fill": "x" * size}
+
+
+class Seal(BaseModel):
+    uid: str
+    keys: list[str]  # base64 of 32 bytes: the first seals, the others open what was sealed before the service changed its own key. Empty: this service has none
+
+
+@router.get("/seal")
+def seal(response: Response, me: Person = need("student", "teacher", "school_admin", "guardian", "platform_admin")) -> Seal:
+    """Made from the key of the files and the person, so it is the same after every sign-in and nothing of it is stored. From it nobody comes back to the key of the files."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        ring = keys.ring("files")
+    except keys.NoKey:
+        ring = []
+    return Seal(uid=me.uid, keys=[base64.b64encode(hmac.digest(k, f"browser\0{me.school_id}\0{me.id}".encode(), "sha256")).decode() for k in ring])
 
 
 @router.post("/answers")

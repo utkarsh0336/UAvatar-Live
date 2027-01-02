@@ -27,6 +27,8 @@ export interface Kept {
   later?: { n: number; until: number };
   /** the call of its own module that takes it, instead of a round to /box/answers: `answer` is then the body of that call, and `id` its id */
   call?: string;
+  /** sealed on this device, and its key is not here (seal.ts): it is counted, not shown and not sent */
+  locked?: boolean;
 }
 export interface Store {
   all(): Promise<Kept[]>;
@@ -106,7 +108,7 @@ export async function sendAll(store: Store, post: (round: Round) => Promise<Take
     return { sent, came, failed };
   };
   for (let turn = 0; turn < 500 && clock() < until; turn++) {
-    const held = (await store.all()).filter((k) => k.by === by && !k.refused);
+    const held = (await store.all()).filter((k) => k.by === by && !k.refused && !k.locked);
     const mine = held.filter((k) => !seen.has(k.id) && (all || isDue(k, clock()))).sort((a, b) => (a.id < b.id ? -1 : 1));
     const alone = own && mine.find((k) => k.call);
     const rest = mine.filter((k) => !k.call);

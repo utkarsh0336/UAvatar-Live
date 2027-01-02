@@ -407,7 +407,7 @@ function Console({ params }: { params: Record<string, string> }) {
   const [camera, setCamera] = useState(0); // as on the big screen
   const [, setTick] = useState(0);
   const loadPeople = useMemo(() => oneByOne(() => call<Member[]>("GET", `/classroom/sessions/${params.id}/people`).then(setPeople)), [params.id]);
-  const loadQuestions = useCallback(() => void call<Asked[]>("GET", `/classroom/sessions/${params.id}/questions`).then(setQuestions, () => undefined), [params.id]);
+  const loadQuestions = useMemo(() => oneByOne(() => call<Asked[]>("GET", `/classroom/sessions/${params.id}/questions`).then(setQuestions)), [params.id]);
   const lesson = useLesson(params.id, "console", (m) => {
     if (m.kind === "joined" || m.kind === "hand" || m.kind === "hands") loadPeople();
     if (m.kind === "question") (loadQuestions(), loadPeople());

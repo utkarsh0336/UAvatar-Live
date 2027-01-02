@@ -14,6 +14,8 @@ interface Copies {
   place: "other_disk" | "same_disk" | "away" | "unknown"; running: { what: "copy" | "proof" } | null; failed: string; state: "good" | "look" | "bad";
 }
 interface Update { began: string; ended: string | null; before: string; version: string; result: "running" | "done" | "went_back" | "failed"; step: string }
+/** What was promised (docs/school/papers/TARGETS.md): it stands beside what was measured. */
+const TARGET = { pages_ms: 300, share: 0.995 };
 const KIND: Record<Thing["state"], Kind> = { works: "good", slow: "warn", down: "bad", off: "off", not_set_up: "off", not_checked: "off" };
 
 /** Canvas "UmHealth": is everything all right? Only what this computer has really measured; what nobody measures yet is called so. */
@@ -51,8 +53,8 @@ export function Health() {
       {open === "fast" && (
         <Sheet title={t("um.health.answers")} sub={t("um.health.answers_sub")} onClose={() => setOpen("")} foot={close}>
           <Lines label={t("um.health.answers")}>
-            {ours.filter((x) => typeof x.numbers.ms === "number").map((x) => <Line key={x.what} icon="ok" name={t(`machines.what.${x.what}`)} right={<b className="sf-big">{t("um.health.ms", { n: x.numbers.ms as number })}</b>} />)}
-            <Line icon="face" name={t("um.health.ai_answer")} sub={s.answers.n ? t("um.health.ai_answer_of", { n: s.answers.n, slow: (s.answers.slow / 1000).toFixed(1) }) : t("um.health.ai_answer_why")}
+            {ours.filter((x) => typeof x.numbers.ms === "number").map((x) => <Line key={x.what} icon={x.state === "slow" || (x.what === "pages" && (x.numbers.ms as number) > TARGET.pages_ms) ? "alert" : "ok"} name={t(`machines.what.${x.what}`)} sub={x.what === "pages" ? t("um.health.target_ms", { n: TARGET.pages_ms }) : undefined} right={<b className="sf-big">{t("um.health.ms", { n: x.numbers.ms as number })}</b>} />)}
+            <Line icon="face" name={t("um.health.ai_answer")} sub={<>{s.answers.n ? t("um.health.ai_answer_of", { n: s.answers.n, slow: (s.answers.slow / 1000).toFixed(1) }) : t("um.health.ai_answer_why")} · {t("um.health.target_answer")}</>}
               right={s.answers.n ? <b className="sf-big" style={{ whiteSpace: "nowrap" }}>{s.answers.middle < 100 ? t("um.health.under_second") : t("um.health.seconds", { n: (s.answers.middle / 1000).toFixed(1) })}</b> : <Say kind="off">{t("um.health.not_measured")}</Say>} />
             {s.things.filter((x) => x.group === "module1").map((x) => <Line key={x.what} icon="chip" name={t(`machines.what.${x.what}`)} right={<Say kind={KIND[x.state]}>{t(`um.health.state.${x.state}`)}</Say>} />)}
           </Lines>
@@ -61,7 +63,7 @@ export function Health() {
       {open === "up" && (
         <Sheet title={t("um.health.up")} sub={t("um.health.up_days", { n: days })} onClose={() => setOpen("")} foot={<><Btn href="/um/audit/incidents">{t("um.health.incidents")}</Btn>{close}</>}>
           {s.availability.length ? <Lines label={t("um.health.up")}>{s.availability.map((a) => <Line key={a.what} icon={a.share === 1 ? "ok" : "alert"} name={t(`machines.what.${a.what}`)} sub={t("um.health.checks", { n: a.good, of: a.checks })} right={<b className="sf-big">{percent(a.share)}</b>} />)}</Lines> : <Quiet>{t("um.health.not_measured")}</Quiet>}
-          <Quiet>{t("um.health.only_running")}</Quiet>
+          <Quiet>{t("um.health.target_share", { share: percent(TARGET.share) })} {t("um.health.only_running")}</Quiet>
         </Sheet>
       )}
       {open === "pcs" && <Computers schools={schools.data} things={s.things} at={date(s.checked_at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} close={close} onClose={() => setOpen("")} />}
