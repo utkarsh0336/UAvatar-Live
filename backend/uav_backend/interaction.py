@@ -22,7 +22,12 @@ from .patience import OPEN, Habit, wait
 
 V = 2
 RATE = 16000
+MOST_MEASURED = 2000  # lines of numbers in the log for one call
 LOOK_S = 0.2  # of voice over the answer before the first look: in less the ear hears no word
+FAST_S, FAST_FIRST_S, FAST_AGAIN_S = 0.13, 0.08, 0.05  # an ear at a card answers in so short a time, with the way there and back: then it is asked earlier and more often. "Stop" is heard after 0.15 to 0.3 s
+SHORT_MS = 1100  # of voice: in a longer sound the words are believed as before
+STOP_S = 0.11  # of voice: in less even "stop" is a guess
+TENTH_S = 0.095  # a little less: the sound comes in pieces of 20 ms
 LOOK_AGAIN_S = 0.1  # and then whenever there is so much more
 OVER_WINDOWS = 3  # so many silent windows of 32 ms: the sound over the answer is over, more words do not come
 SOFT_S = 0.55  # the page has made him softer, and the ear of the server has heard no voice since: back to loud
@@ -32,42 +37,52 @@ HM_AFTER_S, HM_LONG_S = 0.75, 0.5  # ...so long after his last sound, and so lon
 
 # ---------- words over the answer, as language.words() writes them
 _CALL = r"(?:(?:ok|okay|hey|please|oh|arre|are|haan|no|jarvis|nancy|sofia|sir|madam|actually|sorry) )*"
-STOP_NOW = re.compile(rf"^{_CALL}(stop(?! ?cock)\w*|wait|hold|pause|enough|no|nope|listen|sorry|excuse me|one (?:moment|second|minute)|just a (?:moment|second|minute)|"
-                      r"ruko|rukiye|rukiyega|ruk(?: (?:jao|jaiye|ja))?|thoda ruk\w*|ek (?:minute|minat|second|min)|suno|suniye|suniyega|bas|chup|nahi)\b")
+STOP_NOW = re.compile(rf"^{_CALL}(stop(?! ?cock)\w*|wait|hold|pause|enough|no|nope|listen|sorry|excuse|one (?:moment|sec\w*|minute)|just a (?:moment|second|minute)|"
+                      r"ruko|[lj]ukh?o\w*|rukiye|rukiyega|ruk(?: (?:jao|jaiye|ja))?|thoda ruk\w*|ek (?:min\w*|second|sekand)|suno|suniye|suniyega|bas|chup|nahi)\b")
 ONLY_STOP = re.compile(rf"^{_CALL}(?:stop(?: (?:it|now|please|talking|there))?|wait(?: (?:a )?(?:moment|second|minute|please))?|hold on|pause|enough|one (?:moment|second|minute)|just a (?:moment|second|minute)|"
                        r"(?:thoda )?ruko(?: (?:zara|please|thoda))?|(?:thoda )?rukiye(?:ga)?|ruk (?:jao|jaiye)|ek (?:minute|minat|second|min)(?: (?:ruko|rukiye|please))?|suno|suniye|bas(?: karo| kijiye)?|chup)(?: please)?$")
 # "I am listening": he goes on. Also with a second one ("yes, okay").
-_SMALL = r"(?:m+|m+ ?h+[uo]?m+|h+m+|uh|huh|uh ?huh|m+ ?hu+h|mhm|ah+|oh+|aha|wow|yeah|yes|yep|ya|ok|okay|right|sure|i see|got it|alright|all right|cool|nice|great|true|exactly|interesting|good|perfect|indeed|really|haan|ji|accha|theek hai|theek|sahi hai|sahi|bilkul|hmm ?hmm)"
+_SMALL = r"(?:m+|m+ ?h+[uo]?m+|h+m+|uh|huh|uh ?huh|m+ ?hu+h|mhm|ah+|oh+|aha|wow|yeah|yes|yep|ya|ok|okay|right|sure|i see|ic|oh well|sir|madam|got it|alright|all right|cool|nice|great|true|exactly|interesting|good|perfect|indeed|really|haan|ji|accha|[bdt]?h?eek hai|theek|sahi hai|sahi|bilkul|hmm ?hmm)"
 SMALL = re.compile(rf"^(?:{_SMALL} ?){{1,4}}$")
+_FRONT = re.compile(rf"^(?:{_SMALL}\b ?){{1,4}}")
+_LONG = re.compile(r"(.)\1{3,}")
 # What the small ear makes of a closed mouth: "M M", "Emma", "mama", "am I", "and". All of it can be said with the lips closed, so it is no reason to stop; who means it goes on, and then other letters come.
 _NO_WORDS = re.compile(r"^(?:[mhaeiouy ]+|and|the|so|you|it|thank you|thanks|er+)$")
 
-_ASKS = re.compile("^(?:how|why|what|when|where|who|which|kya|kyun|kab|kahan|kaise|kaun|kitna|kitne|kitni|que|cuanto|cuanta|cuantos|como|cuando|quien|cual|donde|\u05de\u05d4|\u05db\u05de\u05d4|\u05d0\u05d9\u05da|\u05de\u05ea\u05d9|\u05de\u05d9|\u05dc\u05de\u05d4|\u05d0\u05d9\u05e4\u05d4)$")
+_ASKS = re.compile("^(?:actually|how|why|what|when|where|who|which|kya|kyun|kab|kahan|kaise|kaun|kitna|kitne|kitni|que|cuanto|cuanta|cuantos|como|cuando|quien|cual|donde|\u05de\u05d4|\u05db\u05de\u05d4|\u05d0\u05d9\u05da|\u05de\u05ea\u05d9|\u05de\u05d9|\u05dc\u05de\u05d4|\u05d0\u05d9\u05e4\u05d4)$")
+_CLUSTER = re.compile("^(?:st|pr|tr|pl|sp|qu)[a-z]")  # "Stop" is often "stuff" or "step" for the ear, "price" is "prize": no small word and no hum begins with two such sounds
 STEADY = 0.4  # one word, three looks in a row
 _HUM = re.compile(r"^(?:[mnhaeiouy]+|\d+|.)$")  # one "word" that lips nearly closed can make ("Amen", "name"), and "10", which was written for a hum
 WORD_S = 0.45  # of voice before a single word counts: "Got it" begins as "God"
 _LAST_STOP = re.compile(r"^(?:\w+ ){1,2}(?:stop|ruko|rukiye)$")  # the name before it was heard wrong: "Jovis, stop"
 WORDS_S = 0.3  # of voice before other words than "stop" count: in less a hum was written as "It's my"
+CLEAR_HINDI = 0.6  # the ear is never as sure of Hindi: "mujhe gloves chahiye" 0.59 to 0.77
 CLEAR, CLEAR_ALL = 0.5, 0.7  # how sure the ear must be of the first word, and of all of them together
+NO_SURE = 0.45
 STOP_SURE, AFTER_OH = 0.12, 0.5  # "stop", "wait" sound like nothing else. But "oh wow" was once written as "oh wait", and "uh-huh" as "oh no"
 
 
-def words_over(words, seconds: float, over: bool = False, saying: str = "", asks: bool = False, again: int = 0, tongue: str = "") -> str:
+def words_over(words, seconds: float, over: bool = False, saying: str = "", asks: bool = False, again: int = 0, tongue: str = "", before: tuple = ()) -> str:
     """What a sound over the answer is, by the guess of the ear: "stop" (he wants to say something), "small" ("mm-hmm", "yes"), "echo" (the avatar's own words), "none", or "" (not clear yet).
-    `words`: (text, how sure); `seconds`: of voice so far; `over`: the sound has ended; `saying`: what the avatar says around now; `asks`: he has just asked, so a "yes" is an answer; `again`: so many looks before this one began with the same word; `tongue`: the language of the talk."""
+    `words`: (text, how sure); `seconds`: of voice so far; `over`: the sound has ended; `saying`: what the avatar says around now; `asks`: he has just asked, so a "yes" is an answer; `again`: it has begun with the same word for so many tenths of a second; `tongue`: the language of the talk;
+    `before`: the words a tenth of a second ago, as language.words() writes them."""
     text = " ".join(w for w, _ in words)
     said = language.words(text)
-    line = " ".join(said)
+    line = _LONG.sub(r"\1\1\1", " ".join(said))  # a hum of 300 letters kept SMALL busy for 15 seconds, and all other calls waited
     if not said or not words:
         return "none" if over or seconds > LOUD_S else ""
     sure = [p for _, p in words]
     of = meant(text, tongue)
     if "stop" in of and max(sure[:2]) >= STOP_SURE and not _said_by(said, saying):
-        return "stop" if seconds >= LOOK_S or over else ""
+        return "stop" if seconds >= STOP_S or over else ""
     if (m := STOP_NOW.match(line)) and not _said_by(said, saying):
         at = min(len(line[:m.start(1)].split()), len(sure) - 1)  # which of them is the word to stop
-        if max(sure[at:at + 2]) >= (AFTER_OH if at and said[0] in ("oh", "no") else STOP_SURE):
-            return "stop" if seconds >= LOOK_S or over else ""
+        oh = at and said[0] in ("oh", "no")
+        no = m[1] in ("no", "nope")
+        if no and (len(said) <= at + 1 and said[0] == "oh" or sure[at] < NO_SURE and m[1] not in before):
+            return ""  # "oh, nice" began as "oh no", and "aha" as "no"
+        if max(sure[at:at + 2]) >= (AFTER_OH if oh else STOP_SURE):
+            return "stop" if seconds >= STOP_S or over else ""
     if _LAST_STOP.match(line) and sure[-1] >= 2 * STOP_SURE and not _said_by(said, saying):
         return "stop"
     if SMALL.match(line) or "listening" in of:
@@ -76,13 +91,31 @@ def words_over(words, seconds: float, over: bool = False, saying: str = "", asks
         return "echo" if len(said) >= 3 or over else ""
     if _NO_WORDS.match(line):
         return "none" if over or seconds > LOUD_S else ""
+    if (front := _FRONT.match(line)) and front.end() < len(line):  # "I see, you" becomes "I see, okay", "oh, real" becomes "oh, really", "oh wow" was written as "oh well"
+        rest = line[front.end():].split()
+        if _NO_WORDS.match(" ".join(rest)):
+            return "small" if over else ""
+        if len(rest) < 2 and rest[0] not in before:
+            return ""
     if len(words) < 2:  # "Actually ...", "How ...": of one word the small ear is never sure, but it writes the same one at each look. A sound of closed lips is another word each time
-        steady = again >= 2 and sure[0] >= STEADY or again and (sure[0] >= CLEAR_ALL or sure[0] >= STOP_SURE and _ASKS.match(line))
-        return "stop" if steady and (seconds >= WORD_S or over) and not _HUM.match(line) else ""
+        steady = again and sure[0] >= STOP_SURE and _CLUSTER.match(line) or again >= 2 and sure[0] >= STEADY or again and (sure[0] >= CLEAR_ALL or sure[0] >= STOP_SURE and _ASKS.match(line))
+        return "stop" if steady and (seconds >= (LOOK_S if _CLUSTER.match(line) else WORD_S) or over) and not _HUM.match(line) else ""
     whole = sure if over else sure[:-1] if len(sure) > 2 else sure  # without the last word, which may be half of one
+    if len(words) == 2 and not again:
+        return ""  # "Tell me" was written once for a "hmm", and "come" at the next look
+    if again and seconds >= WORDS_S and sure[0] >= STOP_SURE and _ASKS.match(said[0]):
+        return "stop"  # "Actually, I ...", "How much ..."
+    if len(words) > 2 and again and seconds >= WORD_S and sum(whole) / len(whole) >= CLEAR_HINDI and language.kind(text) == "hi" and a_sentence(text):
+        return "stop"
     if sum(whole) / len(whole) >= CLEAR_ALL and (sure[0] >= CLEAR or len(words) >= 4):
         return "stop" if seconds >= WORDS_S else ""
     return ""
+
+
+def a_sentence(text: str) -> bool:
+    """So many different words that no "uh-huh" was ever written as it: three, in English four ("And I'm home" was "mm-hmm")."""
+    said = text.split()
+    return len(set(language.words(text))) >= len(said) >= (4 if language.kind(text)[:2] in ("", "en") else 3)
 
 
 def meant(text: str, tongue: str) -> frozenset:
@@ -95,7 +128,7 @@ def meant(text: str, tongue: str) -> frozenset:
 def _said_by(heard: list[str], saying: str) -> bool:
     """These words stand one after the other in what the avatar says now: his echo. The last one may be only half heard, and the first is often heard wrong ("He comes in a")."""
     his = language.words(saying)
-    for own in (heard, heard[1:]) if len(heard) > 1 else (heard,):
+    for own in (heard, heard[1:]) if len(heard) > 2 else (heard,):  # of two words both: "stop it" is not his "it"
         n = len(own)
         for i in range(len(his) - n + 1):
             if his[i:i + n - 1] == own[:-1] and (his[i + n - 1] == own[-1] or (n > 2 or len(own[-1]) > 2) and his[i + n - 1].startswith(own[-1])):
@@ -122,6 +155,7 @@ def heard_of(said_at: list[tuple[float, str]], sent_s: float, played_s: float) -
 
 class Interaction:
     """One for each call, made when the page has answered what it can do. The call tells what happens; here is decided what is shown."""
+    FAST_MS = 64  # of voice until a sound over the answer counts as one, when the ear is fast; usually 96
 
     def __init__(self, conv, parts, sounds: dict | None = None, clock=time.perf_counter):
         self.conv, self.parts, self.clock = conv, frozenset(parts), clock
@@ -132,8 +166,9 @@ class Interaction:
         self.gone = True  # it was no line, or there was none yet
         self.part = 0  # which sound of the call it is now (Conversation.lines_begun)
         self.front, self.text = "", ""  # of this line: what was understood before this sound, and all of it so far
-        self.soft = 0  # the answer that the page has made softer
-        self.before = (None, 0)  # (which sound, its first word) of the last look at words over an answer, and how often it was the same
+        self.soft, self.softly = 0, None  # the answer that the page has made softer, and who makes it loud again: one thread for a call, however often a page says it
+        self.measured = 0  # lines of numbers of this page in the log
+        self.looks: list[tuple] = []  # at words over an answer: (which sound, second of it, its words)
         self.habit, self.sounds, self.hm_at = Habit(), dict(sounds or {}), -1e9
         self.random = random.Random(conv.reactions_id)
         self.paused_at: int | None = None
@@ -177,6 +212,11 @@ class Interaction:
         ear = self.rolling and self.rolling.ear
         return bool(self.stop and ear and ear.ready)
 
+    @property
+    def fast(self) -> bool:
+        took = self.rolling.took[-9:]
+        return len(took) > 2 and sorted(took)[len(took) // 2] < FAST_S
+
     # ---------- what the call tells
     def sound(self, pcm: np.ndarray) -> None:
         """Every packet of his, in the thread that receives it."""
@@ -185,8 +225,13 @@ class Interaction:
             if sum(map(len, self.block)) >= 1600:
                 self.tones.feed(np.concatenate(self.block))
                 self.block = []
-        if self.rolling and self.conv.utter_start_sample is not None:
+        if self.rolling and (self.conv.utter_start_sample is not None or self.may_begin()):
             self.rolling.more()
+
+    def may_begin(self) -> bool:
+        """He speaks, and in the last moment there was a voice that the voice activity has not confirmed yet."""
+        c = self.conv
+        return bool(self.stop and c.vad.run and c.state == "speaking" and self.quick and self.fast)
 
     def starts(self, sample: int, turn) -> None:
         """A sound of his while nothing of an answer can be heard. `turn`: an answer to what he said just before, which is taken back now: so he only goes on."""
@@ -279,18 +324,31 @@ class Interaction:
         """(which sound, all of it so far) when a look is wanted now."""
         c = self.conv
         start, part, hold = c.utter_start_sample, c.lines_begun, c.barge_hold
+        if start is None and self.may_begin():
+            return self._early()
         if start is None or (not self.stop if hold else not (self.open and self.face)):
             return None
         if hold:
-            if c.samples_in - hold[1] < LOOK_S * RATE:
+            if c.samples_in - hold[1] < (FAST_FIRST_S if self.fast else LOOK_S) * RATE:
                 return None
         elif self.rolling.here and (turn := c.turn) is not None and "ear_from" in turn.m and "ear_done" not in turn.m and not turn.cancel.is_set():
             return None  # the last ear of this computer is at work: it goes first
-        self.rolling.again_s, self.rolling.rest = (LOOK_AGAIN_S, 0.0) if hold else (AGAIN_S, REST)
+        self.rolling.again_s, self.rolling.rest = (FAST_AGAIN_S if self.fast else LOOK_AGAIN_S, 0.0) if hold else (AGAIN_S, REST)
         if c.vad.silent_run > OVER_WINDOWS + 1 and self.rolling.at == part and self.rolling.heard >= c.vad.last_voiced_end - start + 1600:
             return None  # he is silent, and everything before that was heard
         sound = c.utterance(start, c.samples_in)
         return (part, sound) if c.utter_start_sample == start else None
+
+    def _early(self):
+        """A look that counts for nothing, before the sound is confirmed: a card that has rested needs up to 0.3 s for its first look and 0.04 for the next, so it is woken here. Once for each run of voice."""
+        c = self.conv
+        run = list(c.vad.run)
+        line = -1 - run[0][0] // 512 if run else None  # no line of his has such a number
+        if line is None or self.rolling.at == line:
+            return None
+        self.rolling.again_s, self.rolling.rest = 0.0, 0.0
+        sound = c.utterance(c.samples_in - int(.3 * RATE), c.samples_in)
+        return (line, sound) if len(sound) >= 1600 else None
 
     def guessed(self, guess: Guess) -> None:
         c = self.conv
@@ -317,13 +375,30 @@ class Interaction:
         heard_to = start + guess.to
         over = c.vad.silent_run >= OVER_WINDOWS and heard_to >= c.vad.last_voiced_end
         seconds = (min(heard_to, c.vad.last_voiced_end) - onset) / RATE
-        first = (guess.line, (language.words(guess.text) or [""])[0])
-        what = self.judged(turn, words_over(guess.words, seconds, over, self.saying(turn), self.asks(turn), again=self.before[1] if self.before[0] == first and first[1] else 0, tongue=self.tongue), guess.text)
-        self.before = (first, self.before[1] + 1 if self.before[0] == first else 1)
+        said = tuple(language.words(guess.text))
+        again, before = self.since(guess.line, guess.to / RATE, said)
+        what = self.judged(turn, words_over(guess.words, seconds, over, self.saying(turn), self.asks(turn), again=again, tongue=self.tongue, before=before), guess.text)
         if what == "stop":
             self.interrupt(hold, guess, start, seconds)
         elif what in ("small", "echo", "none") and (over or seconds > LOUD_S):
             self.loud(turn)
+
+    def saw(self, line: int, voiced_ms: float) -> bool:
+        """The rolling ear has looked at this sound at least three times, and once at all of it."""
+        at = [t for n, t, _ in self.looks if n == line]
+        return len(at) > 2 and at[-1] >= voiced_ms / 1000 + .2
+
+    def since(self, line: int, at: float, said: tuple) -> tuple[int, tuple]:
+        """What the ear wrote of this sound before: for how many tenths of a second it has begun with the same word, and the words a tenth of a second ago. By time and not by looks: a fast ear looks often."""
+        self.looks = [x for x in self.looks if x[0] == line][-40:]
+        same = at
+        for _, t, words in reversed(self.looks):
+            if not said or words[:1] != said[:1]:
+                break
+            same = t
+        old = next((words for _, t, words in reversed(self.looks) if at - t >= TENTH_S), ())
+        self.looks.append((line, at, said))
+        return int((at - same) / TENTH_S), old
 
     def judged(self, turn, what: str, text: str) -> str:
         """The welcome says that he is an AI: that much is always said, except to "stop". And "hello" over it is no reason to stop."""
@@ -352,6 +427,9 @@ class Interaction:
         c = self.conv
         if not sound and words_over([(w, 1.0) for w in text.split()], 1.0, True, self.saying(turn), self.asks(turn), tongue=self.tongue) in ("small", "echo", "none"):
             sound = "small"  # also "haan", "accha"
+        small = [n == c.lines_begun and bool(SMALL.match(" ".join(words))) for n, _, words in self.looks[-2:]] == [True, True]  # "haan haan" at the last two looks, and now "How high?"
+        if not sound and line[2] < SHORT_MS and self.saw(c.lines_begun, line[2]) and not (a_sentence(text) or STOP_NOW.match(said := " ".join(language.words(text))) or _LAST_STOP.match(said) or not small and (_CLUSTER.match(said) or _ASKS.match(said.split(" ")[0])) or "stop" in meant(text, self.tongue)):
+            sound = "not clear"  # the rolling ear has heard all of it, several times, and never found that he wants something: "like her" was "uh-huh". Who means it says more
         if sound or self.judged(turn, "stop", text) == "small":
             turn.m["barge_ignored"] = turn.m.get("barge_ignored", 0) + 1
             c.barge_onset_t = None
@@ -395,13 +473,15 @@ class Interaction:
         if not self.stop or turn is None or msg.get("turn_id") != turn.turn_id:
             return
         self.soft = turn.turn_id
+        if self.softly and self.softly.is_alive():
+            return
 
         def still() -> None:
-            if not c.closed and self.soft == turn.turn_id and c.barge_hold is None:
+            if (turn := c.turn) is not None and not c.closed and self.soft == turn.turn_id and c.barge_hold is None:
                 self.loud(turn)
-        timer = threading.Timer(SOFT_S, still)
-        timer.daemon = True
-        timer.start()
+        self.softly = threading.Timer(SOFT_S, still)
+        self.softly.daemon = True
+        self.softly.start()
 
     def loud(self, turn) -> None:
         if self.soft == turn.turn_id:

@@ -1,6 +1,9 @@
 import type { AvatarProfile } from "../avatars";
 import { Portrait } from "../components/Brand";
 import { Dialog } from "../components/Dialog";
+import { useState } from "react";
+import type { Tongue } from "../session/types";
+import { apart, firstTongue, keepTongue, looks, OWN_NAME, pageIn, say } from "./words";
 import { callLine, contactParts, sheetLines } from "./visit";
 import "./visit.css";
 
@@ -27,14 +30,26 @@ export function VisitCards({ avatars, video, callS, onCall }: { avatars: AvatarP
   );
 }
 
-/** What a visitor has to know before the call. */
-export function VisitSheet({ avatar, rented, onClose, onStart }: { avatar?: AvatarProfile; rented?: boolean; onClose: () => void; onStart: () => void }) {
+/** What a visitor has to know before the call, and where the server can begin in more than one language, the choice of it. */
+export function VisitSheet({ avatar, rented, languages, onClose, onStart }: { avatar?: AvatarProfile; rented?: boolean; languages?: Tongue[]; onClose: () => void; onStart: () => void }) {
+  const [chosen, choose] = useState<Tongue | null>(null), tongue = chosen ?? firstTongue(languages), t = (english: string) => say(tongue, english, avatar?.name);
   return (
-    <Dialog open={!!avatar} title={`Talk to ${avatar?.name ?? ""}`} onClose={onClose}>
-      <div className="uav-dialog__text">
-        {sheetLines(rented).map((line) => <p key={line}>{line}</p>)}
+    <Dialog open={!!avatar} title={apart(tongue, t(`Talk to ${avatar?.name ?? ""}`))} onClose={onClose} {...(tongue !== "en" && { closeLabel: t("Close") })}>
+      <div className="uav-dialog__text" {...pageIn(tongue)}>
+        {!!languages?.length && (
+          <fieldset className="vs-tongues">
+            <legend>{t("Language")}</legend>
+            {languages.map((l) => (
+              <label key={l} {...looks(l, OWN_NAME[l])}>
+                <input type="radio" name="vs-tongue" checked={l === tongue} onChange={() => (keepTongue(l), choose(l))} />
+                <span>{OWN_NAME[l]}</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {sheetLines(rented).map((line) => <p key={line}>{t(line)}</p>)}
         <button type="button" className="uav-btn uav-btn--primary uav-btn--block" onClick={onStart} data-first>
-          Start the call
+          {t("Start the call")}
         </button>
       </div>
     </Dialog>

@@ -439,3 +439,31 @@ test("with all of it nothing is large and nothing jerks, and no picture comes wh
     assert.deepEqual(live(6, [[2, onset], [3, line("warm_smile", 0)]], () => is("speaking", true), seed).seen, []);
   }
 });
+
+test("he is attentive already when the voice comes: that is told at once, not with the next change of his face", () => {
+  for (let seed = 1; seed < 40; seed++) for (const calm of [false, true]) {
+    let s = seed * 7919, t = 1;
+    const life = new Life(() => (s = (s * 16807) % 2147483647) / 2147483647), seen: number[] = [];
+    const step = (n: number) => { for (let i = 0; i < n; i++) life.step((t += 1 / 30), { speaking: false, covered: false, state: "listening" }), life.shown().includes("attentive") && seen.push(t); };
+    life.take({ type: "reacts" }), life.take({ type: "listens" });
+    step(40);
+    life.take({ type: "onset", ago: 0 }), step(9);
+    if (calm) life.take({ type: "calm" }), step(3);
+    const at = t;
+    seen.length = 0;
+    life.take({ type: "onset", ago: 0 }), step(40);
+    assert.ok(seen.length && seen[0] - at < 0.11, `seed ${seed}, ${calm ? "after calm" : "twice"}: ${seen[0] && (seen[0] - at).toFixed(2)} s`);
+  }
+});
+
+test("still: nothing is to be seen, so nothing is reported as seen", () => {
+  const life = new Life(() => 0.5), all: string[] = [];
+  life.take({ type: "reacts" }), life.take({ type: "listens" });
+  for (let i = 0; i < 200; i++) {
+    if (i === 60) life.take({ type: "reaction", what: { v: 1, session_id: "s", turn_id: 1, clause_id: 0, phase: "listening", reaction: "still", emotion: "neutral", intensity: 0.5, attack_ms: 200, hold_ms: 900, release_ms: 300, clock: "input", offset_samples: 0, sample_rate: 16000, expires_ms: 1500, confidence: 0.8, source: "words", line: 1, rev: 1, stable: 0 } });
+    if (i === 100) life.take({ type: "onset", ago: 0 });
+    life.step(1 + i / 30, { speaking: false, covered: false, state: "listening" });
+    all.push(...life.shown());
+  }
+  assert.deepEqual(all, ["attentive"]);
+});

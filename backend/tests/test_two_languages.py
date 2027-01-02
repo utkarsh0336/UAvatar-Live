@@ -16,7 +16,7 @@ from uav_backend.conversation import FALLBACK_REPLY, UNCLEAR_CAPTION
 from uav_backend.language import LANGUAGES, Tongue, kind
 from uav_backend.patience import OPEN, WHOLE, other
 from uav_backend.remote_speech import RemoteSTT
-from uav_backend.speech import Transcript, TwoEars, WhisperSTT, Word, is_hindi, once, repeats, shares, which
+from uav_backend.speech import Transcript, TwoEars, WhisperSTT, Word, invented, is_hindi, once, repeats, shares, which
 
 
 def scores(**p):
@@ -67,6 +67,24 @@ class Repeats(unittest.TestCase):
     def test_a_line_written_twice(self):
         for text, want in (("si vale si vale si vale", "si vale"), ("Tell me about the gloves. Tell me about the gloves.", "Tell me about the gloves."), ("no no", "no no"), ("What is it?", "What is it?")):
             self.assertEqual(once(text), want)
+
+    def test_hindi_that_is_none(self):
+        """What the large ear wrote for short English sounds: "I see", a cough, "No, wait", "Jarvis, stop". And what it wrote for Hindi."""
+        for text in ("\u0905\u091c\u0940 \u0905\u091c\u0940 \u0905\u091c\u0940", "\u0905\u092a \u0905\u092a", "no weight", "\u091c\u0930\u094d\u0935\u093f\u0938 \u0938\u094d\u0924\u093e\u092a", ""):
+            self.assertTrue(invented(text), text)
+        for text in ("\u0930\u0941\u0915\u094b\u0964", "\u090f\u0915 \u092e\u093f\u0928\u093e\u0924", "\u092c\u0938\u0964", "\u0939\u093e\u0901 \u0939\u093e\u0901", "\u0928\u0939\u0940\u0902 \u0928\u0939\u0940\u0902", "\u0907\u0938\u0915\u093e \u0926\u093e\u092e \u0915\u094d\u092f\u093e \u0939\u0948?", "ruko ruko"):
+            self.assertFalse(invented(text), text)
+
+    def test_two_ears_must_agree_on_a_short_unsure_sound(self):
+        """At a card both ears hear the first words over an answer. "Uh-huh" was "That's high" for one of them."""
+        w = lambda *of: [Word(t, .4, p) for t, p in of]  # noqa: E731
+        for wide, quick, capped in ((w(("That's", .52), ("high.", .89)), w(("Uh", .3), ("huh", .5)), True), (w(("Yellow.", .43)), w(("Yeah", .6)), True), (w(("Actually", .5)), w(("actually", .3)), False),
+                                    (w(("Hold", .9)), w(("Help", .1)), False), (w(("How", .3), ("much", .5), ("is", .6)), w(("Ha", .3)), False), (w(("\u090f\u0915", .5)), w(("Ache", .3)), False)):
+            ears = TwoEars(SimpleNamespace(device="cuda", lock=threading.Lock(), partial=lambda x, quick=quick: quick), SimpleNamespace(device="cuda", lock=threading.Lock(), partial=lambda x, language="en", wide=wide: wide, guess=lambda x, last="": ("es", [])))
+            ears.spoken = "en"
+            said = ears.a_line()(np.zeros(16000, np.float32))
+            self.assertEqual(ears.a_line()(np.zeros(8000, np.float32)), quick, "the small ear alone for the first half second")
+            self.assertEqual([x.sure for x in said], [min(x.sure, .39) for x in wide] if capped else [x.sure for x in wide], wide)
 
     def test_it_is_thrown_away(self):
         self.assertEqual(Transcript("अगर " * 9, -.3, language="hi").unusable_reason(), "repetitive")
@@ -185,7 +203,7 @@ class BothEars(unittest.TestCase):
         q, w = Quick("What is"), Wide("What is the price?", "en")
         w.device = "cuda"
         ear = TwoEars(q, w).call()
-        self.assertEqual(ear.transcribe(SOUND, 16000).text, "What is the price?")
+        self.assertEqual(ear.transcribe(SOUND * 3, 16000).text, "What is the price?")  # longer than ONE_WORD_S: see AtTheCard
         self.assertEqual(q.asked, 0)
 
     def test_guesses_of_one_line_stay_with_one_ear(self):
@@ -247,7 +265,39 @@ class Letters:
         return [97]
 
 
+class AtTheCard(unittest.TestCase):
+    """There the ear of four languages hears everything by itself, except what is short: "Actually." became Hindi letters without a meaning."""
+
+    def hear(self, seconds, sure):
+        asked = []
+        first = lambda pcm, rate, **_: asked.append("one") or Transcript("Actually.", sure)
+        many = lambda sound, last="", hints="", english=None: asked.append("four") or Transcript("\u0930\u0941\u0915\u094b", -.3, language="hi")
+        ears = TwoEars(SimpleNamespace(device="cuda", lock=threading.Lock(), transcribe=first), SimpleNamespace(device="cuda", hears=many))
+        said = ears.transcribe(np.zeros(int(seconds * 16000), "<i2").tobytes(), 16000)
+        return said.language, asked
+
+    def test_a_short_sound_goes_to_the_english_ear_first(self):
+        self.assertEqual(self.hear(1.5, -.2), ("en", ["one"]))
+        self.assertEqual(self.hear(1.5, -.8), ("hi", ["one", "four"]))
+
+    def test_a_long_one_does_not(self):
+        self.assertEqual(self.hear(3, -.2), ("hi", ["four"]))
+
+
 class OneModel(unittest.TestCase):
+    def setUp(self):
+        by = patch("uav_backend.speech.invented", lambda text: False)  # the words of the stand-in are numbers and in no language
+        self.really = by.start()
+        self.addCleanup(by.stop)
+
+    def test_invented_hindi_is_not_taken(self):
+        with patch("uav_backend.speech.invented", invented), patch.object(Letters, "decode", lambda self, tokens, *_: "\u0905\u091c\u0940 \u0905\u091c\u0940 \u0905\u091c\u0940" if self.sot_sequence == ["hi"] else "I see."):
+            said, _ = self.hear(1, .9, Transcript("I see.", -.5, language="en"), hi=([5], -.2))
+        self.assertEqual((said.text, said.language), ("I see.", "en"))
+        with patch("uav_backend.speech.invented", lambda text: True):
+            said, _ = self.hear(1, .9, Transcript("Look away.", -.8, language="en"), "hi", hi=([5], -.5))
+        self.assertEqual(said.language, "hi", "he has spoken Hindi: a word that the ear did not catch is Hindi too, and no English")
+
     def hear(self, seconds, share, english=None, last="", **lines):
         ear = WhisperSTT.__new__(WhisperSTT)
         ear.model, ear.lock, ear.tongues = Model(lines, share), threading.Lock(), {k: Letters(k) for k in LANGUAGES}

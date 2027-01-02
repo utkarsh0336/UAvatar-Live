@@ -1,3 +1,5 @@
+import type { Tongue } from "../session/types";
+
 /** Public calls (the server says `public_calls` in /api/access): what the page knows, its texts, and the line of the queue. */
 
 export interface Refused {
@@ -15,6 +17,8 @@ export interface PublicCalls {
   video?: string[];
   /** The server takes signs of the caller's own browser (SEES=1): then the page may ask for them. */
   sees?: boolean;
+  /** The languages the call can begin in (UAV_INTERACTION with "languages"): then the sheet asks for one. */
+  languages?: Tongue[];
   refused: Refused | null;
 }
 export type Waiting = { type: "turn"; keep_s: number } | { type: "queue"; number: number; wait_s: number } | { type: "lost" } | ({ type: "refused" } & Refused);

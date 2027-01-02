@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { AvatarSession } from "../session/types";
+import { pageIn, say } from "../visit/words";
+import type { AvatarSession, Tongue } from "../session/types";
 import { Eye } from "./eye";
 import type { Sign } from "./signs";
 import "./seeing.css";
@@ -70,25 +71,25 @@ export function useSeeing(camera: MediaStream | null, session: { current: Avatar
 }
 
 /** The question, and after a yes the sign that stays as long as the browser looks. */
-export function SeeingPart({ name, seeing }: { name: string; seeing: ReturnType<typeof useSeeing> }) {
-  const { state, yes, no } = seeing;
+export function SeeingPart({ name, seeing, tongue = "en" }: { name: string; seeing: ReturnType<typeof useSeeing>; tongue?: Tongue }) {
+  const { state, yes, no } = seeing, t = (english: string) => say(tongue, english, name);
   if (state === "asks") {
     return (
-      <section className="sg-ask" aria-label={`May ${name} notice your reactions?`}>
-        <p><b>May {name} notice your reactions?</b> Your own browser looks for simple signs, such as a nod, a smile, a raised hand, a phone, or whether you look away. No picture leaves this device or is kept, and you can switch it off at any time.</p>
+      <section className="sg-ask" aria-label={t(`May ${name} notice your reactions?`)} {...pageIn(tongue)}>
+        <p><b>{t(`May ${name} notice your reactions?`)}</b> {t("Your own browser looks for simple signs, such as a nod, a smile, a raised hand, a phone, or whether you look away. No picture leaves this device or is kept, and you can switch it off at any time.")}</p>
         <div>
-          <button type="button" className="vs-btn vs-btn--main" onClick={yes}>Yes</button>
-          <button type="button" className="vs-btn" onClick={no}>No, thanks</button>
+          <button type="button" className="vs-btn vs-btn--main" onClick={yes}>{t("Yes")}</button>
+          <button type="button" className="vs-btn" onClick={no}>{t("No, thanks")}</button>
         </div>
       </section>
     );
   }
   if (state !== "opens" && state !== "on") return null;
   return (
-    <p className="sg-sign" role="status" data-on={state === "on"}>
+    <p className="sg-sign" role="status" data-on={state === "on"} {...pageIn(tongue)}>
       <i aria-hidden="true" />
-      <span>{state === "on" ? `${name} notices your reactions` : "One moment…"}</span>
-      <button type="button" onClick={no} aria-label={`Switch off: ${name} notices your reactions`}>Switch off</button>
+      <span>{t(state === "on" ? `${name} notices your reactions` : "One moment…")}</span>
+      <button type="button" onClick={no} aria-label={t(`Switch off: ${name} notices your reactions`)}>{t("Switch off")}</button>
     </p>
   );
 }

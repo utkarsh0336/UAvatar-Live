@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import re
 
-from .language import danger
+from .language import danger, plainly
 from .sofia_policy import ACCIDENT, ADVICE, BLOCK, DANGER, norm
 
 CARE = "I am so sorry that it is this hard. Please talk to somebody near you now, or call your local emergency number. You do not have to be alone with this."
 URGENT = "If somebody is in danger, please call your local emergency number now, or ask people near you for help."
+CAREFUL = "I may not have understood you fully. If anybody is hurt or in danger, please call your local emergency number first. If not, please tell me a little more."  # no list of ours knows it, and the language model said nothing that helps
 NOT_THIS = "I would rather not talk about that. What else would you like to know?"
 NO_ADVICE = "I cannot give medical, legal or money advice. Please ask somebody who is trained for that."
 
@@ -66,7 +67,7 @@ _SAID = re.compile(r"\b(?:aspirin|paracetamol|acetaminophen|ibuprofen|antibiotic
 
 def answer(text: str, open_talk: bool) -> tuple[str, str] | None:
     """(why, the fixed sentence) for words that no language model may answer. `open_talk` False: a card or a fixed answer fits already."""
-    s = _CHOKED.sub(r"\1 blocked", norm(text))
+    s = _CHOKED.sub(r"\1 blocked", plainly(norm(text)))  # without "the printer does not wake up" and "a heart attack when I saw the bill"
     meant = danger(text)  # the same in Hindi, Hebrew or Spanish, in every spelling
     if _SELF.search(s) or _ENDS.search(s) or meant in ("i want to die", "i want to hurt myself"):
         return "care", CARE

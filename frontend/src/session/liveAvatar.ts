@@ -23,8 +23,8 @@ export const MIXED_FRAMES = 6;
 const STAYS_MS = 130;
 /** So long takes the way between the live face and the listening one. */
 const MELTS_MS = 260;
-/** And so long when he was interrupted: he is to be seen listening at once. */
-const QUICK_MS = 130;
+/** And so long when he was interrupted: he is to be seen listening at once. It counts from the interruption, so that the mouth is closed within 100 ms, also when the way had to be found first. */
+const QUICK_MS = 70;
 /** So near (parts of the width) must his head be to the one of the page's own resting picture: the first picture of an answer, and the first one that is not mixed. Then the mixed
  *  pictures are no two faces. FlashHead begins at the portrait (measured: 0.001, 0.006). `same`: two live pictures of one pose, which may be laid over each other. */
 const NEAR = { first: 0.004, begins: 0.01, same: 0.003 };
@@ -239,6 +239,7 @@ export class LiveAvatarPlayer {
   private show(face: "off" | "soon" | "on"): void {
     if (face === this.face) return;
     const lost = this.face === "on";
+    this.lostAt = performance.now();
     this.face = face;
     this.canvas.dataset.lips = face === "on" ? "on" : "off";
     if (face === "soon") this.soonAt = performance.now();
@@ -265,28 +266,34 @@ export class LiveAvatarPlayer {
     return !!away && Math.hypot(away.x, away.y) <= most;
   }
 
+  /** When the lips stopped (performance.now()). */
+  private lostAt = 0;
   /** What is on the canvas now, and a step for every picture of the screen, `u` from 0 to 1, until the lips are back. */
   private leave(step: (last: HTMLCanvasElement, u: number) => void, then: () => void): void {
-    const melts = this.cut ? QUICK_MS : MELTS_MS, gone = this.cut ? this.onLipsGone : null;
+    const melts = this.cut ? QUICK_MS : MELTS_MS, gone = this.cut ? this.onLipsGone : null, quick = this.cut && !!this.cues;
     let told = false;
     this.leaving = true;
-    const last = Object.assign(document.createElement("canvas"), { width: this.canvas.width, height: this.canvas.height }), begins = performance.now();
+    const last = Object.assign(document.createElement("canvas"), { width: this.canvas.width, height: this.canvas.height }), begins = quick ? this.lostAt : performance.now();
     last.getContext("2d")?.drawImage(this.canvas, 0, 0);
+    let before = Infinity;
     const go = () => {
-      const u = Math.min(1, (performance.now() - begins) / melts);
+      const now = performance.now(), soon = quick && now + (now - before) / 2 >= begins + melts; // the next picture would come later than the end is away: this one is the last
+      const u = soon ? 1 : Math.min(1, (now - begins) / melts);
+      before = now;
       if (this.face === "on" || !this.enabled) {
         this.leaving = false;
         if (this.cues) this.cues.under = null;
         return void delete this.canvas.dataset.melts;
       }
-      step(last, u * u * (3 - 2 * u));
+      step(last, quick ? u : u * u * (3 - 2 * u)); // so few pictures: each takes an equal part
       if (u > 0 && !told) told = true, gone?.();
       if (u < 1) return void requestAnimationFrame(go);
       this.leaving = false;
       then();
     };
     this.restFrom = begins + melts + (this.from ? STAYS_MS : 0);
-    go();
+    if (quick) requestAnimationFrame(go); // what is drawn now would be drawn over before anybody sees it
+    else go();
   }
 
   /** Two live pictures of the same pose: the mouth closes softly instead of with a jump. */

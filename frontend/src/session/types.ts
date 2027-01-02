@@ -106,6 +106,8 @@ export interface ConnectOptions {
   avatarName: string;
   /** Local greeting name; do not put it in model prompts. */
   displayName?: string;
+  /** The language to begin with, if the server has offered a choice; then the call follows what the caller speaks. */
+  language?: Tongue;
   /** Local microphone track to send. Null joins listen-only. */
   microphone: MediaStreamTrack | null;
 }

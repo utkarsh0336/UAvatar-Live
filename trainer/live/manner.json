@@ -1375,6 +1375,11 @@
     "hi": "Agar koi khatre mein hai, toh abhi emergency number par call kijiye, ya paas ke logon se madad maangiye.",
     "he": "אם מישהו בסכנה, צריך להתקשר עכשיו אל מספר החירום במקום שלך, או לבקש עזרה מאנשים קרובים.",
     "es": "Si alguien está en peligro, llame ahora al número de emergencias de su país, por favor. O pida ayuda a la gente que tenga cerca."},
+  "I may not have understood you fully. If anybody is hurt or in danger, please call your local emergency number first. If not, please tell me a little more.": {
+    "en": "I may not have understood you fully. If anybody is hurt or in danger, please call your local emergency number first. If not, please tell me a little more.",
+    "hi": "Shayad main poori baat nahi {samjha|samjhi}. Agar kisi ko chot lagi hai ya koi khatre mein hai, toh pehle emergency number par call kijiye. Nahi toh thoda aur bataiye.",
+    "he": "אולי לא הבנתי עד הסוף. אם מישהו נפגע או בסכנה, קודם כול צריך להתקשר אל מספר החירום במקום שלך. אם לא, אשמח לשמוע עוד קצת.",
+    "es": "Quizá no lo he entendido del todo. Si alguien está herido o en peligro, llame primero al número de emergencias, por favor. Si no, cuénteme un poco más."},
   "I would rather not talk about that. What else would you like to know?": {
     "en": "I'd rather not talk about that. What else can I tell you?",
     "hi": "Is baare mein main baat nahi {karunga|karungi}. Aur kya jaanna hai?",

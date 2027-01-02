@@ -148,6 +148,21 @@ def kind(text: str) -> str:
     return language.kind(text)[:2]
 
 
+_HI_SHORT = re.compile(r"^(?:ek min|ek sec|ruk|bas\b|sun[oi]|ha+n|ji\b|acc?h|[bdt]?h?eek|na(?:hi|hin)\b|shuk|dhany|nama|kya\b|k[aiy])")
+
+
+def invented(text: str) -> bool:
+    """Hindi that is none: for a short English sound the large ear writes something like "aji aji aji" ("I see"), "no weight" or "ap ap" (a cough). In few words one must be known to be Hindi."""
+    try:
+        from . import language
+    except ImportError:
+        return False  # this file alone at the GPU: as before
+    words = language.words(text)
+    if not words or language.kind(text)[:2] == "hi" or _HI_SHORT.match(" ".join(words)) and len(set(words)) == len(words):
+        return not words
+    return len(words) <= 3 or len(set(words)) < len(words) / 2
+
+
 def once(text: str) -> str:
     """A short line was sometimes written two or three times: "si vale si vale si vale"."""
     words = text.split()
@@ -332,7 +347,7 @@ class WhisperSTT:
             if english.avg_logprob > (SURE_ENGLISH if last in ("", "en") else SURER_ENGLISH) and kind(english.text) in ("", "en"):
                 return english
         hindi = self._line(seen, "hi", seconds)
-        sure = -9.0 if not hindi.text or repeats(hindi.text) else hindi.avg_logprob
+        sure = -9.0 if not hindi.text or repeats(hindi.text) or last != "hi" and invented(hindi.text) else hindi.avg_logprob
         if english is None:
             if is_hindi(share["hi"], sure - .1, sure, last):
                 return hindi
@@ -466,7 +481,7 @@ class TwoEars:
         return self.transcribe(pcm16, sample_rate, cancel=cancel)
 
     def transcribe(self, pcm16: bytes, sample_rate: int, *, cancel: threading.Event | None = None, hints: str = "") -> Transcript:
-        if self.alone:
+        if self.alone and len(pcm16) >= ONE_WORD_S * 2 * sample_rate:
             return self.again(pcm16, sample_rate, None, cancel=cancel, hints=hints)
         return self.after(self.quick.transcribe(pcm16, sample_rate, cancel=cancel, hints=hints), pcm16, sample_rate, cancel=cancel, hints=hints)
 
@@ -501,6 +516,16 @@ class TwoEars:
         now = self.spoken if self.spoken != "en" else ""
 
         def look(audio: np.ndarray) -> list[Word]:
+            if self.alone and not now and len(audio) < SOON_S * 16000:
+                return self.quick.partial(audio)  # the first half second: "stop", "wait" and "no" are heard by the small ear as well, in a third of the time, and no ear knows another language in so little
+            found = first_look(audio)
+            if self.alone and 0 < len(found) <= 2 and len(audio) < SHORT_S * 16000 and min(w.sure for w in found) < LEAST_SURE + .1 and not _DEVANAGARI.search(found[0].text):
+                heard = [w.text for w in self.quick.partial(audio)]  # a fiftieth of a second at the GPU
+                if not alike([w.text for w in found], heard):
+                    return [w._replace(sure=min(w.sure, UNLIKE)) for w in found]
+            return found
+
+        def first_look(audio: np.ndarray) -> list[Word]:
             nonlocal now
             if now:
                 found = self.wide.partial(audio, now)
@@ -511,13 +536,22 @@ class TwoEars:
             if not first or _sure(first) >= LEAST_SURE and kind(" ".join(w.text for w in first)) in ("", "en"):
                 return first
             other, found = self.wide.guess(audio, self.spoken)
-            if not found or other == "hi" and _sure(found) <= _sure(first) + .05:
+            if not found or other == "hi" and (_sure(found) <= _sure(first) + .05 or invented(" ".join(w.text for w in found))):
                 return first
             now = other if len(found) > 1 else ""
             return found
         return look
 
 
+def alike(a: list[str], b: list[str]) -> bool:
+    """Two ears heard the same: one word of both, or the same beginning of the first."""
+    a, b = ([re.sub(r"\W", "", w.lower()) for w in x] for x in (a, b))
+    return bool({*a} & {*b} - {""}) or bool(a and b and len(a[0]) > 3 and a[0][:4] == b[0][:4])
+
+
+SHORT_S, UNLIKE = 1.3, 0.39  # of one or two unsure words in so short a sound both ears must hear the same, else they count less: "uh-huh" was "like her" for one and "uh huh" for the other
+SOON_S = 0.85  # with the 0.3 s before the sound
+ONE_WORD_S = 2.0  # with the silence around it: of a word or two the ear of four languages often makes Hindi that is none, so the English ear hears it first, also at the card (0.05 s)
 LEAST_SURE = 0.6  # of the words of a guess, on average. Made-up voices: Hindi through base.en 0.17 to 0.57, through the other ear 0.48 to 0.85; English 0.76 to 0.97 and 0.31 to 0.43
 
 

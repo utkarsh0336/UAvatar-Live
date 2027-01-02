@@ -143,6 +143,8 @@ export class Pace {
   }
 }
 
+const SEEN = 0.08; // so much of a brow, of a smile or of a turn of the head can be seen
+
 export class Life {
   private last: number | null = null;
   private was: Now | null = null;
@@ -247,6 +249,8 @@ export class Life {
   private attend(t: number): void {
     const a = this.attends, { between } = this, again = a.on;
     a.ends = Infinity;
+    const sees = Math.max(Math.abs(a.brows.at), (Math.abs(a.down.at) + Math.abs(a.turn.at) + Math.abs(a.tilt.at)) / 6) >= SEEN;
+    if (sees && !this.marks.some((m) => m.what === "attentive")) this.news.push("attentive"); // he is so already: nothing new will be seen, and nobody has to wait for it
     if (again && t - a.since < 0.8) return;
     a.on = true;
     a.rests = false;
@@ -265,7 +269,7 @@ export class Life {
     this.nextLook = t + this.gap(6, 0.4, 2.5, 20);
     this.calm = Math.min(this.calm, t + 0.15);
     this.nextHead = Math.max(this.nextHead, t + between(0.9, 1.8));
-    this.mark("attentive");
+    if (!sees) this.mark("attentive");
   }
   private attention(to: number, t: number, time: number, head = to): void {
     const a = this.attends;
@@ -363,7 +367,7 @@ export class Life {
     this.act = { turn: m.line === undefined ? m.turn_id : -1, speaking: talks, ends: t + (large ? all : comes + Math.min(stays, 1)) }; // what belongs to the caller's line does not end with an answer that nobody heard
     const curve = this.listens && !talks ? soon : ease;
     if (m.line !== undefined) this.line = { is: m.line, clause: m.clause_id };
-    if (this.listens) this.mark(`${m.line ?? m.turn_id}/${m.clause_id}/${m.reaction}`);
+    if (this.listens && m.reaction !== "still") this.mark(`${m.line ?? m.turn_id}/${m.clause_id}/${m.reaction}`);
     const look = (of: "glad" | "serious", much: number) => {
       const other = of === "glad" ? "serious" : "glad";
       this[of].go(much, t, comes, curve);
@@ -714,7 +718,7 @@ export class Life {
       // only what is done on purpose: breath, the restless head and a glance aside say nothing
       this.done = [glad, this.serious.at, brows, lower, (nod + head.down.at) / 5, head.tilt.at / 5, (Math.abs(at.down) + Math.abs(at.turn) + Math.abs(at.tilt)) / 6, this.marks.some((m) => m.what.endsWith("slow_lids")) ? lids : 0];
       this.marks = this.marks.filter((m) => {
-        const sees = this.done.some((v, i) => Math.abs(v - m.from[i]) >= 0.08);
+        const sees = this.done.some((v, i) => Math.abs(v - m.from[i]) >= SEEN);
         if (sees) this.news.push(m.what);
         return !sees;
       });

@@ -115,13 +115,15 @@ class RollingEar:
     """One for each call. `sound()` gives (line, the samples of it so far), or None when nobody speaks or a look is not wanted now; `told(guess)` gets each guess, in this thread.
     There is no queue: whoever asks late hears the newest sound, and what came meanwhile is not looked at one by one."""
 
+    lately: dict[bool, list[float]] = {}  # for the ear of this computer (True) and the one at the GPU
+
     def __init__(self, ear, sound, told, log=print, again_s: float = AGAIN_S, clock=time.perf_counter, instead=None):
         self.ear, self.sound, self.told, self.log, self.again_s, self.clock = ear, sound, told, log, again_s, clock
         self.instead = instead or (lambda: None)  # which ear takes over when the one at the GPU has gone
         self.news = threading.Event()
         self.over = False
         self.at, self.rev, self.heard = None, 0, 0  # the present line, its guesses, and how much of it was heard for the last one
-        self.took: list[float] = []  # seconds of the last looks
+        self.took: list[float] = list(self.lately.get(self.here, ()))  # seconds of the last looks; a new call knows from the one before how fast this ear is
         self.slow, self.rest = 0, REST
         self.thread = threading.Thread(target=self._run, daemon=True, name="rolling-ear")
         self.thread.start()
@@ -134,6 +136,8 @@ class RollingEar:
     def use(self, ear) -> None:
         """Another ear from the next look on: the one at the GPU when the video begins, the one of this computer when it is gone. None: no guesses."""
         old, self.ear, self.at, self.slow = self.ear, ear, None, 0
+        if ear is not None and isinstance(old, Here) != isinstance(ear, Here):
+            self.took = list(self.lately.get(self.here, ()))  # the seconds of the other ear say nothing about this one
         if old is not None and old is not ear:
             old.close()
         self.news.set()  # the thread opens the line to it now, and not with the first word
@@ -188,6 +192,7 @@ class RollingEar:
         said, stable, words, to = ear.look(line, self.rev + 1, sound)
         took = self.clock() - begun
         self.took = [*self.took[-99:], took]
+        self.lately[self.here] = self.took[-9:]
         self.rev, self.heard = self.rev + 1, len(sound)
         if not self.over and self.ear is ear:
             self.told(Guess(line, self.rev, said, stable, to, tuple(words)))

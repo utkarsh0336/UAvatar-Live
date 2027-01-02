@@ -54,7 +54,7 @@ def _loose(line: str, products) -> Topic | None:
     return Topic("card", product, field, tuple(w.strip(".,'") for w in rest[:3]))
 
 
-def opened(stream: Iterator[str]) -> tuple[str, str]:
+def opened(stream: Iterator[str], more: tuple[str, ...] = ()) -> tuple[str, str]:
     """("talk", what was read of it) as soon as the word TALK is there, ("topic", the line), ("answer", the line), or ("", what was read) when it is none of them."""
     text = ""
     for delta in stream:
@@ -64,7 +64,7 @@ def opened(stream: Iterator[str]) -> tuple[str, str]:
         if text.startswith(("TOPIC", "ANSWER")):
             if "\n" in text or re.match(r"ANSWER \d+\D", text):
                 return "topic" if text[0] == "T" else "answer", text.split("\n", 1)[0]
-        elif not any(x.startswith(text[:len(x)]) for x in ("TALK ", "TOPIC", "ANSWER")):
+        elif not any(x.startswith(text[:len(x)]) for x in ("TALK ", "TOPIC", "ANSWER", *more)):
             return "", text
     return ("topic", text) if text.startswith("TOPIC") else ("answer", text) if text.startswith("ANSWER") else ("", "" if text.strip() == "TALK" else text)
 

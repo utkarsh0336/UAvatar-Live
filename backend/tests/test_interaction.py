@@ -15,7 +15,7 @@ import numpy as np
 
 from tests.talking import RATE, Ear, Said, Talk, said
 from uav_backend.config import PARTS, Settings, load_settings, parts_of
-from uav_backend.interaction import ONLY_STOP, heard_of, numbers_of, words_over
+from uav_backend.interaction import ONLY_STOP, Interaction, heard_of, numbers_of, words_over
 from uav_backend.interim import OldWorker, Rolling, RollingEar
 from uav_backend.patience import MAYBE, OPEN, WHOLE, Habit, hindi, patience, wait
 from uav_backend.remote_speech import RemoteSTT
@@ -76,6 +76,14 @@ class Switch(unittest.TestCase):
             t = Talk(("listen", "stop"), page=page)
             self.assertEqual(set(t.conv.inter.parts) if t.conv.inter else None, can, page)
             t.over()
+
+    def test_a_page_switches_on_nothing_that_it_was_not_offered(self):
+        t = Talk(("stop",), [])
+        self.assertNotIn("reactions", t.ready)
+        t.conv.on_message({"type": "reactions", "v": 1})
+        reacts = t.conv.reacts
+        t.over()
+        self.assertIsNone(reacts)
 
     def test_an_old_page_is_served_as_before(self):
         """All that goes to it after the first message, for the same talk."""
@@ -326,6 +334,47 @@ class Waiting(unittest.TestCase):
         self.assertEqual(wait("It is for the", OPEN, asked="What is it for?"), OPEN)
 
 
+class Harm(unittest.TestCase):
+    """What a page or a strange sound could do to all other calls (a review on 2 January 2027)."""
+
+    def test_many_soft_messages_are_one_thread(self):
+        t = Talk(("listen", "stop"), [])
+        turn = t.speaks("The brisk syringe has a shelf life of four years.")
+        before = threading.active_count()
+        for n in range(300):
+            t.conv.on_message({"type": "soft", "turn_id": turn.turn_id, "at": n})
+        self.assertLessEqual(threading.active_count(), before + 1)
+        self.assertTrue(t.until(lambda: t.sent("loud")), "he is loud again, once")
+        time.sleep(.1)
+        self.assertEqual(len(t.sent("loud")), 1)
+        t.conv.on_message({"type": "soft", "turn_id": turn.turn_id, "at": 9})
+        self.assertTrue(t.until(lambda: len(t.sent("loud")) == 2), "and the next sound has its own")
+        t.over()
+
+    def test_a_long_hum_takes_no_time(self):
+        for line in ("m" * 299 + "x", "m" * 200 + " so", "h" * 300, "uh " * 120 + "x", "o" * 250 + "h?", "haan " * 90 + "x", "no " * 150, "a b " * 90):
+            began = time.perf_counter()
+            words_over([(line, .9)], .6, True)
+            self.assertLess(time.perf_counter() - began, .05, line[:12])
+        self.assertEqual(words_over([("mmmmmmmmmmmmmm", .9)], .6, True), "small")
+
+    def test_what_is_no_message_is_left_out(self):
+        t = Talk((), [])
+        said = [b"[1]", b"7", b'"bye"', b"null", b"{", b'{"type":"playback","turn_id":[1]}', b'{"type":"playback","event":"started","turn_id":{}}', b'{"type":"avatar_stats","turn_id":[2]}',
+                b'{"type":"playback","turn_id":1,"event":"started","wait_ms":"x"}', b'{"type":"ping"}']
+        t.page.recv = lambda: (1, said.pop(0)) if said else (_ for _ in ()).throw(OSError("over"))
+        t.conv.run()
+        self.assertFalse(said, "all of them were read, and the call went on")
+
+    def test_the_log_has_a_limit(self):
+        t, lines = Talk(("stop",), [], settings=Settings(interaction_log=True)), []
+        t.conv.log = lines.append
+        for _ in range(2100):
+            t.conv.on_message({"type": "measured", "line": 1})
+        t.over()
+        self.assertEqual(len(lines), 2000)
+
+
 class WordsOver(unittest.TestCase):
     """The judging alone. The guesses are what base.en really wrote of spoken and made sounds."""
     SAY = " ".join(ANSWER)
@@ -340,12 +389,101 @@ class WordsOver(unittest.TestCase):
                 ("How?", .1, .5, False, 3, ""), ("God", .82, .35, False, 1, ""), ("10", .6, .5, True, 4, ""), ("Amen", .77, .5, False, 3, ""), ("Emma", .5, .6, True, 3, "none"), ("yeah", .9, .6, True, 3, "small")):
             self.assertEqual(words_over([(word, sure)], seconds, over, again=again), want, (word, again))
 
+    def test_a_small_word_and_half_of_the_next(self):
+        """Guesses of the ears for made-up voices that stopped him wrongly: "oh, really", "I see, okay", "oh, nice", "aha", "oh wow", "hmm"."""
+        for words, more, want in (((("Oh,", .75), ("real", .66)), {}, ""), ((("I", .79), ("see", .97), ("you", .41)), {}, ""), ((("Oh,", .39), ("no.", .58)), {"before": ("oh", "no")}, ""), ((("No", .31),), {}, ""),
+                                  ((("Oh", .69), ("well", .76)), {}, "small"), ((("IC", .73),), {}, "small"), ((("Tell", .57), ("me.", .99)), {}, ""), ((("No", .15), ("way.", .54)), {}, ""),
+                                  ((("No,", .75), ("no.", .81)), {}, "stop"), ((("excuse", .35),), {}, "stop"), ((("one", .46), ("sec", .9)), {}, "stop"),
+                                  ((("No", .5),), {}, "stop"), ((("No", .31),), {"before": ("no",)}, "stop"), ((("Oh", .6), ("no", .6), ("wait", .7)), {}, "stop"), ((("Okay,", .8), ("stop", .5)), {}, "stop"),
+                                  ((("Yes,", .8), ("but", .7), ("how", .8)), {}, "stop"), ((("Tell", .57), ("me.", .99)), {"again": 1}, "stop"), ((("Oh", .7), ("price", .8)), {"before": ("oh", "price"), "again": 1}, "stop")):
+            self.assertEqual(words_over(words, .5, **more), want, words)
+
+    def test_stop_it_is_no_echo(self):
+        """He says "it is packed in a blister": one word of two is no echo of his."""
+        for line, want in (("Stop it", "stop"), ("He is packed in a", "echo"), ("is packed in a", "echo")):
+            self.assertEqual(self.judged(line, .5), want, line)
+
+    def test_a_word_that_begins_with_two_sounds(self):
+        """"Stop it." was "stuff it" for both ears, and "price" "prize". No small word begins so."""
+        for word, seconds, again, want in (("stuff", .25, 1, "stop"), ("step", .2, 1, "stop"), ("stuff", .2, 0, ""), ("prize", .3, 1, "stop"), ("stuff", .15, 1, ""), ("sure", .3, 1, "small"), ("so", .3, 1, ""), ("actually", .48, 1, "stop")):
+            self.assertEqual(words_over([(word, .3)], seconds, again=again), want, (word, seconds, again))
+
+    def test_what_the_rolling_ear_did_not_find_is_no_reason_at_the_end(self):
+        """"Uh-huh" of a made-up voice: the last ear writes "Like her." and is as sure as of real words. The rolling ear had heard all of it and was never sure."""
+        for text, looks, ms, stops in (("Like her.", 5, 500, False), ("Stop.", 5, 500, True), ("Jarvis, stop.", 5, 900, True), ("Stuff it.", 5, 600, True), ("How much?", 5, 600, True), ("What is the price of it?", 5, 1500, True), ("Like her.", 1, 500, True)):
+            t = Talk(("stop",), [])
+            turn = t.speaks("It comes in a box, and every syringe is packed alone.")
+            t.conv.inter.looks = [(t.conv.lines_begun, .2 + n * .2, ("x",)) for n in range(looks)]
+            t.conv.inter.over_ended(turn, text, "", (np.zeros(8000, np.float32), 0.0, ms, -20.0))
+            self.assertEqual(turn.cancel.is_set(), stops, (text, looks, ms))
+            t.over()
+
+    def test_small_at_every_look_is_small_at_the_end(self):
+        """"Haan haan" was "haan haan" for the rolling ear and "How high?" for the last one."""
+        for text, stops in (("How high?", False), ("Stop.", True)):
+            t = Talk(("stop",), [])
+            turn = t.speaks("It comes in a box, and every syringe is packed alone.")
+            t.conv.inter.looks = [(t.conv.lines_begun, .2 + n * .2, ("haan", "haan")) for n in range(5)]
+            t.conv.inter.over_ended(turn, text, "", (np.zeros(8000, np.float32), 0.0, 500, -20.0))
+            self.assertEqual(turn.cancel.is_set(), stops, text)
+            t.over()
+
+    def test_a_hindi_sentence_is_one(self):
+        """"Mujhe gloves chahiye": of Hindi the ear is never as sure as of English, and his question was lost."""
+        said = "\u092e\u0941\u091c\u0947 \u0917\u0932\u0935\u094d\u0938 \u091a\u093e\u0939\u093f\u090f"  # as the ear wrote it
+        self.assertEqual(words_over(list(zip(said.split(), (.70, .61, .70))), 1.2, again=3), "stop")
+        self.assertEqual(words_over(list(zip(said.split(), (.50, .41, .70))), 1.2, again=3), "")
+        for text, stops in ((said, True), ("And I'm home.", False), ("Is it very late?", True)):
+            t = Talk(("stop",), [])
+            turn = t.speaks("It comes in a box, and every syringe is packed alone.")
+            t.conv.inter.looks = [(t.conv.lines_begun, .2 + n * .2, ("x",)) for n in range(6)]
+            t.conv.inter.over_ended(turn, text, "", (np.zeros(8000, np.float32), 0.0, 900, -20.0))
+            self.assertEqual(turn.cancel.is_set(), stops, text)
+            t.over()
+
+    def test_actually_and_the_next_word(self):
+        """"Actually, I meant the other one": the first word is never sure, and the next ones are."""
+        words = (("Actually", .49), ("I", .58), ("meant", .6))
+        self.assertEqual([words_over(words, *x) for x in ((.5, False), (.2, False))], ["", ""])
+        self.assertEqual(words_over(words, .5, again=1), "stop")
+        self.assertEqual(words_over((("Actually", .05), ("I", .58)), .5, again=1), "")
+
+    def test_the_same_word_is_counted_by_time_and_not_by_looks(self):
+        of = SimpleNamespace(looks=[])
+        since = lambda at, *said: Interaction.since(of, 1, at, said)  # noqa: E731
+        self.assertEqual([since(.2 + n * .02, "how")[0] for n in range(5)], [0, 0, 0, 0, 0])
+        self.assertEqual(since(.4, "how"), (2, ("how",)))
+        self.assertEqual(since(.45, "however")[0], 0, "another word")
+        self.assertEqual(Interaction.since(of, 2, .5, ("how",)), (0, ()), "another sound")
+
+    def test_a_card_is_woken_before_the_sound_is_confirmed(self):
+        """Its first look after a rest takes up to 0.3 s. That look counts for nothing: it belongs to no line of his."""
+        vad = SimpleNamespace(run=[(51200, -30.0)])
+        call = SimpleNamespace(vad=vad, samples_in=52000, state="speaking", lines_begun=3, utter_start_sample=None, barge_hold=None, utterance=lambda a, b: np.zeros(b - a, np.float32))
+        me = SimpleNamespace(conv=call, stop=True, quick=True, fast=True, rolling=SimpleNamespace(at=3, again_s=.1, rest=1.0))
+        self.assertTrue(Interaction.may_begin(me))
+        line, sound = Interaction._early(me)
+        self.assertLess(line, 0)
+        self.assertEqual(len(sound), 4800)
+        self.assertIsNone(Interaction.guessed(me, SimpleNamespace(line=line)))
+        me.rolling.at = line
+        self.assertIsNone(Interaction._early(me), "once for each run of voice")
+        vad.run.clear()
+        self.assertFalse(Interaction.may_begin(me))
+        vad.run.append((60000, -30.0))
+        for name, no in (("stop", False), ("fast", False), ("quick", False)):
+            self.assertFalse(Interaction.may_begin(SimpleNamespace(**{**vars(me), name: no})), name)
+
+    def test_a_fast_ear_is_asked_earlier_and_more_often(self):
+        for took, want in (([.03] * 4, True), ([.3] * 4, False), ([.03], False), ([.03, .03, .03, .9], True)):
+            self.assertEqual(Interaction.fast.fget(SimpleNamespace(rolling=SimpleNamespace(took=took))), want)
+
     def test_the_name_before_stop_was_heard_wrong(self):
         self.assertEqual(words_over([("Jovis", .49), ("stop", .25)], .75), "stop")
         self.assertEqual(words_over([("Oh", .12), ("wait", .43)], .35), "", "this was written for \"oh wow\"")
 
     def test_stop(self):
-        for words in ("Stop", "Wait", "No.67", "Hold on", "Okay stop", "Jarvis stop", "Excuse me", "ruko", "rukiye", "ek minute", "suno", "nahi nahi", "arre ruko"):
+        for words in ("Stop", "Wait", "No.67", "Hold on", "Okay stop", "Jarvis stop", "Excuse me", "ruko", "rukiye", "ek minute", "suno", "nahi nahi", "arre ruko", "\u0932\u0941\u0915\u094b\u090f.5", "\u091c\u0941\u0916\u094b\u090f.5"):  # the last two: "ruko" as the ear writes it for some voices
             self.assertEqual(self.judged(words, .25), "stop", words)
         self.assertNotEqual(self.judged("stop cock.9 is", .4), "", )
         self.assertEqual(self.judged("Stop", .1), "", "too short to know it")
@@ -447,8 +585,8 @@ class L05L06(unittest.TestCase):
 
     def test_the_welcome_says_that_he_is_an_ai(self):
         welcome = ("I am Jarvis, an AI avatar.", "How can I help you today?")
-        t, turn = self.over(said(.4, "i want to know the price of it"), until=1.5, sentences=welcome, fallback="local_greeting")
-        self.assertFalse(t.when("interrupt"), "the first sentence is said")
+        t, turn = self.over(said(.4, "i want to know the price of it"), until=1.4, sentences=welcome, fallback="local_greeting")
+        self.assertFalse(t.when("interrupt"), "the first sentence is said")  # it counts as said 0.15 s before its end (heard_of), at 1.46: an ear that looks often stops him there
         t.goes(3)
         self.assertTrue(t.until(lambda: turn.cancel.is_set()))
         t, turn = self.over(said(.4, "stop"), until=1.5, sentences=welcome, fallback="local_greeting")

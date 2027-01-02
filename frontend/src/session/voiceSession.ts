@@ -10,7 +10,7 @@ import { Reactions, type ReactionMessage } from "./reactions.ts";
 import { ROOM_ENDS_S, RoomSound } from "./roomSound.ts";
 import { Times } from "./times.ts";
 import { Volume } from "./volume.ts";
-import type { AvatarSession, CallState, ConnectOptions, LiveState, ReplyState, ReplyStatus, SessionEvent, TurnMetrics } from "./types";
+import type { AvatarSession, CallState, ConnectOptions, LiveState, ReplyState, ReplyStatus, SessionEvent, Tongue, TurnMetrics } from "./types";
 
 /**
  * VOICE PREVIEW: real spoken conversation with a local backend (backend/uav_backend).
@@ -199,10 +199,10 @@ export class VoiceSession implements AvatarSession {
     this.live?.canvas.setAttribute("aria-label", `${this.avatarName}, live avatar`);
     this.videoElement?.setAttribute("aria-label", `${this.avatarName}'s video reply`);
     this.set("connecting");
-    void this.start(options.displayName);
+    void this.start(options.displayName, options.language);
   }
 
-  private async start(displayName?: string): Promise<void> {
+  private async start(displayName?: string, language?: Tongue): Promise<void> {
     try {
       this.ctx = new AudioContext({ latencyHint: "interactive" });
       this.watchSound(this.ctx);
@@ -241,7 +241,7 @@ export class VoiceSession implements AvatarSession {
       const mode = this.mode === "live" && (!this.hasMic || this.wantsVoice) ? "voice" : this.mode;
       // The name the caller typed at sign-in, so the avatar can greet them by it (owner, 2026-12-23). Our server uses it
       // only for the welcome and "what's my name?"; it is never put in a model prompt, logged or saved.
-      ws.send(JSON.stringify({ type: "hello", sampleRate: 16000, mode, avatar: this.avatarId, display_name: displayName || undefined }));
+      ws.send(JSON.stringify({ type: "hello", sampleRate: 16000, mode, avatar: this.avatarId, display_name: displayName || undefined, language }));
       if (mode !== this.mode && !this.wantsVoice) this.emit({ type: "notice", text: "No usable microphone, so video was not started." });
       if (!this.micEnabled) ws.send(JSON.stringify({ type: "mic", enabled: false }));
       // heartbeat: the server treats 30 s without any message as a lost connection (silence and mute still ping)

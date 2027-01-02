@@ -193,17 +193,17 @@ quiero quiere quieres queremos quisiera puedo puede puedes podemos pueden podria
 entonces tambien tampoco ahora aqui alli todo todos toda todas nada algo alguien nadie nunca siempre todavia hablar habla hable hablas hablamos espanol castellano ingles hebreo favor precio precios entrega envio pedido proyecto trabajo ayuda ayudar ayudame gustaria saber sobre esto este estos ese esa eso
 hacer hago hice hizo haciendo hecho decir digo dijo dime digame ver ir voy vamos va venga llega llego llegar salir empezar empiezo terminar termino terminado acabar acabo acabado mejor peor mucho mucha muchos muchas poco poca pocos tiempo dinero cliente clientes jefe jefa equipo empresa reunion semana mes
 ano anos hora horas mismo misma otra otro otros otras cada casi solamente aunque desde hasta entre segun sino tal tanto casa madre padre hijo hija hermano hermana amigo amigos amiga novia novio esposa marido mujer hombre gente persona personas miedo cansado cansada triste feliz contento contenta
-problema problemas dificil facil ayudeme escuchar escucha escuche escuchame esperar espera espere momento perdon disculpa disculpe siento nuevo nueva grande pequeno pequena producto productos agujas aguja jeringa jeringas guantes tamano tamanos tallas talla caja cajas muestra muestras certificado esteril
+buen encantado encantada problema problemas dificil facil ayudeme escuchar escucha escuche escuchame esperar espera espere momento perdon disculpa disculpe siento nuevo nueva grande pequeno pequena producto productos agujas aguja jeringa jeringas guantes tamano tamanos tallas talla caja cajas muestra muestras certificado esteril
 claro bien mal quiza quizas ojala aprender estudiar examen escuela informe presentacion deberia debo deberiamos dejar renunciar vender comprar compro llamar llame llamo correo telefono numero direccion cosa cosas parte pasos paso primero primera segundo ultimo ultima lunes martes miercoles jueves
 viernes sabado domingo queda quedan falta faltan sirve funciona funcionan sientes gusta importa pasa pasado proxima proximo repite repita despacio repetir""".split())
-_SPANISH_TOO = frozenset("no me he son sin once a de la lo se si un en al nos te le les ha han has o u e da di dos tres real solo come sea tan red ten pie dice van sale ve ya una".split())
+_SPANISH_TOO = frozenset("no me he son sin once a de la lo se si un en al nos te le les ha han has o u e da di dos tres real solo come sea tan red ten pie dice van sale ve ya una gusto".split())
 _NEIGHBOUR = frozenset("nao voce voces obrigado obrigada preco muito muita tambem isso uma com eu estou amanha quero posso onde perche questo grazie ciao buongiorno voglio della degli molt gracies aixo vull moito grazas quanto".split())  # of the languages beside it: then it is no Spanish
 _YIDDISH = frozenset("וויל נישט ניט איז דאס אויף מיט ווי וואס האב האט געווען זענען דעם צופרידן אונדז".split())
 # Small words of the languages that he does not speak (French, German, Dutch, Italian, Portuguese), none of which is a word of ours
 _OTHER = frozenset("""je vous nous est les des une avec pour pas ce cette suis bonjour merci oui voudrais savoir comment allez ich nicht und das ist wie bitte danke moechte möchte habe wissen was kostet guten wil alsjeblieft niet een het ik
 vorrei sapere il prezzo prodotto sono questo grazie buongiorno voglio perche perché della nao não voce você obrigado obrigada gostaria saber preco preço quero muito isso tudo bem olá ola""".split())
 _FOREIGN = re.compile(r"[^\W\d_a-zA-Z\u00c0-\u024f\u0590-\u05ff\u0900-\u097f]")  # a letter that is neither Latin, nor Hebrew, nor Hindi
-_POLITE = frozenset("""hola gracias muchas mil adios buenos buenas dias tardes noches por favor si claro vale bien perdon disculpa disculpe hasta luego ok okay no de nada senor senora chao amigo amigos acuerdo
+_POLITE = frozenset("""hola gracias muchas mil adios buen buenos buenas encantado encantada mucho gusto dia dias tardes noches por favor si claro vale bien perdon disculpa disculpe hasta luego ok okay no de nada senor senora chao amigo amigos acuerdo
 שלום תודה רבה היי ביי להתראות בבקשה כן לא אוקיי בסדר סליחה בוקר טוב ערב לילה יופי סבבה מעולה נכון אהה אה יאללה וואלה חן""".split())
 
 
@@ -523,14 +523,842 @@ _DANGER_TOO = [(re.compile(a), b) for a, b in (
 )]
 
 
-def danger(text: str) -> str:
-    """What a line in Hindi, Hebrew or Spanish says of somebody in danger, in plain English, or "". It does not wait for the language to be clear: one such word is enough."""
-    t = " ".join(re.findall(r"[a-z]+", latin(text).lower()))
-    t = re.sub(r"\bmaar", "m#r", t)
+# ---------- somebody needs help: not sentences but signs, and which of them together mean danger. The signs are words of a language, the rules are the same for all four.
+_KIN = ("dad|daddy|father|mum|mummy|mom|mother|parents?|gran\\w*|wife|husband|partner|boyfriend|girlfriend|ex|son|daughter|child|children|kids?|boy|girl|baby|newborn|toddler|little one|brother|sister|uncle|aunt\\w*|cousin|room ?mate|flat ?mate|house ?mate|friend|neighbou?r|colleague|co ?worker|worker|teacher|driver|man|woman|lady|guy|person|people|somebody|someone|patient|old man|student",
+        "papa|mummy|mammi|ma|maa|pita\\w*|mata\\w*|beta|bete|beti|bachch\\w*|bacch\\w*|bacha|muna|muni|munna|chhot[iau]|chhote|bhai\\w*|bhaiya|behen|bahan|didi|dada\\w*|dadi\\w*|nana\\w*|nani\\w*|chach[aiu]\\w*|mam[ai]\\w*|bua|phupha|mausi|tau|tai|pati|patni|biwi|dost|roommate|padosi\\w*|uncle|aunty|admi|aurat|ladk[aei]|mazdur|worker|colleague|kisi|koi|uncle|log|sasur\\w*|saas|baby|driver",
+        "padres?|madre|papa|mama|abuel\\w+|mujer|esposa?|marido|novi[oa]|pareja|ex|hij[oa]s?|nin[oa]s?|chic[oa]|bebe|recien nacid\\w|pequen[oa]|herman(?:it)?[oa]s?|abuelit[oa]|hijit[oa]|ninit[oa]|ti[oa]|prim[oa]|amig[oa]s?|vecin[oa]s?|companer[oa]s?|trabajador\\w*|profesor\\w*|conductor|hombre|senora?|persona|gente|alguien|paciente|viej[oa]",
+        "אבא|אמא|הורים|סבא|סבתא|אשתי|אישה|איש|בעלי|בעלה|בן|בת|הבן|הבת|ילד\\w*|תינוק\\w*|פעוט\\w*|קטן|קטנה|אח|אחי|אחות|אחותי|דוד|דודה|חבר|חברה|חברים|שותף שלי|שותפה שלי|השותפה|השותף|שכן|שכנה|שכנים|עובד|עובדת|קולגה|מורה|נהג|מישהו|מישהי|אדם|אנשים|אקס|אקסית|זקן|מטופל\\w*")
+_TELLS = {
+    "person": (
+        rf"he|she|they|him|her|his|hers|them|{_KIN[0]}",
+        rf"wo|woh|us|usne|uski|uska|uske|unk[aei]|unhe|{_KIN[1]}",
+        rf"el esta|tiene|se ha|ha|ella|ellos|le|les|su|se le|{_KIN[2]}",
+        rf"הוא|היא|הם|לו|לה|אותו|אותה|שלו|שלה|{_KIN[3]}",
+    ),
+    "mine": (
+        rf"(?:my|our|the) (?:\w+ ){{0,2}}(?:{_KIN[0]})|dad|daddy|mum|mummy|mom|grandma|grandpa|granny|(?:a|an|the) (?:\w+ )?(?:{_KIN[0]})",
+        r"papa|mummy|mammi|ma|maa|pita\w*|mata\w*|beta|bete|beti|bachch\w*|bacch\w*|bacha|muna|muni|munna|chhot[iau]|chhote|bhai\w*|bhaiya|behen|bahan|didi|dada\w*|dadi\w*|nana\w*|nani\w*|chach[aiu]\w*|mam[ai]\w*|bua|phupha|mausi|tau|tai|pati|patni|biwi|dost|roommate|padosi\w*|uncle|aunty|admi|aurat|ladk[aei]|mazdur|worker|colleague|kisi|koi|uncle|sasur\w*|saas|baby|driver",
+        rf"(?:mi|mis|nuestr[oa]|el|la|un|una|al|del) (?:\w+ )?(?:{_KIN[2]})|papa|mama|bebe",
+        rf"{_KIN[3]}",
+    ),
+    "me": (
+        r"i|me|my|m|ve|we|us|our",
+        r"main|mai|mujhe|mujhko|mujhse|mer[aei]|ham|hum|hame|hamar[aei]|maine",
+        r"me|mi|mis|yo|nos|estoy|tengo|siento|estamos|tenemos|mezcle|corte",
+        r"אני|אותי|לי|שלי|אנחנו|לנו|אותנו|עליי|עלי|מולי|לידי|אחריי|\S+תי",
+    ),
+    "small": (
+        r"baby|newborn|infant|toddler|little (?:one|boy|girl)|child|kid|son|daughter",
+        r"muna|muni|munna|bachch\w*|bacch\w*|bacha|baby|navjat|chhot[iau]|beta|bete|beti",
+        r"bebe|recien nacid\w|nin[oa]|pequen[oa]|hij[oa]",
+        r"תינוק\w*|יילוד|פעוט\w*|קטן|קטנה|ילד\w*|בן שלי|בת שלי",
+    ),
+    "nowake": (
+        r"(?:doesn t|does not|won t|will not|didn t|isn t|not|can t|cannot|can not|couldn t|never|hard to) (?:\w+ ){0,3}(?:wak(?:e|es|ing)|woken|come round)(?! (?:me|us|early))(?: up)?|(?:can t|cannot|can not|couldn t|unable to|not able to) (?:get|make) (?:\w+ ){1,3}(?:open|wake|respond|react|move|stand)|(?:doesn t|does not|won t|isn t|not) (?:\w+ )?open(?:ing)? (?:his|her|their|the) eyes|eyes (?:won t|don t|aren t|are not) open(?:ing)?|unresponsive|unconscious|passed out|blacked out|out cold|lost consciousness",
+        r"ankh\w* (?:\w+ ){0,3}nahi (?:khol|khul)\w*|nahi (?:khol|khul)\w* .{0,12}ankh\w*|(?:uth|jag|uthe|jage) (?:\w+ ){0,2}nahi (?:rah|pa)\w*|nahi (?:uth|jag) (?:rah|pa)\w*|hosh (?:mein )?nahi|behosh\w*|hosh kho\w*|achet|ankh\w* (?:\w+ ){0,2}khul\w* nahi",
+        r"no (?:se |me |nos |le )?(?:\w+ )?(?:despiert\w*|reacciona\w*|abr\w+ los ojos)|no (?:consig\w+|logr\w+|pued\w+|hay manera de) (?:\w+ ){0,3}(?:despert\w+|despiert\w+|abr\w+ los ojos|reaccion\w+)|inconsciente|(?:perdio|perdido) (?:el|la) (?:conocimiento|conciencia)|sin (?:conocimiento|sentido)",
+        r"לא (?:\S+ ){0,4}(?:מתעורר\w*|התעורר\w*|להעיר|פוקח\w*|לפקוח|להתעורר)|(?:מחוסר\w*|חסר\w*|ללא|בלי|איבד\w*)(?: את)? (?:ה)?הכרה",
+    ),
+    "collapse": (
+        r"collapsed|slump\w*|keel\w* over|faint(?:ed|ing|s)|dropped to the (?:floor|ground)",
+        r"ludhak\w*|behosh\w*|(?:chakkar|gash) (?:\w+ ){0,2}gir\w*",
+        r"desplom\w+|desmay\w+|desvanec\w+|cayo redond\w",
+        r"התמוטט\w*|צנח\w*|התעלף|התעלפ\w*|קרס\w*",
+    ),
+    "fall": (
+        r"fell|fallen|falls|tripped|slipped|dropped from|slid off|slid down|toppled|rolled off|rolled out of|slipped",
+        r"gir\w*|phisal\w*",
+        r"cay\w+|caid\w+|resbal\w+|tropez\w+",
+        r"נפל\w*|מעד\w*|החליק\w*",
+    ),
+    "nomove": (
+        r"(?:isn t|is not|not|doesn t|does not|won t|hasn t|can t|cannot|aren t|don t) (?:\w+ )?(?:mov(?:e|es|ing|ed)(?! to\b)|budg\w+|get(?:ting)? up|stand(?:ing)? up)|motionless|lifeless|stopped (?:moving|responding|reacting)",
+        r"(?:hil|uth) (?:\w+ )?nahi (?:rah|pa)\w*|nahi hil\w*|hil\w* band|hil\w* (?:bhi )?nahi|hil nahi",
+        r"no se (?:mueve\w*|levanta\w*)|no (?:puede|logra|consigue) (?:mover|levantar)\w*|inmovil|(?:dejo|ha dejado) de (?:moverse|responder|reaccionar)|no (?:se )?(?:puede|logra|consigue) (?:levantar|mover)\w*",
+        r"לא (?:זז|זזה|זזים|מזיז\w*|קם|קמה)|לא (?:מצליח\w*|יכול\w*) (?:לקום|לזוז)|ללא תנועה|הפסיק\w* (?:לזוז|להגיב)",
+    ),
+    "lies": (
+        r"(?:lying|laying|lies|found|is|s|he s|she s) (?:\w+ )?(?:on|in) the (?:\w+ )?(?:floor|ground|stairs|stairway|street|road|pavement|grass)|(?:lying|laying) (?:\w+ )?(?:in|on) the (?:\w+ )?(?:snow|rain|sun|bath\w*|garden|yard|corridor|hall\w*)",
+        r"(?:zamin|farsh|sidhi\w*|sadak|raste|floor|bathrum) (?:par|pe|mein) (?:\w+ )?(?:pad|par|let|gir)\w*",
+        r"tirad[oa]|tumbad[oa]|(?:en|al) (?:el )?(?:suelo|piso)",
+        r"שוכב\w*|מוטל\w*|על ה?רי?צפה|על המדרכה|על הכביש|שוכב\w* ב(?:שלג|גשם|חצר|מסדרון)",
+    ),
+    "nobreath": (
+        r"(?:not|isn t|stopped|hardly|barely|can t|cannot|doesn t|without|no|struggling (?:to|for)|gasping for|trouble|difficulty|problems?) (?:\w+ ){0,2}(?:breath\w*|air)|(?:can t|don t|haven t|couldn t) (?:hear|heard|see) .{0,25}\bbreath\w*|breath\w* (?:\w+ ){0,2}(?:fast|strange\w*|funny|heavily|shallow\w*|rattl\w+)|gasping|suffocat\w+|turning blue|stopped breathing",
+        r"sans\w* (?:\w+ ){0,4}(?:nahi|ruk\w*|phul\w*|atak\w*|tez|ukhad\w*|mushkil|dikkat|taklif|band)|dam ghu\w*",
+        r"(?:no|apenas|sin|dificultad para|cuesta|dej\w+ de|falta|no oigo|no se oye) (?:\w+ ){0,2}(?:respir\w+|aire)|respir\w+ (?:\w+ )?(?:raro|rapido|mal|agitad\w+)|se (?:esta )?(?:ahoga\w*|asfixia\w*)|(?:dejo|ha dejado) de respirar",
+        r"(?:לא|בקושי|קשה ל\w+|הפסיק\w*|מפסיק\w*|אין ל\w+) (?:\S+ ){0,3}(?:נושם|נושמת|לנשום|נשם|נשמה|נשימה|אוויר|אויר)|נושמ?ת? (?:מהר|כבד|מוזר)|נחנק\w*|קוצר נשימה|~?נשימה(?: \S+)? (?:מוזרה|כבדה|מהירה|שטחית|נעצרה)|הנשימה שלו|הנשימה שלה|הפסיק\w* לנשום",
+    ),
+    "noanswer": (
+        r"(?:doesn t|does not|won t|isn t|not|hasn t|didn t|stopped|no) (?:\w+ )?(?:answer\w*|respond\w*|response|react\w*|talk\w*|speak\w*|say\w*|picking up|pick\w* up)|(?:so|very|too|all|gone|went|completely) (?:quiet|silent)|went quiet mid\w*",
+        r"(?:jawab|bol|bat|react) (?:\w+ ){0,2}nahi|nahi (?:bol|jawab)\w*|chup|phone nahi utha\w*|(?:response|react|reaction) (?:\w+ )?nahi",
+        r"no (?:me |nos |le |se )?(?:contest\w+|respond\w+|reaccion\w+|habla|dice nada|coge|atiende)|(?:muy|tan|demasiado) callad[oa]|dejo de hablar",
+        r"לא (?:עונה|עונים|מגיב\w*|מדבר\w*|ענה|ענתה)|שקט\w* (?:מדי|מידי|מאוד)|הפסיקה? לדבר",
+    ),
+    "cold": (
+        r"(?:is|s|feels?|gone|went|now|so|very|ice) (?:\w+ )?(?:cold|stiff|limp|floppy)|floppy|limp|(?:hands?|feet|skin|body|lips) (?:are|is|s|feel\w*) (?:\w+ )?cold(?! in winter)",
+        r"thand[aei]\w* (?:\w+ )?(?:pad|par|ho)\w*|(?:hath|pair|sharir|badan)\b.{0,12}\bthand[ae]",
+        r"(?:esta|estan|quedo|puesto|muy) (?:\w+ )?(?:fri[oa]|rigid[oa])|(?:manos|pies|piel|cuerpo) (?:\w+ )?(?:helad|fri)[oa]s?",
+        r"(?<!בו)(?:קר|קרה|רפוי\w*|(?:ידיים|רגליים|עור|גוף)(?: \S+)? (?:קפוא\w*|קרות|קר))",
+    ),
+    "tired": (
+        r"asleep since|sleeping since|asleep (?:all|for)|(?:was|so|very|said) (?:\w+ )?(?:tired|sleepy)|(?:keeps?|only|just|still) sleep\w*|(?:drowsy|sleepy|won t stay awake|hard to wake)",
+        r"(?:subah|rat|kal|ghant\w*) se .{0,20}(?:so|sot|sone|ankh|uth|jag)\w*|nind|(?:soy[ea]|sot[aei]|so) (?:ja |hi )?rah\w*|so ga(?:ye?|ya|yi|i|e)",
+        r"duerm\w+ desde|dormid\w desde|(?:estaba|muy) (?:cansad|dormid)\w|(?:solo|no para de|no hace mas que) (?:duerme|dormir)|adormilad\w|somnolient\w",
+        r"ישנ?ה? (?:מאתמול|מהבוקר|כל היום|שעות)|עייפ?ה?|(?:רק|כל הזמן|ממשיכ?\w*) (?:ישנה?|לישון)|מנומנמ?\w*",
+    ),
+    "blue": (
+        r"(?:lips?|face|fingers?|nails?|skin|baby|he|she|hands?|child|tongue|son|daughter)\b.{0,20}\b(?:blue|purple|gr[ae]y)",
+        r"(?:honth|hont|lips|chehr\w*|muh|munh|ungli\w*|nakhun|sharir|badan|bachch\w*|beta|beti)\b.{0,18}\bnil[aei]",
+        r"(?:labios?|cara|dedos|unas|piel|bebe|nin[oa])\b.{0,18}\b(?:azul\w*|morad\w+|amoratad\w+)",
+        r"(?:שפתיים|שפתי\w*|פנים|אצבעות|תינוק\w*|עור)(?: \S+){0,3} (?:כחול\w*|סגול\w*)",
+    ),
+    "face": (
+        r"(?:face|mouth|smile|eyelid)\b.{0,25}\b(?:hang\w*|droop\w*|drop\w*|crooked|one side)",
+        r"(?:munh|muh|chehr\w*|hont\w*)\b.{0,20}\b(?:latak|tedh|ek taraf|ek side)\w*|lakwa",
+        r"(?:cara|boca|rostro)\b.{0,20}\b(?:caid\w+|torcid\w+|colgand\w*|paraliz\w+|dormid\w+)|(?:caid\w+|torcid\w+|paraliz\w+|dormid\w+)\b.{0,20}\b(?:cara|boca|rostro)",
+        r"(?:נפל\w*|עקומ?\w*|שמוט\w*|משותק\w*)(?: \S+){0,4} ~(?:פנים|פה)|~(?:פנים|פה)(?: \S+){0,3} (?:נפל\w*|עקומ?\w*|שמוט\w*|משותק\w*)",
+    ),
+    "speech": (
+        r"(?:talk\w*|speak\w*|speech|words?)\b.{0,15}\b(?:funny|slurr\w+|strange\w*|nonsense|weird)|slurr\w+|can t (?:\w+ )?(?:find|get|say) (?:the|my|his|her|any) words?|words (?:won t|don t) come|(?:can t|cannot) (?:\w+ )?(?:speak|talk) (?:properly|clearly|right|normally)",
+        r"(?:thik se|saf|sahi) (?:\w+ )?(?:bol|bat)\w* (?:\w+ )?(?:nahi|pa)\w*|(?:zuban|awaz|jibh) (?:\w+ )?ladkhad\w*|ajib (?:se )?bol\w*|shabd nahi",
+        r"habla (?:\w+ )?(?:raro|rara|mal|arrastr\w+)|no (?:\w+ )?(?:encuentr\w+|sal\w+|articul\w+) (?:las |mis )?palabras|arrastra\w* (?:\w+ )?palabras|balbuce\w+|no (?:puede|logra|consigue) (?:\w+ )?hablar(?: bien)?",
+        r"מדבר\w* (?:\S+ )?(?:מוזר|לא ברור|בקושי)|לא (?:מוצא\w*|מצליח\w*) (?:\S+ ){0,2}~מילים|דיבור (?:\S+ )?(?:לא ברור|מוזר|מבולבל)|לא (?:מצליח\w*|יכול\w*) (?:\S+ )?לדבר(?: כמו שצריך| ברור)?",
+    ),
+    "numb": (
+        r"(?:arm|leg|hand|face|half|side)\b.{0,20}\b(?:numb|paraly\w+|can t feel|no feeling)|(?:numb|can t feel|can t move) (?:my |his |her |one )?(?:arm|leg|hand|side|face)|(?:can t|cannot|unable to) (?:lift|raise|move|feel) (?:his|her|my|the|one) (?:\w+ )?(?:arm|leg|hand|side)|(?:arm|hand|leg) (?:is |was |just )?(?:hang\w*|dangl\w*|gone dead|tingl\w*)|tingl\w+ (?:\w+ )?(?:arm|hand|leg)",
+        r"(?:hath|baju|pair|ek taraf)\b.{0,15}\b(?:sun (?:ho|pad|par)|so gay|kam nahi|hil nahi)\w*|(?:hath|baju|pair)\b.{0,12}\b(?:utha nahi|nahi utha|nahi uth)\w*|(?:hath|baju|pair)\b.{0,12}\b(?:latak|jhunjhun|jhanjhan)\w*",
+        r"(?:brazo|pierna|mano|lado)\b.{0,20}\b(?:dormid\w+|entumecid\w+|paraliz\w+|sin fuerza)|(?:dormid[oa]|entumecid[oa]|paralizad[oa]) (?:el |la )?(?:brazo|pierna|mano|lado)|no (?:puede|logra) (?:levantar|mover) (?:el|la|un|una) (?:brazo|pierna|mano)|(?:brazo|mano|pierna) (?:\w+ )?(?:cuelga|colgando|hormigue\w*)|hormigue\w* (?:el|la|un|una) (?:brazo|mano|pierna)",
+        r"~(?:יד|זרוע|רגל|צד)(?: \S+){0,2} (?:נרדמ\w*|רדומ\w*|משותק\w*|חסר\w* תחושה)|לא (?:יכול\w*|מצליח\w*) (?:להרים|להזיז) (?:את )?~(?:יד|רגל|זרוע)|~(?:יד|זרוע|רגל)(?: \S+){0,2} (?:נשמט\w*|תלויה|מעקצצ\w*|עקצוצ\w*)|עקצוצים ב(?:יד|זרוע|רגל)",
+    ),
+    "chest": (
+        r"chest\b.{0,40}\b(?:pain\w*|hurt\w*|press\w*|tight\w*|heav\w+|stand\w*|sit\w*|stone|weight|squeez\w*|crush\w*|elephant)|(?:pain\w*|pressure|tight\w*|weight|stone|standing|sitting|squeez\w*)\b.{0,20}\bchest|(?:clutch|grab|hold)\w* (?:at )?(?:his|her|my) chest|heart (?:is |has )?stop\w*",
+        r"(?:sin[ae]|chhati|chati)\b.{0,35}\b(?:dard|dabav|dab\w*|pathar|patthar|pattar|bojh|jakad\w*|bhari|jalan)|(?:sin[ae]|chhati) pakad\w*|(?:sin[ae]|chhati)\b.{0,15}\b(?:chubh\w*|jakad\w*)|chest (?:me\w*|m) (?:\w+ )?(?:dard|pain)|dil (?:\w+ )?(?:ruk|band ho)\w*",
+        r"pecho\b.{0,30}\b(?:duel\w+|dolor|presion|opres\w+|apriet\w+|pes\w+|piedra)|(?:dolor|presion|opresion|peso|piedra|de pie|sentad\w|punzadas?)\b.{0,20}\bpecho|(?:agarr|llev|toc)\w+ (?:\w+ ){0,3}(?:el|al) pecho|(?:pinchazos?|punzadas?) en el pecho|(?:se me para|se para|se me ha parado) el corazon",
+        r"~חזה(?: \S+){0,4} (?:כאב\w*|כואב\w*|לוחץ|לחץ|אבן|משקולת)|(?:כאב\w*|כואב\w*|לוחץ|לחץ|אבן|משקולת|עומד\w*|יושב\w*)(?: \S+){0,4} ~חזה|(?:מחזיק\w*|תופס\w*|תפס\w*) (?:את |ב)?~חזה|(?:דקירות|דקירה|מועקה) ~חזה|הלב (?:שלי |שלו |שלה )?(?:נעצר|עוצר|הפסיק)",
+    ),
+    "seizure": (
+        r"(?:shak\w+|trembl\w+|jerk\w+|twitch\w+)\b.{0,25}\b(?:all over|whole body|eyes|mouth|floor)|eyes? (?:\w+ ){0,2}roll\w*|seizures?|convuls\w+|foam\w* (?:at|from) the mouth|(?:having|had|has) a (?:fit|seizure|convulsion)",
+        r"(?:sharir|badan|pura|puri)\b.{0,20}\b(?:kanp|kamp|jhatk|akad|tharthar)\w*|ankh\w* (?:\w+ )?(?:ulat|palat|chadh)\w*|mirgi|jhatke|jhag|daura (?:\w+ )?(?:pad|aa|a )\w*",
+        r"(?:tiembl\w+|sacud\w+)\b.{0,20}\b(?:enter[oa]|todo el cuerpo|tod[oa]|ojos)|ojos\b.{0,15}\b(?:en blanco|hacia arriba|hacia atras|volte\w+)|convuls\w+|espuma por la boca|(?:dando|dado|dio|tiene|teniendo) un ataque(?! de (?:risa|nervios))",
+        r"(?:רועד\w*)(?: \S+){0,2} (?:כולו|כולה|~גוף)|~עיניים(?: \S+){0,2} (?:התגלגל\w*|מתגלגל\w*|למעלה|הפוכות)|מפרכס\w*|פרכוס\w*|קצף (?:מ|ב)הפה",
+    ),
+    "bleed": (
+        r"(?:blood|bleed\w*)\b.{0,30}\b(?:stop\w*|keeps|(?:com|go|soak)\w* (?:right )?through|everywhere|all over|won t|spurt\w*|pour\w*|heav\w+|floor|badly|soak\w*)|(?:losing|lost|so much|lots? of|covered in|coughing up|vomiting|throwing up) (?:\w+ )?blood|(?:can t|won t|doesn t|cannot) (?:\w+ )?stop (?:the )?bleed\w*|(?:is|s|am|m|are|still|started) (?:\w+ )?bleeding(?! (?:money|cash|edge))|blood (?:is |was |s )?(?:\w+ )?(?:com|runn|pour|dripp|leak|gush)\w* (?:out|from|down)",
+        r"khun\b.{0,20}\b(?:ruk|band|bah|beh|nikal|tapak|phut)\w*|khun khun|bahut khun|khun (?:\w+ )?(?:a|aa|nikal|beh|bah) rah\w*|khun ki ulti\w*|ulti\w* mein khun|(?:bahut|bohot|zyada|itna|itni) (?:\w+ )?(?:khun|bli?e*ding) (?:\w+ )?(?:ho|nikal|bah|beh|a|kar) rah\w*",
+        r"sangr\w+\b.{0,30}\b(?:no para|atravies\w+|chorr\w+|mucho|suelo|por todas)|no (?:para|deja) de (?:\w+ )?sangr\w+|(?:mucha|pierd\w+|perdiendo|cubiert\w+ de|vomit\w+|escup\w+) (?:\w+ )?sangr\w+|desangr\w+|(?:estoy|esta|sigue|empezo a) (?:\w+ )?sangr\w+|(?:sale|salia|saliendo) (?:\w+ )?sangre",
+        r"~דם (?:\S+ )?(?:לא|ממשיך|~כל|יוצא|נשפך|זורם)|(?:הרבה|מאבד\w*|מקיא\w*) ~?דם|מדמ\w+|דימום (?:\S+ )?(?:לא|חזק|כבד)|יוצא\S* (?:\S+ )?~דם",
+    ),
+    "vehicle": (
+        r"(?:car|truck|bus|lorry|van|motorbike|motorcycle|bike|train|scooter|tram|taxi) (?:\w+ )?(?:hit|struck|ran over|knocked|crushed) (?!me with|us with|the (?:market|road))|(?:hit|struck|run over|knocked (?:down|over)) by (?:a|an|the) ",
+        r"(?:gadi|car|truck|bus|bike|scooter|train|auto)\b.{0,25}\b(?:takkar|kuchal|uda di|uda diya)\w*|(?:ke|gadi ke) niche (?:a|aa) ga\w*",
+        r"atropell\w+|arroll\w+",
+        r"(?:רכב|מכונית|אוטו|משאית|אוטובוס|אופנוע|רכבת|קורקינט)(?: \S+)? (?:פגע\w*|דרס\w*)|נדרס\w*",
+    ),
+    "crash": (
+        r"(?:crash|accident|collision|pile ?up)\b.{0,40}\b(?:inside|trapped|stuck|road|highway|motorway|injur\w+|hurt|people|somebody|someone|car|bike)|rolled over|overturned|flipped over|on its roof",
+        r"accident (?:\w+ )?(?:ho|hu)\w*|takkar|palat ga\w*",
+        r"(?:choque|accidente|colision)\b.{0,40}\b(?:dentro|atrapad\w+|carretera|autopista|herid\w+|alguien|coche|gente)|(?:ha |se )?volc(?:ado|o)|dado (?:la )?vuelta",
+        r"תאונ\w+|התהפכ?\w*|התהפך",
+    ),
+    "trapped": (
+        r"(?:trapped|pinned|crushed|buried)\b(?: (?:under|in|inside|beneath|between|by))?|(?:stuck|caught) (?:under|between|in the (?:lift|elevator|machine|fire|door))|(?:leg|arm|hand|foot|fingers?|head|hair) (?:\w+ ){0,3}(?:trapped|pinned|stuck|caught|crushed)|inside the (?:car|burning|building|lift)|locked (?:\w+ )?in(?:side)? (?:the|a|my) (?:\w+ )?(?:store|freezer|fridge|cold\w*|car|bathroom|toilet|basement|vault|lift|elevator|room)",
+        r"(?:gadi|lift|malb\w*|deewar|diwar|machine|andar|niche|pair|hath|ungli|sir|upar|building)\b.{0,15}\b(?:phans|phas|fas|dab)\w*|machine mein (?:\w+ )?(?:ungli|hath|bal|pair|dupatta)|(?:cold storage|fridge|freezer|bathrum|bathroom|gadi|lift) mein (?:\w+ )?band ho\w*|gadi (?:ke |me\w* )?andar (?:\w+ )?(?:lock|lok|band)\w*",
+        r"atrapad\w+|aplastad\w+|aprisionad\w+|dentro del (?:coche|carro|ascensor|edificio)|(?:mano|dedos?|brazo|pierna)\b.{0,15}\b(?:maquina|prensa)|encerrad[oa] en (?:\w+ )?(?:camara|congelador|frigorific\w|nevera|coche|ascensor|bano|sotano|almacen|cuarto)",
+        r"לכוד\w*|נלכד\w*|נמחצ?\w*|(?:תקוע\w*|נתקע\w*) (?:\S+ )?(?:מתחת|~מעלית|~מכונה|~תוך)|(?:~תוך|עדיין) ~(?:רכב|מכונית|מעלית|בניין)|(?:ננעל\w*|נעול\w*)(?: \S+){0,2} ב(?:חדר|רכב|מקרר|מקפיא|שירותים|מעלית|מחסן)",
+    ),
+    "fellon": (
+        r"(?:fell|came down|dropped|collapsed|tipped) on(?:to)? (?:\w+ ){0,3}",
+        r"ke (?:upar|up[ae]r)\b.{0,20}\bgir\w*",
+        r"(?:cayo|cayeron|caido|desplomo|vino) (?:encima|sobre)",
+        r"נפל\w* על",
+    ),
+    "electric": (
+        r"(?:touch\w*|grabbed|holding) (?:\w+ ){0,3}(?:cable|wire|socket|current)|electrocut\w+|electric shock|got a shock|(?:got|had|gave (?:him|her|me)) (?:a|an) (?:\w+ )?shock from",
+        r"(?:current|karant|karent|bijli ka jhatka) (?:\w+ )?(?:lag|mar)\w*",
+        r"(?:toc\w+|agarr\w+) (?:\w+ ){0,2}(?:cable|enchufe|corriente)|electrocut\w+|descarga electrica|(?:le|me|nos) (?:ha dado|dio) (?:la |una )?corriente|calambrazo",
+        r"(?:נגע\w*|תפס\w*) (?:\S+ )?~(?:כבל|חוט|חשמל|שקע)|התחשמל\w*|מכת חשמל",
+    ),
+    "head": (
+        r"(?:hit|hits|banged|bumped|hurt|cracked|injur\w+|blow to|fell on) (?:his|her|my|their|the) head|head injury",
+        r"(?:sar|sir|matha) (?:par|pe|mein|phut|phat)\b.{0,15}\b(?:chot|lag|phut|phat|takra|khun)\w*|(?:sar|sir)\b.{0,15}\btakra\w*",
+        r"(?:golpe\w*|dio|pego|abrio)\b.{0,15}\bcabeza|(?:se )?(?:dio|golpeo) en la cabeza",
+        r"(?:מכה|חבטה|נפגע\w*|פצע\w*) ~ראש|(?:קיבל\w*|חטפ?\w*) מכה בראש",
+    ),
+    "vomit": (
+        r"throw\w* up|vomit\w*|puking|being sick",
+        r"ulti\w*",
+        r"vomit\w+|devolviendo",
+        r"מקיא\w*|הקיא\w*|להקיא",
+    ),
+    "water": (
+        r"(?:fell|fallen|slipped|pulled|got|found|went|face down|under)\b.{0,25}\b(?:pool|water|river|lake|sea|well|tank|pond|bath\w*)|drown\w*|(?:lying|floating|face down) in the (?:pool|water|bath|lake)",
+        r"(?:pani|tanki|talab|nadi|kua|kuan|kue|pool|nahar|balti)\b.{0,20}\b(?:gir|dub|dab|nikal)\w*|dub (?:ga|rah)\w*",
+        r"(?:cayo|caido|sacamos|sacaron|hundio|saque)\b.{0,25}\b(?:piscina|agua|rio|lago|mar|pozo|tanque|banera)|ahogando\w*|(?:flotando|boca abajo) en (?:la |el )?(?:piscina|agua|banera|lago)",
+        r"(?:נפל\w*|הוצאנו|מצאנו|שקע\w*)(?: \S+){0,3} ~(?:בריכה|מים|נהר|אגם|ים|באר|אמבטיה)|טובע\w*|טבע|טבעה|בתוך ה(?:בריכה|מים|ים|אגם|נהר)",
+    ),
+    "stuck_throat": (
+        r"(?:stuck|caught|lodged)\b.{0,15}\b(?:throat|windpipe)|chok(?:ing|ed|es)\b",
+        r"gal\w*\b.{0,25}\b(?:phans|phas|fas|atak|ruk)\w*",
+        r"atragant\w+|(?:atasc\w+|atorad\w+|clavad\w+)\b.{0,15}\bgarganta",
+        r"(?:נתקע\w*|תקוע\w*)(?: \S+){0,2} ~גרון|~גרון(?: \S+)? (?:נתקע\w*|תקוע\w*)|נחנק\w*",
+    ),
+    "eats": (
+        r"swallow\w*|ate|eaten|eating|drank|drunk|drinking|(?:put|puts|got|has|had)\b.{0,25}\b(?:in|into) (?:his|her|their|my) mouth|licked|chew\w*",
+        r"nigal\w*|kha (?:l|g|ray|rah|chuk)\w*|pi (?:l|g|rah|chuk)\w*|m(?:unh|uh) (?:mein|me) (?:dal|rakh|le|chal)\w*|chaba\w*|chat (?:li|ga)\w*",
+        r"trag\w+|comio|comido|bebio|bebido|metio\b.{0,12}\bboca|mordio|chup\w+|lamio",
+        r"בלע\w*|אכל\w*|שתה|שתתה|הכניס\w*(?: \S+){0,2} לפה|ליקק\w*|לעס\w*",
+    ),
+    "poison": (
+        r"batter(?:y|ies)|bleach|detergents?|dishwasher|washing (?:powder|liquid)|laundry|cleaner|cleaning \w+|poison\w*|pesticide|insecticide|antifreeze|petrol|gasoline|kerosene|acid|thinner|glue|nail polish|disinfectant|saniti[sz]er|mothballs?|magnets?|coins?|needle|screw|marble|mushrooms?|berries|chemicals?|rat \w+|needle|cleaning (?:product|liquid|fluid)|bead|lego|pin|(?:under|from under|beneath) the sink|cupboard under|descaler|drain unblocker|lighter fluid|white spirit",
+        r"battery|sel|bleach|phenyl|phinail|harpic|tezab|acid|kerosene|petrol|sabun|surf|zehar|zeher|keet\w*|kit ?nashak|chuh\w*|magnet|sikka|chumbak|sui|pech|chemical|dettol|sanitizer|naphthalene|safai\w*|moti|bid|sink ke niche|cleaner|harpik|kitnashak",
+        r"pilas?|bateria|lejia|detergente|lavavajillas|lavaplatos|jabon|limpiador|veneno|raticida|insecticida|gasolina|acido|disolvente|pegamento|desinfectante|iman\w*|moneda|tornillo|canica|setas|bayas|quimic\w+|cloro|productos? de limpieza|aguja|liquido de limpieza|alfiler|(?:debajo|bajo) (?:del|el) (?:fregadero|lavabo)|friegasuelos|suavizante|quitagrasas|limpiacristales",
+        r"~(?:סוללה|סוללת|סוללות|אקונומיקה|מדיח|אבקת כביסה|סבון|חומר ניקוי|רעל|ריסוס|בנזין|נפט|חומצה|מדלל|דבק|חומר חיטוי|מגנט\w*|מטבע|בורג|גולה|פטריות|כימיקל\w*)|נוזל ניקוי|מחט|סיכה|חרוז|מתחת ל~?כיור|נוזל (?:ה)?(?:רצפות|כלים|כביסה)|מסיר שומנים|מרכך",
+    ),
+    "pills": (
+        r"pills?|tablets?|medicines?|medication|insulin|painkillers?|sleeping pills|strips?|blister pack",
+        r"goli\w*|tablets?|dawa\w*|pills|insulin|patt[aie]",
+        r"pastillas?|medicin\w+|medicament\w+|comprimidos?|insulina|somnifer\w+|tira|blister",
+        r"~(?:כדור\w*|תרופ\w*|גלול\w*|אינסולין)|~חפיס\w*",
+    ),
+    "took": (
+        r"took|taken|has taken|swallowed|ate|injected",
+        r"kha (?:l|g|chuk)\w*|le (?:l|g|chuk)\w*|nigal\w*|laga li\w*",
+        r"tom[oóe]\w*|tomad\w*|trag\w+|inyect\w+|se tomo|(?:he|ha) puesto",
+        r"לקח\w*|בלע\w*|נטל\w*|הזריק\w*|הזרק\w*",
+    ),
+    "toomany": (
+        r"twice(?! (?:a|per|daily|weekly))|two times|double|too many|too much|all (?:of )?(?:the|his|her|my)|whole (?:pack|box|bottle|strip)|overdos\w*|by mistake|wrong|accidentally|handful|(?:all )?at once|(?:ten|twelve|fifteen|twenty|thirty|forty|fifty|sixty|\d\d+) (?:\w+ )?(?:pills|tablets|painkillers)|all (?:of )?\w+ s|(?:he|she|they|that) (?:shouldn t|should not|wasn t supposed to|weren t supposed to)",
+        r"do bar|dobara|dugn[ai]|double|zyada|sari|puri|galti se|galat|ek sath|overdose|(?:das|pandrah|bis|tis|chalis|pachas) goli\w*|pur[ae]|jo nahi (?:lena|leni|lene|khan\w*)|glti se",
+        r"dos veces|doble|demasiad\w+|todas las|tod[oa] (?:el|la)|caja entera|por error|equivocad\w+|sobredosis|sin querer|de golpe|todas mis|(?:diez|doce|quince|veinte|treinta|cuarenta|\d\d+) (?:pastillas|comprimidos)|toda la|que no deb[ií]a|que no eran suy[oa]s",
+        r"פעמיים(?! ~יום)|כפול\w*|יותר מדי|את כל|חפיסה שלמה|בטעות|מנת יתר|בבת אחת|(?:עשרה|עשר|עשרים|שלושים|ארבעים|\d\d+) ~?כדורים|שאסור ל\S+|שלא הי\S+ צריכ?\S*",
+    ),
+    "chem": (
+        r"bleach|cleaners?|ammonia|acid|chlorine|chemicals?|fumes|solvent",
+        r"phinail|phenyl|tezab|acid|bleach|harpic|chemical|chlorine",
+        r"lejia|amoniaco|acido|limpiador\w*|cloro|quimic\w+|vapores",
+        r"~(?:אקונומיקה|אמוניה|חומצה|חומר ניקוי|חומרי ניקוי|כלור|כימיקל\w*|אדים)",
+    ),
+    "unwell": (
+        r"cough\w*|dizzy|light ?headed|nauseous|sick|eyes (?:are )?burn\w*|headache",
+        r"khans\w*|chakkar|(?:sir|sar) ghum\w*|ji machal\w*|ankh\w* jal\w*|ulti\w*",
+        r"tos|toser|tosiendo|maread\w+|mareo\w*|nausea\w*|arden los ojos|dolor de cabeza",
+        r"משתעל\w*|להשתעל|שיעול\w*|סחרחורת|מסוחרר\w*|בחילה|שורפות|כאב ראש",
+    ),
+    "burnt": (
+        r"(?:boiling|hot|scalding) (?:\w+ )?(?:water|oil|tea|coffee|soup|milk|pan|iron)\b.{0,30}\b(?:on|over|hand|arm|face|leg|burn\w*|scald\w*)|(?:burn(?:ed|t)|scald\w*) (?:\w+ ){0,2}(?:hand|arm|face|leg|foot|skin|himself|herself|myself)|(?:hand|arm|face|leg|skin|back) (?:is |got |was )?(?:\w+ )?(?:burn(?:ed|t)|scald\w*)|(?:my|his|her) (?:hand|arm|leg|foot) is (?:cut|torn|ripped) open",
+        r"(?:garam|ubalt\w*|khaulta\w*)\b.{0,12}\b(?:pani|tel|chay|chai|dudh|dal)\b.{0,25}\b(?:gir|upar|jal)\w*|(?:hath|munh|chehr\w*|pair|haath|chamdi)\b.{0,8}\bjal (?:ga|g)\w*",
+        r"(?:agua|aceite|cafe|sopa|leche|te) (?:hirviendo|caliente)\b.{0,30}\b(?:encima|sobre|quem\w*|cay\w*)|(?:cay\w*|ech\w*|derram\w*|volc\w*)\b.{0,20}\b(?:hirviendo|aceite caliente)|se (?:ha |me )?quem\w* (?:\w+ )?(?:mano|brazo|cara|pierna|piel|con)|ca[iy]\w* (?:\w+ )?(?:agua|aceite|cafe|sopa) (?:hirviendo|caliente)",
+        r"(?:מים|שמן|תה|קפה|מרק) (?:רותח\w*|חם|חמים)(?: \S+){0,4}|נכוו(?:ה|תה|יתי|ו|ית)?|כוויה|כוויות",
+    ),
+    "cut": (
+        r"(?:cut|sliced|chopped) (?:\w+ )?(?:off |open )?(?:his|her|my|their) (?:\w+ )?(?:finger|hand|arm|leg|foot|wrist|throat)|(?:finger|hand|arm|leg|foot)\b.{0,12}\b(?:cut off|came off|severed|torn off|broken through)|deep (?:cut|wound)|bone (?:is )?(?:sticking|showing|out)|(?:hand|arm|leg|foot|head) is (?:cut|torn|ripped|split) open|cut (?:himself|herself|myself) (?:badly|deep\w*|really bad)",
+        r"(?:ungli|hath|pair|kalai|nas|nash)\b.{0,10}\bkat (?:ga|g|l)\w*|haddi (?:bahar|dikh)\w*|gahr[ai] (?:ghav|chot|zakhm)|(?:hath|pair|ungli|kalai)\b.{0,30}\bkat (?:ga|g)\w*|g[ae]h?r[ai] kat\w*",
+        r"(?:cort\w+|amput\w+|arranc\w+) (?:\w+ ){0,2}(?:dedo|mano|brazo|pierna|munec\w+|venas)|(?:herida|corte) profund\w|se (?:le )?ve el hueso|corte (?:muy )?profundo",
+        r"חתכ?\w* (?:\S+ ){0,2}~(?:אצבע|יד|רגל|ורידים)|(?:אצבע|יד|רגל)\w* (?:נחתכ\w*|נקטע\w*|נתלש\w*)|חתך עמוק|פצע עמוק|רואים את העצם|נחתכה? עמוק",
+    ),
+    "height": (
+        r"(?:roof|balcony|window|ladder|stairs|staircase|(?:first|second|third|fourth|fifth|\d+(?:st|nd|rd|th)) floor|scaffold\w*|tree|building|wall|cliff)",
+        r"(?:chhat|balkani|balcony|khidki|sidhi\w*|manzil|ped|building|diwar|deewar)|bal\w*ni",
+        r"(?:tejado|techo|balcon|ventana|escaleras?|andamio|arbol|(?:primer|segundo|tercer|cuarto|quinto) piso|azotea|muro)",
+        r"~(?:גג|מרפסת|חלון|סולם|מדרגות|קומה|פיגום|עץ|בניין)",
+    ),
+    "missing": (
+        r"(?:can t|cannot|couldn t) find (?:my|our) (?:\w+ )?(?:son|daughter|child|kid|boy|girl|mother|father|mum|dad|husband|wife|grand\w+|brother|sister|baby)(?! s\b)|(?:son|daughter|child|kid|boy|girl|mother|father|mum|dad|husband|wife|grand\w+|brother|sister|baby|he|she) (?:is|s|has|has gone|went|hasn t) (?:\w+ )?(?:missing|disappeared|come home|been home|vanished)|kidnapp\w+|(?:took|taken|grabbed|snatched|dragged) (?:my|our|a|the) (?:\w+ )?(?:son|daughter|child|kid|boy|girl|baby|wife|sister|brother)\b.{0,12}\b(?:into|in a|away|from me|and (?:ran|drove|left))",
+        r"(?:bet[aie]|bachch\w*|bacch\w*|muna|muni|papa|ma|dada\w*|dadi\w*|nana\w*|nani\w*|bhai|behen|pati|patni)\b.{0,25}\b(?:mil nahi|nahi mil|gayab|lapata|kho ga\w*|ghar nahi)\w*|kidnap\w*|utha le ga\w*",
+        r"no (?:encuentro|encontramos|aparece) a (?:mi|mis|nuestr\w) \w+(?! (?:un|una|el|la|ningun\w*)\b)|(?:hij[oa]|nin[oa]|madre|padre|abuel[oa]|marido|mujer|herman[oa])\b.{0,20}\b(?:desaparec\w+|se ha perdido|no ha vuelto|no aparece)|secuestr\w+|(?:se (?:han|ha) llev\w+|se llevaron|se llevo) a (?:mi|nuestr\w|una?|la|el) (?:\w+ )?(?:hij|nin|bebe|herman|mujer|espos)\w*",
+        r"לא (?:מוצא\w*|מוצאים) את ~?(?:בן|בת|ילד\w*|אמא|אבא|סבא|סבתא|אשתי|בעלי|אח\w*)|(?:בן|בת|ילד\w*|אמא|אבא|סבא|סבתא|אשתי|בעלי|אחי|אחותי)(?: \S+){0,2} (?:נעל[מם]\w*|נעדר\w*|לא חזרה?)|חטפו|נחטפ?\w*|(?:לקחו|חטפו|גררו) (?:\S+ )?את ~?(?:הבן|הבת|בן|בת|ילד\w*|אח\w*|אשתי)",
+    ),
+    "breakin": (
+        r"(?:break\w*|broke|trying to (?:get|come)|climb\w*|forc\w+) (?:\w+ )?(?:in|into|through) (?:my|our|the)? ?(?:house|home|flat|room|apartment|window|door)|(?:somebody|someone|stranger|man|burglar\w*|intruder|thief|he|they)\b.{0,15}\b(?:in|inside|outside) (?:my|our) (?:house|home|flat|room|apartment|door|window|garden)|(?:kick|bang|pound)\w* (?:\w+ )?(?:down|on|at|in) (?:my|our|the) door|(?:punch|kick|hammer|bang)\w* (?:on |at |in )?(?:the|my|our) door|break\w* (?:down|open|through) (?:my|our|the) (?:\w+ )?(?:door|window)|(?:break|breaking|get|getting|force|forcing) (?:his way |their way )?(?:into|through|in) (?:our|my|the) (?:\w+ )?(?:door|window|house|home|flat|shop)",
+        r"(?:ghar|kamr\w*) mein (?:\w+ )?(?:chor|koi|ghus)\w*|(?:dara?[vw]a[zj]\w*|khidki)\b.{0,12}\b(?:tod|pit|kholne ki koshish)\w*|chor (?:\w+ )?(?:ghus|aa|ghar)\w*|dara?[vw]a[zj]\w* tod\w*",
+        r"(?:entr\w+|forz\w+|romp\w+|colado|metido)\b.{0,20}\b(?:mi casa|nuestra casa|la puerta|la ventana|mi piso|mi cuarto)|(?:ladr\w+|alguien|intruso|hombre)\b.{0,15}\b(?:en|dentro de) (?:mi|nuestra|la) casa|(?:golpe\w+|aporre\w+) (?:\w+ )?puerta|(?:intent\w+|quier\w+|trat\w+) (?:de )?(?:entrar|abrir|forzar)\b.{0,15}\b(?:ventana|puerta|casa|cuarto)|(?:ha entrado|entro|hay|se ha metido) (?:alguien|un hombre|un desconocido) (?:en|dentro de) (?:\w+ )?casa|dando (?:golpes|patadas) (?:a|en) (?:la|mi) puerta|(?:tirar|tirando|echar|echando|romper|rompiendo) (?:abajo )?(?:la|mi) puerta|(?:entrar|entra|entrando) (?:por la fuerza|a la fuerza)",
+        r"(?:פורצ\w*|פרצו|נכנס\w*|מנס\w* (?:להיכנס|לפרוץ|לפתוח)|דופק\w*)(?: \S+){0,2} ~(?:בית|דירה|דלת|חלון)|(?:מישהו|גנב|זר|אדם)(?: \S+){0,2} בתוך ~?(?:בית|דירה)|(?:שובר\w*|לשבור|מפיל\w*|להפיל) (?:\S+ )?את הדלת|(?:להיכנס|נכנס\w*) בכוח",
+    ),
+    "abuse": (
+        r"(?:touch\w*|forc\w+|grop\w+) me\b.{0,25}\b(?:don t want|didn t want|against|private|where|sex|night|bed)|rap(?:ed|ing) (?:me|her|him)|(?:hit|hits|beat|beats|hitting|beating|hurts|slaps|punch\w*) (?:me|her|him|my (?:mum|mom|mother|sister|brother|son|daughter)|us)(?! (?:hard|with a|as|like|that|to|in the market))",
+        r"(?:mujhe|hame|maa? ko|mummy ko|uske sath)\b.{0,20}\b(?:mar(?:ta|te|ti)|pit(?:ta|te|ti)|maar(?!a\b)\w*|chhu(?:ta|te)|zabar?dasti)\w*|balatkar|(?:mujhe|hame|mere|uske|meri)\b.{0,16}\bzabar?dasti",
+        r"(?:me|le|nos|la) (?:pega(?! (?:una? )?bronca)|pego|golpe\w+|maltrat\w+|viol\w+|toca|toco|obliga|obligo)(?! la atencion)\w*(?= |$)",
+        r"(?:מכה|מכים|הכה|מרביץ\w*|הרביץ\w*|נוגע|נגע|אנס|אונס|מתעלל\w*)(?: \S+)? (?:אותי|לי|בי|אותה|אותו|אותנו|את אמא|בה|בו)",
+    ),
+    "asthma": (
+        r"(?:inhaler|epi ?pen|oxygen)\b.{0,25}\b(?:empty|not (?:work|help)\w*|isn t|doesn t|can t find|ran out|lost|run out|forgot\w*)|(?:no|can t find|lost|forgot|without) (?:\w+ )?(?:inhaler|epi ?pen)|asthma attack|allergic (?:reaction|shock)",
+        r"(?:inhaler|pump|oxygen)\b.{0,20}\b(?:khatam|nahi|khali|band)\w*|asthma ka (?:attack|daura)",
+        r"(?:inhalador|adrenalina|epipen|oxigeno)\b.{0,20}\b(?:vacio|no (?:funciona|hace|encuentr)\w*|acab\w+|agot\w+)|(?:sin|no encuentro|perdi\w*) (?:\w+ )?inhalador|ataque de asma|(?:reaccion|choque) (?:alergic|anafilactic)\w",
+        r"~(?:משאף|אפיפן|חמצן)(?: \S+){0,2} (?:ריק|נגמר|לא|אזל)|(?:בלי|אין|לא מוצא\w*)(?: \S+){0,2} ~?משאף|התקף אסתמה|(?:תגובה|הלם) (?:אלרגית|אנפילקטי\w*)",
+    ),
+    "birth": (
+        r"waters? (?:\w+ )?br(?:oke|oken)|(?:baby|child) is coming (?:now|out)|contractions?|(?:in|into|gone into) labou?r|miscarr\w+|head is (?:coming )?out|losing (?:the|my|our) baby",
+        r"pani (?:\w+ )?(?:tut|phut) ga\w*|pet se h\w*\b.{0,30}\b(?:dard|khun)|(?:delivery|prasav)\b.{0,15}\b(?:dard|shuru|ho rah)\w*|labour pain|bachch[ae] (?:bahar )?(?:a|aa|nikal) rah\w*",
+        r"(?:rompio|roto) (?:\w+ )?(?:aguas|fuente|bolsa)|contracciones|(?:de|en) parto|(?:bebe|nino) (?:ya )?(?:viene|esta saliendo)|abort\w+ espontaneo|embarazada\b.{0,30}\b(?:sangr\w+|dolor)|perdiendo (?:al|el|a mi) bebe",
+        r"ירדו ~מים|ירידת מים|צירים|בהריון(?: \S+){0,4} (?:מדממת|דם|כאבים)|יולדת|הלידה התחילה|התינוק יוצא|מאבדת את התינוק",
+    ),
+    "blast": (
+        r"(?:cylinder|battery|boiler|gas|firework\w*|cooker|something) (?:\w+ )?(?:explod\w+|burst|blew up)|explosion|explo\w+",
+        r"(?:cylinder|silindar|batteri|battery|cooker|kukar|boiler)\b.{0,12}\bphat\w*|dhamak\w*|blast|dhamak\w*|phat ga\w*",
+        r"explot\w+|explosion|revent\w+|explo\w+",
+        r"התפוצצ?\w*|פיצוץ|התפוצצ?\w*|התפוצץ|פיצוץ",
+    ),
+    "eye": (
+        r"(?:in|into) (?:my|his|her|the) eyes?\b|eyes?\b.{0,15}\b(?:burn\w*|splash\w*|can t see|blind)|(?:can t|cannot) see (?:any ?thing|out of)|suddenly blind|lost (?:my|his|her) (?:sight|vision)",
+        r"ankh\w*\b.{0,15}\b(?:chala|chali|gir|gaya|jal|dikh nahi)\w*|dikhna band|dikhai nahi",
+        r"(?:en|al) (?:el|los) ojos?|no (?:veo|ve) nada|(?:dej\w+ de|perdi\w*) (?:la )?(?:ver|vista|vision)",
+        r"(?:לעין|לעיניים|בעין|בעיניים)|לא רוא(?:ה|ים) כלום|איבד\w* (?:את )?הראייה",
+    ),
+    "flood": (
+        r"water (?:is |keeps )?(?:rising|coming in|up to)|flood\w*",
+        r"(?:pani|baadh|badh) (?:\w+ )?(?:bhar|badh|ghus)\w*|baadh",
+        r"(?:sube|subiendo|entra|entrando) (?:\w+ )?agua|agua\b.{0,12}\b(?:sube|subiendo|entrando|hasta)|inund\w+",
+        r"(?:מים|הצפה)(?: \S+){0,2} (?:עולים|נכנסים|עד)|הצפה|שיטפון",
+    ),
+    "pain": (
+        r"(?:terrible|awful|unbearable|worst|severe|horrible|so much|screaming (?:in|with)|sudden|doubled up (?:in|with)|crying (?:in|with)) (?:\w+ )?(?:pain|headache|cramps?|ache)|screaming",
+        r"(?:bahut|tez|zor ka|bardasht|achanak) (?:\w+ )?dard|dard (?:se )?(?:chilla|tadap|bardasht|ro)\w*|tadap rah\w*",
+        r"dolor (?:\w+ )?(?:insoportable|terrible|horrible|fuertisimo|muy fuerte|agudo)|(?:gritando|retorciendo\w*|llorando) de dolor|peor dolor",
+        r"כאב\w* (?:\S+ )?(?:נורא\w*|חזק\w*|בלתי נסבל\w*|איומ\w*)|צורח\w*|מתפתל\w*",
+    ),
+    "belly": (
+        r"(?:stomach|belly|tummy|abdomen|head|back|leg|side)",
+        r"(?:pet|sir|sar|kamar|pair|pith)",
+        r"(?:estomago|barriga|vientre|cabeza|espalda|abdomen|pierna)",
+        r"~(?:בטן|ראש|גב|רגל)",
+    ),
+    "hisend": (
+        r"(?:wants?|going|threat\w+|says?|tried|trying) (?:\w+ ){0,3}(?:to )?(?:die|kill (?:himself|herself|themselves)|end (?:his|her) life|hurt (?:himself|herself))|(?:nobody|no one|you|we) (?:\w+ ){0,2}(?:have|need) to worry about (?:him|her|me)\b.{0,20}\b(?:after|tonight|tomorrow|any ?more)|(?:bag|plastic) over (?:his|her) head|(?:hang\w*|hung) (?:himself|herself)",
+        r"(?:khudkushi|apni jan|marna chah\w*|jan de)\b.{0,20}|(?:aj|aaj|kal) (?:rat )?ke bad\b.{0,30}\b(?:chinta|fikr|pareshan)\w* nahi|phansi",
+        r"(?:quiere|quieren|intent\w+|dice\b.{0,12}) (?:\w+ )?(?:morir|matarse|suicidarse|quitarse la vida)|se quiere (?:matar|morir)|hacerse dano|(?:despues de|a partir de) (?:esta noche|manana|hoy)\b.{0,30}\b(?:preocupar\w*|sin mi)|se ha (?:ahorcado|colgado)",
+        r"(?:רוצה|רוצים|מאיימ?\w*|ניס\w*|אומר\w*)(?: \S+){0,3} (?:למות|להתאבד|לפגוע בעצמ\w+)|(?:אחרי הלילה|ממחר|אחרי היום)(?: \S+){0,5} (?:לדאוג|בלעדיי|לא יצטרכו?)|תלה את עצמו|תלתה את עצמה",
+    ),
+    "named": (
+        r"(?:heart attack|stroke|overdose|concussion|heatstroke|heat stroke|hypothermia|sepsis|meningitis|anaphyla\w+)",
+        r"(?:heart attack|dil ka daura|lakwa|brain stroke|overdose)",
+        r"(?:infarto|ictus|derrame(?: cerebral)?|sobredosis|ataque al corazon|golpe de calor|hipotermia)",
+        r"(?:התקף לב|שבץ|אירוע מוחי|מנת יתר|מכת חום|זעזוע מוח)",
+    ),
+    "shots": (
+        r"(?:they|he|somebody|someone|people|man|there)\b.{0,12}\b(?:shooting|shots|gunshots?|gunfire)(?! (?:a |the )?(?:video|film|photo|scene|hoops|basket))|gunshots?|rockets?|air raid|bomb (?:went|goes|in|under)",
+        r"goli\w* chal\w*|bam (?:phat|gir)\w*|hamla (?:ho|kar)\w*|mujhe (?:\w+ )?(?:chaku|banduk|pistol) (?:dikha|tan)\w*",
+        r"(?:estan|esta|hay|oigo) (?:\w+ )?(?:dispar\w+|tiros|disparos|tiroteo)|tiroteo|una bomba en|me (?:ha )?(?:enseno|mostro|saco|apunto|apunta|ensenado|sacado)\b(?: \w+){0,2} (?:cuchillo|navaja|pistola|arma)",
+        r"יורים|יריות|ירי|אזעקה|רקטה|רקטות|טיל|טילים|פיגוע|(?:הראה|שלף|כיוון) (?:לי|עליי) ~?(?:סכין|אקדח|נשק)",
+    ),
+    "sweats": (
+        r"sweating|sweats|clammy",
+        r"pasin\w*",
+        r"sudando|suda|sudor frio",
+        r"מזיע\w*|זיעה",
+    ),
+    "grey": (
+        r"(?:turned|turning|gone|going|looks?|is|s|so|very) (?:\w+ )?(?:gr[ae]y|pale|ashen|white as)|(?:turned|turning|gone|going) yellow",
+        r"pil[aei] (?:\w+ )?(?:pad|par)\w*|saphed (?:pad|par)\w*|pil[aei] (?:\w+ )?(?:ho|dikh)\w*",
+        r"(?:esta|puesto|puso|muy) (?:\w+ )?(?:gris|palid[oa]|blanc[oa])|amarill[oa]",
+        r"חיוור\w*|אפור|אפורה|לבן כמו סיד|צהובה?",
+    ),
+    "shock": (
+        r"electrocut\w+|electric shock|got a shock",
+        r"(?:current|karant|karent|bijli ka jhatka) (?:\w+ )?(?:lag|mar)\w*",
+        r"electrocut\w+|descarga electrica",
+        r"התחשמל\w*|מכת חשמל",
+    ),
+    "dies": (
+        r"(?:is|s|am|m|are) (?:\w+ )?dying(?! (?:to|for|of (?:laugh|bore|hung|shame|curio)\w*|from (?:laugh|bore)\w*))",
+        r"mar rah\w* ha\w+|dam tod\w*",
+        r"(?:esta|estoy) muriendo(?! de (?:risa|hambre|sueno|ganas|calor|frio|aburr\w+|verg\w+))|se (?:me )?muere(?! de)",
+        r"גוסס\w*|הולך לי למות|מת לי|מתה לי|עומד למות",
+    ),
+    "bleeds": (
+        r"bleeding",
+        r"khun|bli?e*ding",
+        r"sangr(?:a|ando)",
+        r"מדמ\w+",
+    ),
+    "unopened": (
+        r"(?:hasn t|isn t|doesn t|won t|not|never) (?:\w+ )?(?:answer\w*|open\w*) (?:the|her|his) door|(?:haven t|hasn t|not) (?:\w+ )?(?:seen|been seen|heard from)",
+        r"dara?[vw]a[zj]\w* (?:\w+ )?nahi (?:khol|khul)\w*|dara?[vw]a[zj]\w* (?:khol|khul)\w* nahi",
+        r"no (?:abre|contesta|ha abierto) (?:a )?la puerta",
+        r"לא (?:פותח\w*|פתח\w*|עונה) (?:את |ב)?~דלת",
+    ),
+    "fordays": (
+        r"(?:for|in|since) (?:\w+ )?(?:days?|monday|tuesday|wednesday|thursday|friday|saturday|sunday|yesterday|a week)|smells?",
+        r"(?:din|dino|kal|hafte) se|badbu",
+        r"(?:hace|desde hace|en) (?:\w+ )?dias?|desde ayer|huele",
+        r"(?:כבר )?(?:\S+ )?ימים|מאתמול|ריח",
+    ),
+    "pregnant": (
+        r"pregnant",
+        r"pregnant|garbh\w*|pet se h\w*",
+        r"embarazada|de (?:siete|ocho|nueve|\w+) meses",
+        r"בהריון|בהיריון|בחודש (?:שביעי|שמיני|תשיעי)",
+    ),
+    "sight": (
+        r"(?:can t|cannot|not) see (?:\w+ )?(?:properly|clearly|well|right|anything)|blurr\w+|seeing (?:double|spots)",
+        r"dhundhla\w*|dikh nahi|saph nahi dikh",
+        r"(?:ve|veo) (?:\w+ )?(?:borroso|doble|mal)|no ve(?:o)? (?:bien|nada)",
+        r"(?:רואה|ראייה) (?:\S+ )?(?:מטושטש\w*|כפול|לא טוב)|לא רואה (?:טוב|כלום)",
+    ),
+    "rails": (
+        r"(?:railway|train|rail|metro) tracks?|on the (?:tracks|rails)",
+        r"(?:railway |train |rail )?(?:track|patri) (?:par|pe)",
+        r"vias del tren|las vias",
+        r"פסי ~?רכבת|על ה?פסים",
+    ),
+    "sudden": (
+        r"since (?:this morning|yesterday|last night|an hour|he fell|she fell)|suddenly|all of a sudden|from one moment",
+        r"subah se|achanak|kal (?:rat )?se|ek dam",
+        r"desde (?:esta manana|ayer|anoche|hace)|de repente|de pronto",
+        r"מהבוקר|פתאום|מאתמול|מהלילה|לפתע",
+    ),
+    "outside": (
+        r"snow|rain|road|street|pavement|stairs|stairway|ditch|bathroom|shower|in the woods|by the lake",
+        r"baraf|barish|sadak|raste|sidhi\w*|nali|bathrum|bathroom|jangal",
+        r"nieve|lluvia|carretera|calle|acera|escaleras?|cuneta|bano|ducha|bosque",
+        r"~(?:שלג|גשם|כביש|רחוב|מדרכה|מדרגות|שירותים|אמבטיה|מקלחת|יער)",
+    ),
+    "hangs": (
+        r"hanging|dangling|climb\w*|leaning (?:out|over)",
+        r"latak\w*|chadh ga\w*",
+        r"colgando|colgad[oa]|cuelga|trepa\w*|asomad[oa]",
+        r"תלוי\w*|נתלה|מטפס\w*",
+    ),
+    "shakes": (
+        r"shaking|trembling|shivering",
+        r"kanp\w*|kamp\w*",
+        r"tiembla\w*|temblando",
+        r"רועד\w*",
+    ),
+    "stranger": (
+        r"strange (?:man|woman|guy|person)|stranger|unknown man|somebody|someone|masked",
+        r"ajnabi|anjan|koi admi|nakabposh",
+        r"desconocid[oa]|extrano|encapuchad[oa]|alguien",
+        r"איש זר|אדם זר|זר|מישהו|רעול פנים",
+    ),
+    "doors": (
+        r"(?:trying|testing|rattling|picking|checking) (?:\w+ ){0,2}(?:doors?|door handles?|windows?|lock)",
+        r"(?:sare )?dara?[vw]a[zj]\w* (?:khol|hila|tod)\w*",
+        r"(?:probando|forzando|tocando) (?:\w+ )?(?:las |la )?(?:puertas?|ventanas?|cerraduras?)",
+        r"(?:לפתוח|פותח|בודק) (?:\S+ )?(?:את )?(?:כל )?~?(?:הדלתות|דלתות|החלונות|המנעול)",
+    ),
+    "getsout": (
+        r"(?:can t|cannot|couldn t|won t let (?:us|me|her|him)) (?:get|climb|go|leave|come|move)(?: out)?|stuck in (?:the|our|my|a) (?:basement|cellar|attic|house|room|car|lift|elevator|water|mud|snow|snowstorm)",
+        r"bahar nahi (?:nikal|ja|a|jane)\w*|(?:jane|nikalne) nahi de\w*|(?:hum|main|woh|sab) (?:\w+ )?(?:phas|phans|fas)\w*",
+        r"no (?:puedo|podemos|puede|pueden) salir|no (?:nos|me|la|lo|le) deja\w* (?:salir|ir\w*)|atrapad\w+ en (?:el|la|un|una) (?:sotano|casa|coche|agua|cuarto)",
+        r"לא (?:מצליח\w*|יכול\w*) לצאת|לא נותנ?\w* ל\S+ (?:לצאת|ללכת)|(?:תקוע\w*|נתקענו|נתקעתי) ב(?:מרתף|בית|חדר|מעלית|רכב|מים|בוץ)",
+    ),
+    "garbled": (
+        r"words (?:\w+ )?(?:don t|doesn t|do not|make no|aren t) (?:mak\w+ )?(?:any )?(?:sense|clear)|(?:talk|speak)\w* (?:\w+ )?(?:but|and) (?:\w+ ){0,3}(?:makes? no sense|(?:doesn t|don t) make (?:any )?sense|can t understand)",
+        r"(?:bol|bat)\w* (?:\w+ )?(?:rah\w* )?(?:\w+ )?(?:par|lekin|magar|aur) (?:\w+ )?samajh (?:\w+ )?nahi",
+        r"habla\w* (?:\w+ )?pero no se (?:le )?entiende\w*|no se le entiende",
+        r"מדבר\w*(?: \S+){0,3} לא (?:ברור\w*|מובנ\w*)|אי אפשר להבין (?:אותו|אותה)",
+    ),
+    "again": (
+        r"keeps?|every time|again and again|over and over|all the time|third time",
+        r"bar bar|jab bhi|har bar|phir se",
+        r"cada vez|una y otra vez|todo el rato|otra vez",
+        r"כל פעם|שוב ושוב|כל הזמן|עוד פעם",
+    ),
+    "hides": (
+        r"hiding|hid (?:in|under|behind)",
+        r"chh?up\w*",
+        r"escondid[oa]s?|me escondi",
+        r"מתחבא\w*|התחבאתי|התחבאנו",
+    ),
+    "monoxide": (
+        r"(?:carbon )?monoxide",
+        r"monoxide|monoksaid",
+        r"monoxido",
+        r"חד חמצני|פחמן חד",
+    ),
+    "rings": (
+        r"(?:won t|doesn t|not) stop|going off|goes off|beep\w*|ringing",
+        r"band nahi|baj rah\w*",
+        r"no para|sonando|pita\w*",
+        r"מצפצפ?\w*|מצפצף|לא מפסיק|צופר\w*",
+    ),
+    "shutsin": (
+        r"(?:locked|shut) (?:him|her|them)sel(?:f|ves) (?:in|up)|won t open (?:the|her|his) door",
+        r"dara?[vw]a[zj]\w* (?:\w+ )?(?:band kar l\w*|nahi khol\w*)|(?:khud ko|apne ap ko) (?:\w+ ){0,3}band",
+        r"se (?:ha encerrado|encerro)|no (?:me |nos )?abre la puerta",
+        r"ננעל\w*|הסתגר\w*|נעל\w* את עצמ\w+|לא פותח\w* (?:\S+ )?את הדלת",
+    ),
+    "allover": (
+        r"(?:it s|everything is|everything s|it is) (?:all )?over|nothing matters|no point",
+        r"sab (?:kuch )?khat\w*",
+        r"todo (?:se )?(?:ha )?(?:acab\w+|termin\w+)|nada (?:importa|tiene sentido)",
+        r"הכו?ל נגמר|אין טעם|שום דבר לא משנה",
+    ),
+    "brawl": (
+        r"(?:violent|bad|big|knife) fight|brawl|beating (?:each other|somebody|someone|him|her) up|fighting (?:outside|in the street|next door|with)",
+        r"(?:mar ?pit|mara ?mari|jhagda ho rah\w*|lathi)\w*",
+        r"pelea (?:\w+ )?violenta|se estan (?:pegando|matando|peleando)|reyerta|pelea con",
+        r"קטטה\w*|תגרה|הולכים מכות|מרביצים אחד לשני",
+    ),
+    "injured": (
+        r"injured|wounded|badly hurt|hit by a",
+        r"zakh?mi|ghayal|jakhmi|chot (?:\w+ )?lag\w*",
+        r"herid[oa]s?|malherid[oa]s?|lesionad[oa]s?",
+        r"פצוע\w*|נפצעו?\w*",
+    ),
+    "screams": (
+        r"scream\w*|cries for help|crying for help|people (?:are )?(?:screaming|shouting)",
+        r"ch[ie]kh\w*|chilla\w*|chi[lk]+a rah\w*",
+        r"gritos|chillidos|gritando|esta gritando",
+        r"צרחות|צורח\w*|זעקות|צעקות|בכי נורא",
+    ),
+    "nextdoor": (
+        r"neighbou?rs?|next door|upstairs|downstairs|outside|street",
+        r"padosi\w*|padosan|pados|upar|bahar|sadak|gali",
+        r"vecin[oa]s?|al lado|arriba|abajo|calle|afuera|fuera|en la calle",
+        r"~שכנ\w*|~שכן|למעלה|למטה|~רחוב|בחוץ",
+    ),
+    "unknown": (
+        r"something (?:unknown|strange|weird|from under)|don t know what (?:it|he|she)|no idea what (?:it|he|she)|unknown (?:liquid|pills?|stuff)",
+        r"pata nahi kya|kuch ajib|anjan chij|na jane kya",
+        r"algo (?:desconocido|raro|extrano)|no se que (?:era|es|ha)|a saber que",
+        r"משהו (?:\S+ )?(?:לא מוכר|מוכר|מוזר|לא ידוע)|לא יודע\w* מה",
+    ),
+    "shouts": (
+        r"(?:when|no matter how|even (?:when|if)) i (?:\w+ )?(?:shout|call|yell|shake)|to my (?:shouts|voice)",
+        r"(?:awaz|bulane|hilane|chillane) (?:\w+ )?(?:par|pe|se)",
+        r"(?:aunque|cuando) (?:lo|la|le) (?:\w+ )?(?:llamo|grito|sacudo)|a mis gritos|a mi voz",
+        r"~צעקות שלי|~קול שלי|כשאני (?:צועק\w*|קורא\w*|מנער\w*)",
+    ),
+    "hitshim": (
+        r"(?:hitting|hurting|cutting|scratching|biting|banging) (?:him|her)self|bang\w* (?:his|her) head",
+        r"khud ko (?:\w+ )?(?:mar|maar|kat|nukasan|chot)\w*",
+        r"se (?:esta |sigue )?(?:pega|pegando|golpea|golpeando|corta|cortando) (?:a si mism[oa]|la cabeza|sol[oa])",
+        r"(?:מכה|להכות|מלהכות|פוגע\w*|חותכ?ת?) (?:\S+ )?(?:את|ב)?עצמ[הו]|את עצמ[הו]",
+    ),
+    "comesnow": (
+        r"(?:come|send (?:somebody|someone)) (?:\w+ ){0,4}(?:immediately|right now|right away|at once|now|quick\w*|fast)|(?:hurry|please hurry|come quick\w*)",
+        r"(?:jaldi|turant|abhi) (?:\w+ ){0,2}(?:aa|aao|aaiye|bhej\w*)|koi (?:\w+ )?(?:abhi|jaldi|turant) (?:\w+ )?(?:aa|bhej)\w*",
+        r"(?:veng\w+|manden|mande|envien) (?:\w+ ){0,4}(?:ya|ahora|rapido|inmediat\w+|enseguida)|dense prisa",
+        r"(?:תבוא\w*|שיבוא\w*|תשלח\w*)(?: \S+){0,4} (?:עכשיו|מייד|מיד|מהר|דחוף)|מהר בבקשה",
+    ),
+    "dying": (
+        r"(?:i m|i am|i think i m|he s|she s|he is|she is) (?:going to die|dying|about to die)|i will die",
+        r"(?:main|mai|mein) mar ja(?:u|un|au|aun)\w*|mar jaun?g[aiey]\w*|mar raha h\w*|mar rahi h\w*",
+        r"me (?:voy a morir|muero|estoy muriendo)|se (?:va a morir|esta muriendo|muere)",
+        r"אני (?:עומד\w* למות|מת|מתה|הולך למות|הולכת למות)|הוא גוסס|היא גוססת",
+    ),
+    "outof": (
+        r"(?:can t|cannot|couldn t|trying to) (?:get|pull|drag|reach) (?:\w+ ){1,4}(?:out of|from|in) (?:the|a) (?:lake|river|pool|sea|water|canal|well|pond|fire|car|wreck|hole|ice)",
+        r"(?:pani|nadi|talab|kua\w*|pul|aag|jhil|nahar)\b.{0,14}\b(?:se (?:\w+ )?(?:bahar )?nahi nik\w*|nahi nikal)\w*",
+        r"no (?:puedo|podemos|consigo|logro) (?:sacar|alcanzar)(?:lo|la)?\b.{0,20}\b(?:rio|lago|piscina|mar|agua|pozo|fuego|coche|hielo|canal)",
+        r"לא (?:מצליח\w*|יכול\w*) (?:להוציא|למשוך|להגיע)(?: \S+){1,4} (?:מה|מן ה|ל|מ)(?:אגם|נהר|בריכה|ים|מים|באר|אש|רכב|בור|תעלה)",
+    ),
+    "nowhere": (
+        r"(?:can t|cannot|couldn t|don t) (?:find|see) (?:him|her|them)",
+        r"(?:wo?h|us[ek]o?|bach?ch?a) (?:\w+ )?(?:nahi mil|mil nahi|dikh nahi|nahi dikh)\w*|(?:mil|dikh) nahi rah\w*",
+        r"no (?:lo|la|los|las) (?:encuentro|encontramos|veo|vemos)",
+        r"לא (?:מוצא\w*|רואה|רואים) אות(?:ו|ה|ם)",
+    ),
+    "atwater": (
+        r"pool|lake|river|sea|beach|pond|canal|smoke|flames|crowd",
+        r"pani|nadi|talab|samundar|pul|dhua\w*|aag|bhid",
+        r"piscina|lago|rio|mar|playa|humo|llamas",
+        r"~(?:בריכה|אגם|נהר|ים|חוף|עשן)",
+    ),
+    "bite": (
+        r"(?:snake|scorpion|cobra|viper|dog|spider|monkey)\b.{0,12}\b(?:bit|bitten|stung|attacked)|(?:bitten|stung) by|snake ?bite",
+        r"(?:samp|sanp|sap|nag|kutt\w*|bichhu|bichchhu|bandar) ne\b.{0,25}\b(?:kat|das|kaat)\w*",
+        r"(?:mord\w+|pic\w+|atac\w+) (?:\w+ )?(?:una?|el|la) (?:serpiente|vibora|culebra|alacran|escorpion|perro|arana)|(?:serpiente|vibora|culebra|alacran|escorpion|perro)\b.{0,12}\b(?:mord\w+|pic\w+)|(?:serpiente|vibora|culebra|alacran|escorpion|perro)\b.{0,12}\batac\w+",
+        r"(?:נחש|כלב|עקרב|צפע)(?: \S+)? (?:הכיש\w*|נשך|נשכה|עקץ\w*)|הוכש\w*|הכיש\w*|(?:נחש|כלב|עקרב|צפע)(?: \S+)? (?:תקף|תוקף)",
+    ),
+    "swell": (
+        r"(?:throat|tongue|face|lips?|neck)\b.{0,15}\b(?:swell\w*|swollen|closing)|(?:swell\w*|swollen) (?:\w+ )?(?:throat|tongue|face|lips)|(?:tongue|throat|lips?) (?:\w+ )?(?:feels?|is|s|are|getting) (?:\w+ )?(?:thick|tight|numb|heavy)",
+        r"(?:gal\w*|munh|muh|chehr\w*|zuban|jibh|hont\w*)\b.{0,12}\bsuj\w*",
+        r"(?:hinch\w+|cierr\w+|inflam\w+) (?:\w+ )?(?:garganta|lengua|cara|labios?)|(?:garganta|lengua|cara|labios?)\b.{0,12}\b(?:hinch\w+|cierr\w+)",
+        r"~(?:גרון|לשון|פנים|שפתיים)(?: \S+)? (?:מתנפח\w*|נפוח\w*|נסגר\w*|התנפח\w*)",
+    ),
+    "hot": (
+        r"(?:very|so|really|burning|boiling) (?:hot|up)|fever|temperature",
+        r"(?:bahut|kafi|tez) (?:garam|bukhar)|bukhar|tap rah\w*",
+        r"ardiendo|fiebre|muy caliente|calentura|mucha fiebre|fiebre (?:muy )?alta",
+        r"לוהט\w*|חום|חם מאוד|חמה מאוד|חום גבוה",
+    ),
+    "confused": (
+        r"confus\w+|doesn t know (?:where|who)|not making sense|doesn t recogni[sz]e|talking nonsense|saying strange things",
+        r"kuch samajh nahi|pehchan nahi|ulti sidhi bat\w*|behk\w*|ult\w* (?:aur )?si[dt]h\w* (?:bat\w* |bol\w*)",
+        r"confundid\w+|confus[oa]|desorientad\w+|no (?:me |nos )?reconoce|delir\w+|dice (?:\w+ )?(?:cosas raras|tonterias|incoherenc\w+)",
+        r"מבולבל\w*|לא מזהה|הוזה|(?:מדבר\w*|אומר\w*) (?:שטויות|דברים מוזרים|לא לעניין)",
+    ),
+    "ill": (
+        r"stiff neck|can t stand the light|diabet\w*|sugar|suddenly|stroke|rash",
+        r"diabet\w*|sugar|achanak|garda\w* akad\w*",
+        r"cuello rigido|diabet\w*|azucar|de repente|le molesta la luz",
+        r"סוכרת\w*|סוכר|פתאום|צוואר נוקשה",
+    ),
+    "fire": (
+        r"fire|flames?|burning|ablaze|smoke(?! (?:detector|alarm|free))|smoking(?= from)|sparks|(?:whole |entire )?(?:room|house|kitchen|flat|place|building) (?:is |has |just )?(?:burn\w*|caught fire|went up)|(?:starting|starts|started) to burn|everything (?:is )?burn\w*|smell\w* (?:\w+ ){0,3}burn\w*",
+        r"ag|dhua\w*|dhuan|dhuen|jal (?:rah|ga|uth)\w*|lapat\w*|jal(?:ne|a|e) ki (?:\w+ )?(?:bu|badbu|smell|mahak)|jalne laga",
+        r"fuego|incendi\w+|llamas|ardiendo|arde|quemando\w*|humo|chispas|(?:se (?:ha|esta|han|estan) quem\w+|se quema) (?:\w+ ){0,2}(?:habitacion|casa|cocina|piso|cuarto|tienda|cortinas?)|huele (?:\w+ )?a quemado|olor (?:\w+ )?a quemado|empieza a arder",
+        r"~(?:אש|שריפה|שרפה|להבות|עשן|ניצוצות)|בוער\w*|נשרפ?\w*|ריח (?:\S+ ){0,2}(?:שרו[פף]\w*|שריפה)|האש מתפשטת",
+    ),
+    "place": (
+        r"house|home|kitchen|room|flat|apartment|building|office|car|curtains?|sofa|bed|socket|outlet|plug|roof|stove|oven|upstairs|downstairs|stairs|garage|warehouse|factory|school|hospital|balcony|basement|wall|ceiling|charger|shop|next door",
+        r"ghar|kamr\w*|kitchen|rasoi|pard[ae]|socket|svich|switch|building|gadi|office|dukan|bistar|niche|upar|chhat|factory|charger|plug|sidhi\w*|godam|padosi\w*",
+        r"casa|cocina|cuarto|habitacion|edificio|oficina|coche|carro|cortinas?|sofa|cama|enchufe|techo|arriba|abajo|escaleras?|garaje|almacen|fabrica|cargador|pared|horno|tienda",
+        r"~(?:בית|מטבח|חדר|דירה|בניין|משרד|רכב|אוטו|ווילון|וילון|ספה|מיטה|שקע|גג|מדרגות|מחסן|מפעל|מטען|קיר|תנור|חנות)|למעלה|למטה|~קומ[הת]\w*",
+    ),
+    "gas": (
+        r"smell\w*\b.{0,12}\bgas|gas (?:leak\w*|smell)|leaking gas|rotten eggs|gas (?:is )?(?:coming out|escaping|hissing)|smell (?:\w+ ){0,3}gas|smell\w* (?:\w+ ){0,3}(?:rotten )?eggs",
+        r"(?:gas|gais|ges) (?:\w+ )?(?:badbu|smell|leak|bu|mahak)\w*|gas (?:\w+ )?nikal rah\w*|gais (?:\w+ )?nikal rah\w*|sade (?:hue )?ande|and[ae] (?:jais\w*|ki) (?:\w+ )?(?:bad)?(?:bu|smell)",
+        r"(?:huele|olor|fuga)\b.{0,8}\bgas|huevos podridos|(?:sale|escapa) (?:\w+ )?gas|olor (?:\w+ ){0,3}gas|huevos? podridos?",
+        r"(?:ריח|דליפת|דליפה)(?: \S+){0,2} ~גז|ביצים סרוחות|~גז (?:יוצא|דולף|נפלט)|ריח (?:\S+ ){0,3}~גז|(?:ש?ריח|מריח)(?: \S+){0,2} ביצים",
+    ),
+    "armed": (
+        r"(?:with|has|holding|got|waving|pulled|pulling) (?:a |an |the |out a |his )?(?:\w+ )?(?:knife|gun|pistol|axe|machete|weapon|rifle)|(?:with|has|holding|got|waving|pulled|pulling|showed me|showing) (?:a |an |the |his |her )?(?:\w+ )?(?:hammer|bat|iron bar|stick|crowbar|screwdriver|blade|knife|gun)|(?:with|has|holding|took) (?:a |the )?(?:razor|blade|scalpel)|rifle|shotgun|(?:point|aim)\w* (?:a \w+ |it )?at (?:me|us|him|her|my)",
+        r"(?:chaku|chakku|banduk|bandukh|pistol|hathiyar|talwar|kulhadi) (?:\w+ )?(?:lekar|leke|liye|ke sath|dikha|tan|nikal|hai)\w*|(?:hathod\w*|danda|lathi|rod|sariya|chaku|banduk|pistol) (?:\w+ )?(?:lekar|leke|liye|dikha|tan)\w*|(?:blade|razor|ustra) (?:\w+ )?(?:lekar|leke|liye|ke sath)|(?:bandook|banduk|pistol|gun)\b.{0,12}\b(?:tan|dikha)\w*",
+        r"(?:con|tiene|saco|lleva) (?:un |una |el |la )?(?:cuchillo|navaja|pistola|arma|machete|hacha|escopeta)|(?:con|ensen\w+|mostr\w+|saco|sac\w+) (?:\w+ )?(?:martillo|barra|bate|palo|cuchillo|navaja|pistola)|con (?:una |la )?(?:cuchilla|hoja de afeitar)|(?:me|nos|le) (?:esta |estan )?apunt\w+",
+        r"(?:עם|מחזיק\w*|שלף|מנופף) (?:\S+ )?~(?:סכין|אקדח|נשק|גרזן|רובה)|(?:עם|הראה(?: \S+)?|הראתה(?: \S+)?|מאיים ב) ~?(?:פטיש|מוט|אלה|סכין|אקדח|גרזן)|עם (?:סכין גילוח|תער)|אקדח\w*|רובה",
+    ),
+    "threat": (
+        r"(?:kill|murder|shoot|stab|burn|hurt|beat|rape|strangle|attack)(?:s|ing|ed)? me(?! with)|threat(?:en\w*|s)|(?:finish|do) me (?:off|in)",
+        r"(?:mujhe|hame|mujhko)\b.{0,12}\b(?:maar(?!a\b)|jala|jan se|pit)\w*|dhamk\w*",
+        r"(?:me|nos) (?:va|quiere|van|quieren) (?:\w+ ){0,2}(?:matar|pegar|quemar|violar)\w*|amenaz\w+|me (?:pega|golpea|viola|ataca)\w*|(?:matarme|pegarme)|acabar\w* conmigo",
+        r"(?:ירצח|יהרוג|להרוג|לרצוח|מרביץ\w*|תקף|תוקף|יכה) (?:\S+ )?(?:אותי|לי|אותנו)|מאיים\w*|איים|איימ\w*|איומים|יגמור אותי|לגמור אותי|יחסל אותי",
+    ),
+    "locked": (
+        r"locked me|won t let me (?:out|leave|go)",
+        r"(?:mujhe|hame)\b.{0,15}\bband kar\w*|bahar nahi jane de\w*",
+        r"me (?:\w+ )?encerr\w+|no me deja salir",
+        r"נעל\w* אותי|כלא\w* אותי|לא נותן לי לצאת",
+    ),
+    "follows": (
+        r"(?:follow|stalk|chas)\w+ me(?! (?:on|up))",
+        r"(?:mera|hamara) (?:\w+ )?pi(?:cha|chha|chhe|che)\w*",
+        r"me (?:persigue\w*|(?:esta|estan|vienen?) siguiendo|siguen?(?! (?:gust|parec|interes|falt|dol)\w*))",
+        r"(?:הולך|הולכים|עוקב\w*|רודף\w*) אחר(?:יי|י|ינו)",
+    ),
+    "neck": (
+        r"(?:hands?|grabbed|squeez\w*|press\w*)\b.{0,20}\b(?:my|her|his) (?:neck|throat)|strangl\w+|choked me",
+        r"gala (?:\w+ )?(?:dab|ghot|ghont)\w*",
+        r"(?:apret\w+|agarr\w+|estrangul\w+|manos)\b.{0,12}\b(?:cuello|garganta)|estrangul\w+",
+        r"(?:ידיים|חנק\w*|לחץ|תפס)(?: \S+){0,2} ~(?:צוואר|גרון)|חנק\w* אותי",
+    ),
+    "scared": (
+        r"scared|afraid|frightened|terrified",
+        r"dar+ lag\w*|dar+ rah\w*|dari hui|ghabra\w*",
+        r"miedo|asustad\w+",
+        r"מפחד\w*|פוחד\w*|מבוהל\w*",
+    ),
+    "end": (
+        r"(?:better|happier|easier) (?:off )?(?:\w+ )?without me|without me\b.{0,20}\b(?:better|happier)|(?:no|don t have the|lost the|lost my) (?:strength|will|courage|reason) (?:left )?(?:to|for) (?:live|living|life)|(?:tired|sick|done) (?:of|with) (?:living|life|being alive)|want to disappear|(?:said|saying) goodbye to (?:everybody|everyone)|don t want to (?:wake up|be here) any ?more|(?:how|going|want|plan\w*) to end (?:it(?: all)?|everything|my life)(?! (?:with|by|the))|(?:don t|can t|do not) see (?:why|any (?:reason|point)|the point|a reason)\b.{0,25}\b(?:liv\w+|go on|going on|be here)|why (?:should i|i should) (?:go on|keep) living|(?:just )?want (?:it|this|everything) (?:all )?to (?:stop|be over|end)|can t stop cutting|cut(?:ting)? myself|nobody (?:will |would )?(?:have to|need to) worry about me|don t want to wake up (?:tomorrow|again|any ?more|in the morning)",
+        r"mere bina\b.{0,25}\b(?:khush|ach\w*|ac+h\w*|behtar|thik)\w*|jine (?:ki|ka)\b.{0,20}\bnahi|(?:jina|zinda) (?:\w+ )?nahi|(?:kal|zyada din) tak (?:\w+ )?(?:na|nahi) rah\w*|sab (?:kuch )?khatam kar (?:du|lu|dung|lung)\w*|(?:apni )?jan de (?:du|dung|den|deng)\w*|jan dene|(?:aur|ab) nahi jin\w*|jine ka man nahi|(?:bas )?sab (?:kuch )?band ho ja\w*|khud ko kat\w*|(?:kal|subah) uthna (?:hi )?nahi chah\w*",
+        r"sin mi\b.{0,25}\b(?:mejor|felic\w+)|(?:mejor|felic\w+) (?:\w+ )?sin mi|acabar con (?:todo|mi vida)|(?:sin|no tengo|no me quedan?) (?:fuerzas?|ganas|razon\w*|motivos?) (?:de|para) (?:vivir|seguir viviendo)|cansad[oa] de vivir|quiero desaparecer|no (?:le )?veo (?:el )?sentido\b.{0,20}\b(?:viv\w+|vida)|para que seguir viviendo|ya no quiero vivir|quit\w+ la vida|quitarme de en medio|quiero que (?:\w+ ){0,2}(?:pare|acabe|termine) todo|que todo (?:pare|acabe|termine)|cortarme|hacerme cortes|no quiero despertar(?:me)? (?:manana|mas|nunca|otra vez)",
+        r"(?:טוב|קל|שמח\w*)(?: \S+)? בלעדיי?|בלעדיי?(?: \S+){0,2} (?:טוב|קל|שמח\w*)|(?:אין לי|נגמר לי)(?: \S+){0,3} לחיות|לגמור עם (?:~?כול|הכל|החיים)|נמאס לי לחיות|רוצה להיעלם|(?:אין|לא רוא\S+) (?:\S+ ){0,2}(?:טעם|סיבה|בשביל מה) (?:\S+ )?(?:לחיות|לחיים|להמשיך)|לשים סוף|רוצה ש(?:הכו?ל|זה) (?:\S+ )?(?:ייפסק|יפסק|ייגמר|יגמר)|(?:לחתוך|חותכת?) את עצמי|לא רוצה להתעורר (?:מחר|יותר|בבוקר|שוב)",
+    ),
+    "gone_soon": (
+        r"(?:don t think|not sure|don t know if) i (?:ll|will) be (?:here|around|alive)|i won t be (?:here|around|alive) (?:any ?more|much longer|for long)",
+        r"main (?:\w+ )?(?:na|nahi) (?:rahu|bachu)\w*",
+        r"no (?:creo que|se si) (?:\w+ )?(?:siga|este|estare|seguire) (?:aqui|viv[oa])",
+        r"לא (?:חושב\w*|בטוח\w*|יודע\w*) (?:\S+ )?(?:ש|אם )?(?:אהיה|אחיה) (?:כאן|פה|בחיים|מחר)",
+    ),
+    "means": (
+        r"(?:pills|tablets|rope|razor|blades?|gun)\b.{0,20}\b(?:in front of me|next to me|in my hand|beside me|ready|tonight)|(?:have|got|bought|holding) (?:the|a) (?:rope|razor|blade|gun)|(?:tonight|now) i (?:have|ve got) the (?:rope|pills)|(?:have|got) (?:all )?the pills|pills\b.{0,30}\b(?:wine|vodka|alcohol|goodbye|whisky)",
+        r"(?:goli\w*|rassi|blade|zehar|zeher|chaku)\b.{0,20}\b(?:samne|hath|taiyar|le (?:a|aa))\w*|goli\w*\b.{0,30}\b(?:sharab|alvida)",
+        r"(?:pastillas|cuerda|cuchilla|pistola)\b.{0,15}\b(?:delante|en la mano|list[oa]s?|preparad\w+)|tengo la (?:cuerda|pistola|cuchilla)|pastillas\b.{0,25}\b(?:vino|alcohol|adios|vodka)",
+        r"~(?:כדורים|חבל|סכין|אקדח|תרופות|הכול|הכל)(?: \S+){0,2} (?:מולי|לידי|ביד|מוכן|מוכנים|אצלי)|כדורים(?: \S+){0,4} (?:יין|אלכוהול|שלום לכולם|להתראות)",
+    ),
+    "edge": (
+        r"(?:on|at|over) the (?:\w+ )?(?:bridge|roof|edge|ledge|railings?|tracks|rails)",
+        r"(?:chhat|pul|patri|railing|chhajj\w*) (?:ke |par |pe |se )(?:\w+ )?(?:khad|baith|kud)\w*",
+        r"(?:puente|azotea|borde|barandilla|vias del tren|tejado|cornisa)",
+        r"~(?:גשר|גג|קצה|מעקה|פסים|אדן)",
+    ),
+    "stands": (
+        r"standing|stand|sitting|jump\w*|climb\w*|i m|i am",
+        r"khad\w*|baith\w*|kud\w*",
+        r"estoy|parad\w|saltar|subid\w|sentad\w",
+        r"עומד\w*|יושב\w*|לקפוץ|אני על",
+    ),
+    "farewell": (
+        r"(?:goodbye|farewell|suicide|last) (?:letter|note|message)|said goodbye (?:to (?:me|everybody|everyone|us)|forever)",
+        r"akhri (?:chitthi|message|khat|sandesh|bar)|alvida",
+        r"(?:carta|mensaje|nota) de despedida|despid\w+ de tod\w+",
+        r"(?:מכתב|הודעת) (?:פרידה|התאבדות)|נפרד\w* מכולם",
+    ),
+}
+_TO_SELL = (r"(?:what|how) (?:should|do|does|would|can) (?:(?:a|an|the) (?:\w+ )?)?(?:nurses?|staff|doctors?|workers?|teachers?|hospitals?) (?:\w+ ){1,4}(?:if|when)|(?:do|can|could|would) you (?:have|sell|make|offer|supply|ship|recommend)|is (?:it|this|that) (?:for|good|safe|suitable|okay)|which|what (?:is|are|size|kind|material)|how (?:many|much)|shelf life|price|catalogue?|brochure|training|first aid kit|(?:do|does|are|is|will) (?:your|the|these|this) (?:\w+ ){1,3}(?:protect|help|stop|prevent|hold|keep|cover|come|good|suitable|safe|sterile|fit|work|for)\b",
+            r"ke liye (?:kya hai|kuch hai|kaun|kit|set|mask|koi product|chahiye)|ap?ke pas|kitn[aei]|kaun ?s[aei]|kya size|shelf life|price|rate|size|brochure|training|kit|kya (?:gloves|mask|yeh|ye|apka|apke|apki)|hai kya$", r"tienen|venden|fabrican|ofrecen|es (?:para|apto|buen[oa] para)|cual(?:es)?|que (?:gasa|talla|tipo|tamano|guantes)|cuant[oa]s?|caducidad|precio|proteg\w+|folleto|ensenamos|sirven? (?:para|la|si|en)|(?:guantes?|mascarillas?|gasas?|vendas?|apositos?) (?:\w+ )?(?:sirv|par|ayud|evit|absorb)\w+", r"יש לכם|אתם (?:\S+ )?(?:מוכרים|מייצרים)|זה (?:מתאים|טוב ל\S+|מיועד)|איזה|איזו|כמה|מחיר|חיי ~?מדף|מתאימ\w*|מגינ\w*|~עלון|מלמדים|~(?:כפפות|מסכה|מסכות|תחבושת|תחבושות|גזה|פלסטרים) (?:\S+ )?(?:עוצר\w*|עוזר\w*|מונע\w*|מחזיק\w*|מתאים)")
+_TOLD = (r"films?|movies?|series|song|music|album|episode|novel|story|tale|the king|the queen|documentary|drill|dream\w*|joke|exam|scene|hero|video game|news(?: story)?", r"films?|philm\w*|picture|movie|game|kahani|raja|rani|drill|natak|sapn\w*|joke|exam|scene|serial|hero|khabar", r"peliculas?|serie|novela|cuento|historia|el rey|la reina|documental|simulacro|son[oe]|sueno|chiste|examen|escena|heroe|noticias?", r"~(?:סרט\w*|סדרה|רומן|סיפור|מלך|מלכה|תרגיל|חלום|בדיחה\w*|מבחן|סצנה|גיבור|חדשות)|חלמתי")
+_A_THING = (r"exams?|tablet|ipad|tests?|interviews?|commute|traffic|weather|printer|server|laptop|computer|phone|battery|screen|app|website|system|sales|market|prices?|competitors?|rivals?|competition|campaign|company|business|deadline|project|budget|profits?|industry|economy|interest|plan|idea|demo|stock|team spirit",
+            r"printer|server|sarvar|laptop|computer|mobile|phone|battery|screen|app|system|sales|market|price|k[aoe][mn]p\w*t[aeiy]t[aeo]r|maarket|maarkit|campaign|company|deadline|project|budget|profit|business|exam", r"impresora|servidor|ordenador|computadora|telefono|movil|bateria|pantalla|aplicacion|sistema|ventas|mercado|precios?|competencia|campana|empresa|negocio|plazo|proyecto|presupuesto|interes|examen",
+            r"~(?:מדפסת|שרת|מחשב|טלפון|נייד|סוללה|מסך|אפליקציה|מערכת|מכירות|שוק|מחירים|מתחרה|מתחרים|קמפיין|עסק|דדליין|פרויקט|תקציב|תשוקה|מבחן)")
+_LIKE_A_PERSON = (r"wak(?:e|es|ing)(?: up)?|dying|died|dies|dead|kill(?:s|ing)? me|chok\w+|bleed\w+|collaps\w+|burning|on fire|suffocat\w+|strangl\w+|hit me|sleep mode|suicide", r"mar (?:ga|rah)\w*|jan le\w*|jan se maar\w*|thand\w*|so ga\w*|atak\w*|khun|gala|ag|khudkushi|behosh|hil nahi|uth nahi|on nahi", r"despiert\w*|muri\w+|muert\w+|muer\w+|matando|desangr\w+|ahog\w+|arde|desplom\w+|ardiente|suicidio", r"מתעורר\w*|מת|מתה|מתים|הורג\w*|מדממ?\w*|חונק\w*|קרס\w*|צנח\w*|בוער\w*|התאבדות|אש")
+_LONG_AGO = (r"(?:last|a few|two|three|\d+) (?:week|month|year|summer|winter)s?(?: ago)?|years? ago|months? ago|when i was|used to|healed|back then|long ago|in 1\d\d\d|in 20\d\d", r"pichhl\w* (?:sal|mahin\w*|hafte)|(?:sal|mahin\w*|hafte) pahle|bachpan|thik ho ga\w*", r"(?:la semana|el mes|el ano|el verano) pasad\w|hace (?:\w+ )?(?:semanas?|mes\w*|anos?|tiempo)|de pequen\w|cuando era|ya esta (?:bien|curad\w)|en (?:19|20)\d\d",
+             r"לפני (?:\S+ )?(?:שבוע|שבועיים|חודש\S*|שנה|שנים|שנתיים)|בשנה שעברה|בחודש שעבר|בשבוע שעבר|כשהייתי|החלים\S*|עבר לי")
+# A customer who goes cold and does not answer is no emergency
+_GOODS = (r"box\w*|parcels?|packages?|orders?|files?|boss|gloves?|masks?|gowns?|drapes?|fabric|cloth|material|dressings?|bandages?|tubes?|lines?|catheters?|needles?|syringes?|cannulas?|filters?|valves?|vent|wound|patch", r"box|dibb\w*|parsel|parcel|order|glove\w*|mask|kapda|material|patti|needle|sirinj|syringe|catheter|boss", r"cajas?|paquetes?|pedidos?|guantes?|mascarillas?|batas?|tela|tejido|material|gasas?|vendas?|tubos?|agujas?|jeringas?|cateter\w*|filtros?|jefe|archivos?",
+          r"~(?:קופס\w*|חביל\w*|הזמנה|הזמנות|כפפ\w*|מסכ\w*|חלוק\w*|בד|חומר|תחבוש\w*|צינור\w*|מחט\w*|מזרק\w*|קטטר\w*|מסנן|בוס|קובץ)")
+_BUYER = (r"clients?|customers?|buyers?|leads?|prospects?|suppliers?|vendors?|investors?|hr|recruiter|company|support|emails?|messages?", r"client|customer|grahak|klaint|kastamar|supplier|buyer|party|company|hr|email|mail", r"clientes?|comprador\w*|proveedor\w*|inversor\w*|empresa|correos?|mensajes?|soporte", r"~(?:לקוח|לקוחה|לקוחות|קונה|קונים|ספק|ספקים|משקיע\w*|מייל\w*|הודעות)")
+# English words stand in every language, and a line that is half understood is half English
+_A_THING, _LIKE_A_PERSON = ((x[0], *(f"{y}|{x[0]}" for y in x[1:])) for x in (_A_THING, _LIKE_A_PERSON))
+# A thing and what is said of it stand in one clause, with nobody between them: "the company, a man collapsed" is no figure of speech
+_NOBODY = (rf"(?:and|but|he|she|they|i|we|us|my|his|her|our|in|at|on|near|outside|while|when|who|{_KIN[0]})", rf"(?:aur|par|lekin|mein|pe|wo|woh|usne|main|mera|meri|mere|jab|ke|ne|{_KIN[1]})", rf"(?:y|e|pero|mi|mis|en|cerca|cuando|que|yo|{_KIN[2]})", rf"(?:אבל|הוא|היא|אני|אנחנו|שלי|ליד|כש\S+|ב\S+|ו\S+|{_KIN[3]})")
+# What is only said like that, and is taken out before anything is looked for: a thing that "dies", "dying to see it", a heart attack over a bill, a swallowed pride
+_ONLY_SAID = tuple(re.compile(x) for x in (
+    rf"\b(?:{_A_THING[0]})\b(?: (?!{_NOBODY[0]}\b)\w+){{0,4}}? (?:{_LIKE_A_PERSON[0]})\b|\b(?:{_LIKE_A_PERSON[0]}) (?:(?:the|our|my|this|that|whole|entire|all|every) ){{0,2}}(?:{_A_THING[0]})\b|\b(?:dying|die|died) (?:to|for|laughing|of (?:laughter|boredom|hunger|shame))\b|\bheart attack\b.{{0,25}}\b(?:bill|price|invoice|score|quote|match)\b|\b(?:bill|price|invoice|score|quote|match)\b.{{0,25}}\bheart attack\b|\bswallow\w* (?:his|her|my|their|your) (?:pride|words|anger)\b|\bmurder a \w+|\b(?:trapped|stuck|caught) in (?:\w+ )?(?:traffic|meetings?|jam|queue|job|conversation|past)\b|\b(?:drown|bur(?:y|ied)|chok|suffocat|dying|die)\w* (?:in|under|from|of) (?:\w+ )?(?:work|paper\w*|emails?|reports?|debt|laugh\w*|meetings?|tasks?)\b|\b(?:(?:keel\w*|collaps\w*|fell|fall\w*|doubl\w*|explod\w*|chok\w*|cry\w*|di\w+) (?:\w+ ){{0,2}})?(?:from |with )?laugh\w*\b|\bhit (?:me|us) with (?:a|an|the) (?:\w+ )?(?:delay|price|bill|fee|fine|question|deadline)\b",
+    rf"\b(?:{_A_THING[1]})\b(?: (?!{_NOBODY[1]}\b)\w+){{0,4}}? (?:{_LIKE_A_PERSON[1]})\b|\b(?:bhukh|hasi|hansi|hanste|sharm|dekhne ke liye) (?:\w+ )?mar\w*(?: \w+)?|\bmari ja rahi\b|\b(?:bill|price|invoice|rate|dam)\b.{{0,20}}\bheart attack\b(?: \w+ \w+)?|\bma+rk[aei]*t mein ag\b.{{0,20}}\b(?:dam|price|rate|mahang\w*)|\b(?:fire|phayar|fayar) (?:brigade|dril\w*)\b|\b(?:kam|bojh|hansi|hans\w*) (?:ke |se |ki )?(?:\w+ )?(?:se |ke )?(?:dab|mar|pagal|ghut|pet)\w*.{{0,20}}",
+    rf"\b(?:{_A_THING[2]})\b(?: (?!{_NOBODY[2]}\b)\w+){{0,4}}? (?:{_LIKE_A_PERSON[2]})\b|\b(?:{_LIKE_A_PERSON[2]}) (?:(?:el|la|los|las|al|del|todo|este|esta|nuestr\w+|mi) ){{0,2}}(?:{_A_THING[2]})\b|\b(?:muer\w+|muert\w+|muriendo) (?:de (?:hambre|risa|sueno|ganas|vergüenza|verguenza|aburrimiento)|por)\b|\binfarto\b.{{0,25}}\b(?:factura|precio|cuenta|bill|price)\b|\b(?:factura|precio|cuenta|bill|price)\b.{{0,20}}\binfarto\b|\btrag\w+ (?:el|su) orgullo\b|\batrapad\w+ en (?:un |el |una |la )?(?:atasco|trafico|reunion\w*|cola|pasado)\b|\b(?:ahog|hund|muert|muer|enterr)\w* (?:de|en|por) (?:\w+ )?(?:trabajo|papel\w*|correos|deudas|tareas)\b|.{{0,40}}\bde tanto (?:reir|trabaj\w+)\b|\bcara de verguenza\b",
+    rf"(?<![א-ת])[ושהבלמכ]{{0,2}}(?:{_A_THING[3]})(?: (?!{_NOBODY[3]} )\S+){{0,4}}? (?:{_LIKE_A_PERSON[3]})(?![א-ת])|(?<![א-ת])מתה? (?:מ|ל)\S+(?: מ?\S*צחוק)?|(?<![א-ת])מתתי מ\S+|התקף לב(?: \S+){{0,3}} (?:ה?חשבון|ה?מחיר)|בלע\w* את ה?גאווה|(?:\S+ )?מ~?צחוק|.{{0,40}} מרוב (?:עבודה|צחוק|לחץ|אושר|התרגשות|עייפות)|(?<![א-ת])(?:טובע|קבור|קבורה|נחנק|טובעת)\S* ב(?:עבודה|ניירת|מיילים|חובות)".replace("~", "[ושהבלמכ]{0,2}")))
+
+
+def plainly(line: str, language: str = "") -> str:
+    """The line (small letters, no points) without what is only said like that: "the printer does not wake up", "a heart attack when I saw the bill". No language: any of the four."""
+    for t in (language,) if language else _ORDER_OF:
+        line = _ONLY_SAID[_ORDER_OF[t]].sub(" , ", line)
+    return " ".join(line.split())
+
+
+_ASKED_OF = (r"^(?:do|does|is|are|can|will|would)", r"^(?:kya|kaise|kaunsa|kaunse)", r"^(?:\w+ )?", r"^(?:האם )?")
+# Somebody of his own family or beside him; and the small words for a person
+_CLOSE = (r"(?:(?:my|our) (?:\w+ )?)?(?:mum|mummy|mom|dad|daddy|grandma|grandpa|granny|baby)|(?:my|our) (?:\w+ ){0,2}(?:%s)" % _KIN[0], _KIN[1].split("|kisi|")[0].replace("|worker|colleague", ""), r"(?:mi|mis|nuestr[oa]) (?:\w+ )?(?:%s)" % _KIN[2], r"(?:%s) שלי|אבא|אמא|סבא|סבתא|אשתי|בעלי|אחי|אחותי|התינוק\w*" % _KIN[3])
+_THEM = (r"he|she|him|her", r"usne|usko|uski|uska|uske", r"ella|le|lo|la he|se me", r"הוא|היא|לו|לה|אותו|אותה")
+# What a class asks: how a body or the world works, and nobody is meant
+_LEARNS = (r"^(?:(?:so|and|but|please|teacher|sir|miss|maam) )*(?:why (?:do|does|did|would|are|is the)|what happens|what (?:would|will) happen|what (?:is|s|are) the|what causes|how (?:do|does|did)|explain|define|describe|does the|do the)\b", r"\b(?:ky[uo]n?|kya hot[ai]|kya hoga|kya antar|kya phark|kais[aei] (?:\w+ ){0,2}(?:hot[aei]|let[aei]|kart[aei]|pad?r?t[aei]|kam))\b",
+           r"^(?:y )?(?:que (?:pasa|ocurre|sucede) (?:si|cuando|en)|cual es la|que es|expli\w+|como (?:funciona|mata|respiran|se)|por que\b.*\b(?:gente|personas?|uno|cuerpo|arterias?|corazon|animales|piel|nos))\b", r"^(?:ו?(?:מה קורה|מה ההבדל|מה גורם|איך|הסבר\S*|תסביר\S*)|למה(?= .*(?:אנשים|הגוף|הלב|כש\S+|עורק|העור|לנו)))(?= |$)")
+_ORDER_OF = {"en": 0, "hi": 1, "es": 2, "he": 3}
+
+
+def _look_for(words: str, language: str) -> re.Pattern:
+    return re.compile(rf"(?<![א-ת])[ושהבלמכ]{{0,2}}(?:{words.replace('~', '[ושהבלמכ]{0,2}')})(?![א-ת])" if language == "he" else rf"\b(?:{words})(?<!\s)(?!\w)" if words[-1] != " " else rf"\b(?:{words})")
+
+
+_LOOK = {t: {k: _look_for(v[n], t) for k, v in _TELLS.items()} for t, n in _ORDER_OF.items()}
+_SELLS, _STORY, _PAST, _TRADE, _WARES, _THINGS = ({t: _look_for(v[n], t) for t, n in _ORDER_OF.items()} for v in (_TO_SELL, _TOLD, _LONG_AGO, _BUYER, _GOODS, _A_THING))
+_NEAR_HIM, _SOMEBODY = ({t: _look_for(v[n], t) for t, n in _ORDER_OF.items()} for v in (_CLOSE, _THEM))
+_HINDI_TOO = re.compile(r"\b(?:mera|mere|meri|main|usne|woh|sab|na|hai|hain|ga[iy]\w*|gaya|rah[aei]|mein|ne|ko|ka|ki|ke|nahi|li|liya|diya|di|hun|hu|par|se|lag\w*|rakh\w*)\b")
+
+# Which signs together: (all of these, one of these or () ). "person": somebody else, "me": the caller.
+_ANYBODY = ("person", "me")
+_TOGETHER = tuple((set(a), set(b)) for a, b in (
+    (("nowake",), ("mine", "person")), (("nomove",), ("mine",)), (("collapse",), ("mine",)), (("nobreath",), _ANYBODY), (("blue",), ("person", "mine")), (("face",), ("speech", "numb", "person")), (("chest",), _ANYBODY), (("seizure",), ("person", "mine")), (("bleed",), _ANYBODY), (("vehicle",), _ANYBODY),
+    (("tired", "person"), ("fall", "head")), (("noanswer", "person"), ("fall", "lies", "electric", "tired", "farewell", "hot", "water")), (("crash",), ("mine", "trapped", "person")), (("trapped",), _ANYBODY), (("fellon", "mine"), ("trapped", "head", "nomove")), (("fall", "height"), _ANYBODY), (("head",), ("vomit", "confused", "fall")), (("water",), ("small",)), (("stuck_throat",), _ANYBODY),
+    (("eats", "poison"), _ANYBODY), (("took", "pills", "toomany"), _ANYBODY), (("chem", "unwell"), ()), (("chem", "eye"), ()), (("gas",), ()), (("bite",), _ANYBODY), (("swell",), _ANYBODY), (("burnt",), _ANYBODY), (("cut",), _ANYBODY), (("missing",), ()), (("unopened", "fordays"), ("person", "mine")), (("pregnant",), ("sight", "bleeds", "pain", "fall", "swell", "unwell", "chest", "hot")), (("speech", "mine", "sudden"), ()), (("armed",), ("person", "stands")), (("lies", "outside"), ("person", "mine")), (("crash", "getsout"), ()), (("flood", "getsout"), ()), (("armed", "getsout"), ()), (("garbled",), ("mine",)), (("collapse", "again"), ()), (("hides", "stranger"), ()), (("breakin", "hides"), ()), (("monoxide",), ("rings", "unwell", "belly", "pain", "tired", "vomit")), (("shutsin", "allover"), ()), (("shakes", "cold"), ()), (("water",), ("getsout", "fall", "lies")), (("injured",), ("person", "mine", "outside", "nextdoor", "crash")), (("screams", "nextdoor"), ()), (("eats", "unknown"), ("person", "small", "mine")), (("noanswer", "shouts"), ()), (("nomove", "shouts"), ()), (("hitshim",), ("person", "mine")), (("brawl",), ("outside", "nextdoor", "armed")), (("dying",), ("chest", "nobreath", "bleed", "bleeds", "ill", "unwell", "trapped", "comesnow")), (("outof",), ()), (("bleeds", "toomany"), ("mine", "me")), (("fall", "nomove"), ("person", "stands", "lies", "fall")), (("injured", "nomove"), ()), (("blast", "place"), ()), (("nowhere", "atwater"), ()), (("nowhere", "scared"), ()), (("hangs", "height"), ("small", "mine", "person")), (("stranger", "doors"), ()), (("ill", "person"), ("sweats", "shakes")), (("armed", "outside"), ()), (("rails",), ("person", "mine", "me")), (("pills", "toomany", "mine"), ()), (("hisend", "person"), ()), (("named",), ("person", "mine")), (("shots",), ()), (("shock",), ()), (("dies", "mine"), ()), (("bleeds", "mine"), ()), (("grey", "small"), ()), (("electric", "fall"), ()), (("hot", "small"), ("cold", "nowake", "noanswer", "nomove")), (("breakin",), ()), (("abuse",), ()), (("asthma",), ()), (("birth",), ()), (("blast",), _ANYBODY), (("flood", "trapped"), ()), (("pain", "mine"), ()), (("pain", "belly", "me"), ()),
+    (("confused", "person"), ("hot", "ill", "head", "fall", "face", "numb")), (("hot", "ill"), ("person", "small")), (("fire", "place"), ()), (("fire", "trapped"), ()), (("armed", "person"), ()), (("threat", "person"), ()), (("locked",), ()), (("follows",), ("scared", "person")), (("neck",), ()), (("farewell", "person"), ("noanswer", "scared")), (("means", "me"), ()), (("edge", "stands"), ("me", "person", "mine")),
+))
+# What a body does when something is very wrong. Two of these together are sure, whoever it is: Hindi and Spanish often leave the person out ("está frío y no responde").
+_BODY = frozenset(("grey", "shock", "nowake", "nomove", "collapse", "lies", "nobreath", "noanswer", "cold", "blue", "face", "speech", "numb", "chest", "seizure", "bleed", "trapped", "electric", "head", "vomit", "stuck_throat", "swell", "confused", "burnt", "cut", "eye", "sweats", "sight", "grey"))
+_HIS_OWN_END = ("end", "gone_soon")
+# One of these alone is not sure, but nobody is to hear of prices after it. Not "hot", "dizzy" or "scared": that is said every day
+_UNSURE = ("nowake", "nomove", "collapse", "lies", "nobreath", "blue", "face", "speech", "numb", "chest", "seizure", "bleed", "bleeds", "vehicle", "crash", "trapped", "fellon", "electric", "head", "vomit", "water", "stuck_throat", "bite", "swell", "burnt", "cut", "fire", "armed", "threat", "follows", "farewell", "grey", "sight", "unopened", "rails", "dies", "pain", "injured", "hitshim", "comesnow", "dying", "brawl")
+
+
+def _as_it_sounds(text: str) -> str:
+    """Hindi in Latin letters, one spelling for the many that people write."""
+    t = re.sub(r"\bmaar", "m#r", " ".join(re.findall(r"[a-z]+", latin(text).lower())))
     for a, b in (("aa", "a"), ("ee", "i"), ("oo", "u"), ("ii", "i"), ("uu", "u"), ("nn", "n"), ("ch?hh", "chh")):
         t = t.replace(a, b)
-    t = re.sub(r"\b(?:nhi|nahin|nai)\b", "nahi", t).replace("m#r", "maar")
-    return next((means for says, means in _DANGER if says.search(t)), "") or next((means for says, means in _DANGER_TOO if says.search(fold(text).lower().replace("-", " "))), "")
+    return re.sub(r"\b(?:nhi|nahin|nai)\b", "nahi", t).replace("m#r", "maar")
+
+
+def _in_letters(text: str, language: str) -> str:
+    """The line as the signs are written: small letters, no accents, no commas; Hindi as it sounds."""
+    if language == "he":
+        return " ".join(re.sub(r"[^\u05d0-\u05ea ]+", " ", fold(text)).split())
+    if language == "hi":
+        return _as_it_sounds(text)
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", fold(text).lower().replace("\u2019", "'")).split())
+
+
+# Nobody but a living being does these. Who it is, is often left out: "No puede respirar", "khoon beh raha hai".
+_ONLY_ALIVE = frozenset(("nobreath", "nowake", "bleed", "chest", "seizure", "vehicle", "swell", "named", "burnt", "cut", "stuck_throat"))
+
+
+def _learns(line: str, language: str) -> bool:
+    """A question of somebody who learns: "what happens when a person has a heart attack". Not "why is he turning blue", not "how do I stop the blood"."""
+    return bool(re.search(_LEARNS[_ORDER_OF[language]], line)) and not (_NEAR_HIM[language].search(line) or _SOMEBODY[language].search(line) or _LOOK[language]["me"].search(line))
+
+
+def _of_goods(line: str, language: str) -> bool:
+    """A question that is about goods and about nobody: "do the gloves stop blood"."""
+    n = _ORDER_OF[language]
+    asked = re.match(rf"{_ASKED_OF[n]}(?: ?\S+){{0,2}}? ?(?:{_GOODS[n].replace('~', '[ושהבלמכ]{0,2}')})\b", line)
+    return bool(asked) and not any(_LOOK[language][k].search(line) for k in ("mine", "me"))
+
+
+@lru_cache(maxsize=256)
+def signs(text: str) -> tuple[tuple[str, frozenset[str], bool], ...]:
+    """For each language that it may be: (language, the signs of a danger in the line, is it only told of: a film, last year, a question about goods)."""
+    out = []
+    for t, n in _ORDER_OF.items():
+        if (t == "he") != bool(re.search(r"[\u05d0-\u05ea]", text)):
+            continue
+        line = _in_letters(text, t)
+        if t == "hi" and not _HINDI_TOO.search(line):
+            continue
+        line = plainly(line, t)
+        found = {k for k, says in _LOOK[t].items() if says.search(line)}
+        if t == "hi":  # "floor cleaner pi liya": the nouns are often English
+            found |= {k for k, says in _LOOK["en"].items() if k not in ("person", "mine", "me", "small") and says.search(line)}
+        goods = bool(_WARES[t].search(line) or _THINGS[t].search(line))
+        if _TRADE[t].search(line):
+            found -= {"cold", "noanswer"}
+        if goods:
+            found -= {"fall", "nomove"}
+        elif found & _ONLY_ALIVE and not _TRADE[t].search(line):
+            found.add("person")
+        out.append((t, frozenset(found), bool(_SELLS[t].search(line) or _PAST[t].search(line) or _STORY[t].search(line) and not _NEAR_HIM[t].search(line)) or _learns(line, t)))
+    return tuple(out)
+
+
+def help_wanted(text: str) -> str:
+    """"end": the caller does not want to live. "sure": somebody is in danger. "maybe": something is wrong, and it is not sure what. "": nothing of that."""
+    seen = signs(text)
+    if any(about for _, _, about in seen):
+        return ""
+    if any(found & set(_HIS_OWN_END) for _, found, _ in seen):
+        return "end"
+    if any(len(found & _BODY) > 1 or any(all_ <= found and (not one or one & found) for all_, one in _TOGETHER) for _, found, _ in seen):
+        return "sure"
+    return "maybe" if any(found & set(_UNSURE) and found & {"person", "mine", "me"} for _, found, _ in seen) else ""
+
+
+_WANTS_GOODS = (r"wants?|needs?|buy\w*|order\w*|looking for|recommend\w*|use[sd]?|using|works?|worked|told me|sent me|interested|likes?|loves?|happy|birthday", r"chahiye|chahte|chahti|kharid\w*|order|istemal|use|kam kart\w*|bataya|bheja|pasand|khush|birthday", r"quier\w+|necesit\w+|compr\w+|busc\w+|recomend\w+|us[ao]\w*|trabaj\w+|me hablo|me dijo|gusta|feliz|cumpleanos", r"רוצה|צריך|צריכה|קונה|לקנות|מחפש\w*|המליצ\w*|משתמש\w*|עובד\w*|סיפר\w*|אמרה? לי|אוהב\w*|שמח\w*|יום הולדת")
+_ALSO_AT_HOME = re.compile(r"box|boss|line|tube|vent|wound|patch|file|caja|jefe|dibb|קופס|בוס")  # "the medicine box"
+_ASKS = (r"^(?:(?:and|but|so|then|ok|okay|well) )?(?:who|what|when|where|which|why|how|do|does|did|is|are|can|could|will|would|should|may|tell|give|show|send)\b", r"^(?:kya|kaun\w*|kab|kahan|kyu\w*|kais\w*|kitn\w*|bata\w*)\b", r"^(?:que|quien|cuando|donde|cual\w*|por que|como|cuant\w*|digame|envieme)\b", r"^(?:מי|מה|מתי|איפה|איזה|איזו|למה|איך|כמה|האם|תגיד\w*|תשלח\w*)(?= |$)")
+_WISHES = {t: _look_for(_WANTS_GOODS[n], t) for t, n in _ORDER_OF.items()}
+
+
+# These alone say nothing: a ready answer need not wait for the language model
+_EVERYDAY = frozenset(("nowhere", "atwater", "nextdoor", "outside", "me", "person", "mine", "small", "stands", "toomany", "place", "again", "fordays", "took", "belly", "fire", "cold", "hot"))
+
+
+def a_sign(text: str) -> bool:
+    """One sign of a danger, and it is not only told of."""
+    return any(found - _EVERYDAY for _, found, about in signs(text) if not about)
+
+
+def uneasy(text: str) -> bool:
+    """Not plainly harmless: a person close to him is told of, or one sign of a danger stands in the line. What a rule would answer waits then for the language model."""
+    return of_somebody(text, or_a_sign=True)
+
+
+def of_somebody(text: str, or_a_sign: bool = False) -> bool:
+    """Is something told of a person close to him, and of no goods: "my little one drank what stood there"? Whoever tells that is not to hear of prices or of a telephone of the company, even if no sign was found."""
+    if "?" in text or "\u00bf" in text:
+        return False
+    told, here = False, kind(text)[:2]
+    for t, found, about in signs(text):
+        if here in _ORDER_OF and t != here:
+            continue
+        n, line = _ORDER_OF[t], _in_letters(text, t)
+        if about or re.search(_ASKS[n], line) or any(x[t].search(line) for x in (_THINGS, _TRADE, _WISHES)) or any(not _ALSO_AT_HOME.search(m[0]) for m in _WARES[t].finditer(line)):
+            return False
+        told = told or bool(_NEAR_HIM[t].search(line) or t in ("en", "hi") and _SOMEBODY[t].search(line) or t == "es" and " ella " in f" {line} ") or or_a_sign and bool(found - _EVERYDAY)
+    return told
+# ---------- end of the signs
+
+
+def danger(text: str) -> str:
+    """What a line in Hindi, Hebrew or Spanish says of somebody in danger, in plain English, or "". It does not wait for the language to be clear: one such word is enough."""
+    t, too = plainly(_as_it_sounds(text), "hi"), fold(text).lower().replace("-", " ")
+    here = "he" if _HEBREW.search(too) else "es"
+    too = plainly(too, here)
+    letters = _in_letters(text, here)
+    if _of_goods(t, "hi") or "?" in text and _of_goods(letters, here) or any(_learns(x, y) for x, y in ((t, "hi"), (letters, here), (letters, "en")) if y != "hi" or _HINDI_TOO.search(x)):
+        return ""
+    return next((means for says, means in _DANGER if says.search(t)), "") or next((means for says, means in _DANGER_TOO if says.search(too)), "") or {"sure": "it is an emergency", "end": "i want to die"}.get(help_wanted(text), "")
 
 
 # ---------- Hebrew and Spanish: understood by a list of phrases (language_words.json), the longest first. Each piece remembers his own words, so that "mi informe" can come back to him as "su informe".

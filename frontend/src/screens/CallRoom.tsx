@@ -8,7 +8,10 @@ import { PreviewSession } from "../session/previewSession";
 import { liveMediaLabel } from "../session/callMediaLabel";
 import { localQaEnabled, QA_MAX_TURNS, qaReport, qaSample, type QASample } from "../session/qaMetrics";
 import type { AnswerTable } from "../session/answerTable";
-import type { AvatarSession, CallState, ReplyState, ReplyStatus, SalesSource, TurnMetrics } from "../session/types";
+import type { AvatarSession, CallState, ReplyState, ReplyStatus, SalesSource, Tongue, TurnMetrics } from "../session/types";
+import { Said, Tell } from "../visit/Tell";
+import { noVideoLine, readyLine } from "../visit/visit";
+import { follows, looks, pageIn, say } from "../visit/words";
 import type { CallPrefs } from "./PreCall";
 
 // Reviewed first-party pages behind each Sales fact card. Never a URL from the model or the transcript.
@@ -67,6 +70,12 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
   const [session, setSession] = useState<AvatarSession | null>(null);
   const sessionRef = useRef<AvatarSession | null>(null);
   const [state, setState] = useState<CallState>("idle");
+  const [tongue, setTongue] = useState<Tongue>("en"); // of his last answer: what somebody who talks sees here follows it; what is for testers stays English
+  const t = (english: string) => say(tongue, english, avatar.name), tell = (english: string) => <Tell tongue={tongue} name={avatar.name}>{english}</Tell>;
+  const mine = tongue === "en" ? {} : { lang: looks(tongue, "").lang }; // for the names of buttons
+  const [yours, setYours] = useState<Tongue | undefined>(); // the language of the caller's own line
+  const spoken = useRef<Tongue | undefined>(undefined);
+  const [written, setWritten] = useState(false);
   const [endReason, setEndReason] = useState<string | undefined>();
   const [micStream, setMicStream] = useState<MediaStream | null>(null);
   const [micOn, setMicOn] = useState(prefs.useMicrophone);
@@ -130,10 +139,13 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
       } else if (e.type === "caption") {
         if (e.speaker === "user") {
           setUserLine(e.text);
+          setYours((spoken.current = e.lang));
           setAvatarLine("");
           setSalesSource(undefined);
         } else {
           setAvatarLine(e.text);
+          if (e.lang && follows(e.lang, spoken.current)) setTongue(e.lang);
+          setWritten(!!e.written);
           setSalesSource(e.salesSource);
           const topic = e.salesSource;
           if (topic) setTopics((t) => (t.includes(topic) ? t : [...t, topic]));
@@ -349,32 +361,32 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
         <div className="uav-room__backdrop" aria-hidden="true">
           <Portrait avatar={avatar} className="uav-room__backdrop-img" alt="" />
         </div>
-        <section className="uav-ended">
+        <section className="uav-ended" {...pageIn(tongue)}>
           <div className="uav-ended__avatar">
             <Portrait avatar={avatar} className="uav-ended__portrait" />
           </div>
           <h1 id="ended-title" className="uav-ended__title">
-            Call ended
+            {t("Call ended")}
           </h1>
-          <p className="uav-ended__reason">{endReason ?? "The call has finished."}</p>
+          <p className="uav-ended__reason">{t(endReason ?? "The call has finished.")}</p>
           <dl className="uav-ended__summary">
             <div>
-              <dt>With</dt>
+              <dt>{t("With")}</dt>
               <dd>{avatar.name}</dd>
             </div>
             <div>
-              <dt>Duration</dt>
+              <dt>{t("Duration")}</dt>
               <dd>
                 {mm}:{ss}
               </dd>
             </div>
             <div>
-              <dt>Mode</dt>
-              <dd>{modeLabel ?? "Live"}</dd>
+              <dt>{t("Mode")}</dt>
+              <dd>{t(modeLabel ?? "Live")}</dd>
             </div>
             {topics.some((t) => t !== "UBOSS contact") && (
               <div>
-                <dt>Topics</dt>
+                <dt>{t("Topics")}</dt>
                 <dd>
                   {topics.filter((t) => t !== "UBOSS contact").map((t, i) => (
                     <Fragment key={t}>
@@ -388,20 +400,20 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
             )}
           </dl>
           <p className="uav-ended__media" role="status">
-            <Icon name="check" size={18} /> Your microphone and camera are off.
+            <Icon name="check" size={18} /> {t("Your microphone and camera are off.")}
           </p>
           <div className="uav-ended__actions">
             <button type="button" className="uav-btn uav-btn--primary uav-btn--lg" onClick={onRejoin}>
-              Call {avatar.name} again
+              {t(`Call ${avatar.name} again`)}
             </button>
             {topics.length > 0 && (
               <a className="uav-btn uav-btn--on-dark uav-btn--lg" href={SALES_SOURCE_URL["UBOSS contact"]}
                 target="_blank" rel="noopener noreferrer">
-                Contact the UBOSS team
+                {t("Contact the UBOSS team")}
               </a>
             )}
             <button type="button" className="uav-btn uav-btn--on-dark uav-btn--lg" onClick={onLeave}>
-              Back to avatars
+              {t("Back to avatars")}
             </button>
             {qaEnabled && qaTurns.length > 0 && (
               <button type="button" className="uav-btn uav-btn--on-dark uav-btn--lg" onClick={() => saveTimings(qaTurns, avatar.id)}>
@@ -415,7 +427,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
   }
 
   return (
-    <main className={`uav-call uav-room ${stateClass}`} aria-label={`Call with ${avatar.name}`} data-state={state}>
+    <main className={`uav-call uav-room ${stateClass}`} aria-label={t(`Call with ${avatar.name}`)} data-state={state} data-tongue={tongue === "en" ? undefined : tongue}>
       <div className="uav-call__stage" ref={stageRef} tabIndex={-1}>
         <div className="uav-room__backdrop" aria-hidden="true">
           <Portrait avatar={avatar} className="uav-room__backdrop-img" alt="" />
@@ -425,7 +437,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
           <Brand tone="light" />
           <div className="uav-room__title">
             <span className={`uav-dot uav-dot--${state}`} aria-hidden="true" />
-            <span className="uav-room__title-text">Call with {avatar.name}</span>
+            <span className="uav-room__title-text">{tell(`Call with ${avatar.name}`)}</span>
             <span className="uav-call__timer" aria-label={`Call time ${mm} minutes ${ss} seconds`}>
               {mm}:{ss}
             </span>
@@ -442,7 +454,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
                       : actualLiveMedia?.detail ?? "Spoken conversation with a stock voice; still portrait"
                 }
               >
-                {modeLabel}
+                {tell(modeLabel)}
               </span>
             )}
           </div>
@@ -464,9 +476,9 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
               {prefs.localVideoRehearsal
                 ? `Rehearsal: ${avatar.name} still photo. Inset tests streaming. `
                 : actualLiveMedia
-                ? `${actualLiveMedia.detail} `
+                ? <>{tell(actualLiveMedia.detail)}{" "}</>
                 : `${modeLabel}: ${avatar.name} is a still portrait. `}
-              You'll hear a stock AI voice, not {avatar.name}'s own. Use headphones to avoid echo.
+              {tell(`You'll hear a stock AI voice, not ${avatar.name}'s own. Use headphones to avoid echo.`)}
             </span>
           </p>
         )}
@@ -496,7 +508,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
           )}
           {liveAvatar && !prefs.localVideoRehearsal && (
             <span className={`uav-room__video-tag ${liveAvatar.label ? "uav-room__video-tag--fixture" : ""}`}>
-              {prefs.localVideoRehearsal ? "TEST GRAPHIC: no rendered avatar" : liveAvatar.renderer + " · AI-generated" + (liveAvatar.label ? " · " + liveAvatar.label : "")}
+              {prefs.localVideoRehearsal ? "TEST GRAPHIC: no rendered avatar" : liveAvatar.renderer + " · " + t("AI-generated") + (liveAvatar.label ? " · " + liveAvatar.label : "")}
             </span>
           )}
           {liveStatus && liveStatus.state !== "failed" && (
@@ -504,31 +516,31 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
                  data-state={liveStatus.state}>
               <span className="uav-room__live-spinner" aria-hidden="true" />
               <span>
-                {liveStatus.message}
-                {liveStatus.etaS ? ` Up to ${Math.max(1, Math.round(liveStatus.etaS / 60))} min.` : ""}
+                {tongue === "en" ? liveStatus.message : tell(readyLine(avatar.name, liveStatus.etaS))}
+                {tongue === "en" && liveStatus.etaS ? ` Up to ${Math.max(1, Math.round(liveStatus.etaS / 60))} min.` : ""}
               </span>
               <span className="uav-room__live-steps" aria-hidden="true">
                 {["allocating", "loading", "connecting"].map((s) => (
                   <i key={s} className={s === liveStatus.state ? "is-on" : ""} />
                 ))}
               </span>
-              <button type="button" className="uav-room__live-btn" onClick={endCall}>Cancel</button>
+              <button type="button" className="uav-room__live-btn" onClick={endCall}>{t("Cancel")}</button>
             </div>
           )}
           {liveStatus && liveStatus.state === "failed" && (
             <div className="uav-room__live-status uav-room__live-status--failed" role="alert"
                  data-testid="live-status" data-state="failed" data-code={liveStatus.code ?? ""}>
               <span>
-                {liveStatus.message}
+                {tongue === "en" ? liveStatus.message : tell(noVideoLine(avatar.name, liveStatus.code))}
                 {liveStatus.requestId ? <small> Ref {liveStatus.requestId}</small> : null}
               </span>
               <span className="uav-room__live-actions">
                 <button type="button" className="uav-room__live-btn" data-testid="live-retry"
-                        onClick={() => sessionRef.current?.retryLive?.()}>Retry video</button>
+                        onClick={() => sessionRef.current?.retryLive?.()}>{t("Retry video")}</button>
                 <button type="button" className="uav-room__live-btn" data-testid="live-voice-only"
-                        onClick={() => sessionRef.current?.voiceOnly?.()}>Use voice only</button>
+                        onClick={() => sessionRef.current?.voiceOnly?.()}>{t("Use voice only")}</button>
                 <button type="button" className="uav-room__live-btn uav-room__live-btn--end" onClick={endCall}>
-                  End call
+                  {t("End call")}
                 </button>
               </span>
             </div>
@@ -587,7 +599,7 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
             )}
             <span>
               {avatar.name} ·{" "}
-              {videoReplies && state === "thinking" && replyStatus ? replyTitle(replyStatus).replace("…", "") : STATE_TEXT[state]}
+              {videoReplies && state === "thinking" && replyStatus ? replyTitle(replyStatus).replace("…", "") : tell(STATE_TEXT[state])}
             </span>
             {simulated && <span className="uav-call__state-tag">simulated</span>}
           </div>
@@ -596,9 +608,9 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
             <div className="uav-room__overlay">
               <span className="uav-spinner" aria-hidden="true" />
               <p className="uav-room__overlay-title">
-                {state === "reconnecting" ? "Connection interrupted" : `Connecting to ${avatar.name}`}
+                {tell(state === "reconnecting" ? "Connection interrupted" : `Connecting to ${avatar.name}`)}
               </p>
-              <p className="uav-room__overlay-sub">You can still mute or end the call.</p>
+              <p className="uav-room__overlay-sub">{tell("You can still mute or end the call.")}</p>
             </div>
           )}
 
@@ -607,35 +619,36 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
             {hasMic && (
               <div className={`uav-room__you ${micOn ? "" : "uav-room__you--muted"}`}>
                 <Icon name={micOn ? "mic" : "micOff"} size={16} />
-                <span>{micOn ? "You" : "You're muted"}</span>
-                {micOn && <LevelMeter stream={micStream} variant="dark" label="Your microphone level" />}
+                <span>{tell(micOn ? "You" : "You're muted")}</span>
+                {micOn && <LevelMeter stream={micStream} variant="dark" label={t("Your microphone level")} />}
               </div>
             )}
             {hasCam && selfView && (
               <div className="uav-selfview">
-                <video ref={selfRef} autoPlay playsInline muted aria-label="Your camera" />
-                <button type="button" className="uav-selfview__hide" onClick={() => setSelfView(false)} aria-label="Hide self-view">
-                  Hide
+                <video ref={selfRef} autoPlay playsInline muted aria-label={t("Your camera")} />
+                <button type="button" className="uav-selfview__hide" onClick={() => setSelfView(false)} aria-label={t("Hide self-view")} {...mine}>
+                  {t("Hide")}
                 </button>
               </div>
             )}
             {hasCam && !selfView && (
               <button type="button" className="uav-btn uav-btn--on-dark uav-btn--sm" onClick={() => setSelfView(true)}>
-                Show self-view
+                {tell("Show self-view")}
               </button>
             )}
           </div>
           {!(hasCam && selfView) && (
-            <div className="uav-room__self-placeholder" aria-label={hasCam ? "Self-view hidden" : "Your camera is off"}>
+            <div className="uav-room__self-placeholder" aria-label={t(hasCam ? "Self-view hidden" : "Your camera is off")}>
               <span className="uav-room__self-initial" aria-hidden="true">{displayName.trim().charAt(0).toUpperCase() || "Y"}</span>
-              <strong>You</strong>
-              <span>{hasCam ? "Self-view hidden" : "Camera off"}</span>
+              <strong>{tell("You")}</strong>
+              <span>{tell(hasCam ? "Self-view hidden" : "Camera off")}</span>
             </div>
           )}
           {table && (
             <TablePanel
               key={table.turnId}
               table={table}
+              tongue={tongue}
               onClose={() => {
                 setTable(null);
                 stageRef.current?.focus({ preventScroll: true }); // the button is gone: the keyboard stays in the room
@@ -644,21 +657,21 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
           )}
         </section>
 
-        {liveCaptions && captionsOn && (userLine || avatarLine) && state !== "connecting" && (
+        {liveCaptions && (captionsOn || written) && (userLine || avatarLine) && state !== "connecting" && (
           <div className="uav-room__captions" aria-live="polite">
             {userLine && (
-              <p className="uav-room__caption uav-room__caption--user">
-                <b>You</b> {captionTail(userLine)}
+              <p className="uav-room__caption uav-room__caption--user" {...looks(yours, userLine)}>
+                <b>{t("You")}</b> <Said text={captionTail(userLine)} lang={yours} />
               </p>
             )}
             {avatarLine && (
-              <p className="uav-room__caption">
-                <b>{avatar.name}</b> {captionTail(avatarLine)}
+              <p className={`uav-room__caption${written ? " uav-room__caption--written" : ""}`} {...(tongue !== "en" && looks(tongue, avatarLine))} style={written ? { maxHeight: "40vh", overflowY: "auto", pointerEvents: "auto" } : undefined}>
+                <b>{avatar.name}</b> {written && <small>{t("In writing only")} </small>}<Said text={written ? avatarLine : captionTail(avatarLine)} lang={tongue} />
                 {salesSource && <>{" "}<a
                   href={SALES_SOURCE_URL[salesSource]}
                   target="_blank" rel="noopener noreferrer"
                   style={{ color: "inherit", textDecoration: "underline", whiteSpace: "nowrap" }}
-                >{salesSource} source</a></>}
+                >{tongue === "en" ? `${salesSource} source` : `${t("Source")}: ${salesSource}`}</a></>}
               </p>
             )}
           </div>
@@ -668,20 +681,20 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
           <div className="uav-room__toasts">
             {notice && (
               <div className="uav-call__toast" role="alert">
-                <Icon name="alert" size={18} /> {notice}
+                <Icon name="alert" size={18} /> {tell(notice)}
                 <button type="button" className="uav-btn uav-btn--on-dark uav-btn--sm" onClick={() => setNotice(null)}>
-                  Dismiss
+                  {tell("Dismiss")}
                 </button>
               </div>
             )}
             {micProblem && (
               <div className="uav-call__toast" role="alert">
-                <Icon name="alert" size={18} /> {micProblem.title}. You're in listen-only mode.
+                <Icon name="alert" size={18} /> {tell(micProblem.title)}. {tell("You're in listen-only mode.")}
               </div>
             )}
             {camProblem && (
               <div className="uav-call__toast" role="alert">
-                <Icon name="alert" size={18} /> {camProblem.title}.
+                <Icon name="alert" size={18} /> {tell(camProblem.title)}.
               </div>
             )}
           </div>
@@ -689,12 +702,12 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
 
         <div className="uav-room__dock">
           <div className="uav-room__dock-info">{mm}:{ss}<span aria-hidden="true">|</span>{avatar.name}</div>
-          <nav className="uav-controls" aria-label="Call controls">
+          <nav className="uav-controls" aria-label={t("Call controls")} {...mine}>
             <div className="uav-room__main-controls">
             <ControlButton
               icon={micOn ? "mic" : "micOff"}
-              label={hasMic ? (micOn ? "Mute" : "Unmute") : "No mic"}
-              ariaLabel={hasMic ? (micOn ? "Mute microphone (M)" : "Unmute microphone (M)") : "Microphone unavailable"}
+              label={t(hasMic ? (micOn ? "Mute" : "Unmute") : "No mic")}
+              ariaLabel={tongue === "en" ? (hasMic ? (micOn ? "Mute microphone (M)" : "Unmute microphone (M)") : "Microphone unavailable") : hasMic ? `${t(micOn ? "Mute" : "Unmute")} (M)` : t("Microphone unavailable")}
               pressed={hasMic ? !micOn : undefined}
               danger={hasMic && !micOn}
               disabled={!hasMic}
@@ -702,22 +715,22 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
             />
             <ControlButton
               icon={hasCam ? "camera" : "cameraOff"}
-              label={hasCam ? "Camera on" : "Camera off"}
-              ariaLabel={hasCam ? "Turn camera off (V)" : "Turn camera on (V)"}
+              label={t(hasCam ? "Camera on" : "Camera off")}
+              ariaLabel={`${t(hasCam ? "Turn camera off" : "Turn camera on")} (V)`}
               pressed={hasCam}
               onClick={() => void toggleCamera()}
             />
-            <button ref={endBtnRef} type="button" className="uav-end" onClick={endCall} aria-label="End call">
+            <button ref={endBtnRef} type="button" className="uav-end" onClick={endCall} aria-label={t("End call")}>
               <Icon name="phoneEnd" size={24} />
-              <span>End call</span>
+              <span>{t("End call")}</span>
             </button>
             </div>
             <div className="uav-room__tools-controls">
             {liveCaptions ? (
               <ControlButton
                 icon="captions"
-                label={captionsOn ? "Captions" : "Captions off"}
-                ariaLabel={captionsOn ? "Hide captions" : "Show captions"}
+                label={t(captionsOn ? "Captions" : "Captions off")}
+                ariaLabel={t(captionsOn ? "Hide captions" : "Show captions")}
                 pressed={captionsOn}
                 onClick={() => setCaptionsOn((v) => !v)}
               />
@@ -734,16 +747,16 @@ export function CallRoom({ avatar, prefs, displayName, createSession, onLeave, o
             )}
             <ControlButton
               icon="layout"
-              label={layout === "spotlight" ? "Layout" : "Spotlight"}
-              ariaLabel={layout === "spotlight" ? "Switch to side-by-side layout" : "Switch to spotlight layout"}
+              label={t(layout === "spotlight" ? "Layout" : "Spotlight")}
+              ariaLabel={t(layout === "spotlight" ? "Switch to side-by-side layout" : "Switch to spotlight layout")}
               pressed={layout === "side-by-side"}
               onClick={() => setLayout((v) => v === "spotlight" ? "side-by-side" : "spotlight")}
             />
             {fullscreenSupported && (
               <ControlButton
                 icon={isFullscreen ? "fullscreenExit" : "fullscreen"}
-                label={isFullscreen ? "Exit full" : "Fullscreen"}
-                ariaLabel={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+                label={t(isFullscreen ? "Exit full" : "Fullscreen")}
+                ariaLabel={t(isFullscreen ? "Exit fullscreen" : "Enter fullscreen")}
                 pressed={isFullscreen}
                 onClick={() => void toggleFullscreen()}
               />
@@ -832,11 +845,11 @@ function saveTimings(samples: QASample[], avatarId: string) {
 const whole = (cell: string) => (cell.length <= 18 ? "uav-room__table-whole" : undefined);
 
 /** The table beside a spoken answer. It lies over the picture only: captions and controls stay free. */
-export function TablePanel({ table, onClose }: { table: AnswerTable; onClose: () => void }) {
+export function TablePanel({ table, tongue = "en", onClose }: { table: AnswerTable; tongue?: Tongue; onClose: () => void }) {
   return (
     <div className="uav-room__table" data-testid="answer-table">
-      <button type="button" className="uav-room__table-close" onClick={onClose} aria-label="Close the table">
-        Close
+      <button type="button" className="uav-room__table-close" onClick={onClose} aria-label={say(tongue, "Close the table")} {...(tongue !== "en" && { lang: looks(tongue, "").lang })}>
+        {say(tongue, "Close")}
       </button>
       <div className="uav-room__table-scroll" role="region" aria-labelledby="answer-table-title" tabIndex={0}>
         <table>

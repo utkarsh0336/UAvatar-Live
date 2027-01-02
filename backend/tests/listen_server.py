@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from uav_backend.config import load_settings
+from uav_backend.conversation import Conversation
 from uav_backend.live_provider import StaticLiveProvider
 from uav_backend.llm import FixtureLLM
 from uav_backend.server import App, serve
@@ -55,7 +56,13 @@ def tongue(text: str) -> str:
 
 REPLIES = {"en": "I see what you mean. Let us look at both of them, one after the other. The first one is quick, and the second one needs a few days. Which one is more important to you?",
            "es": "Entiendo. Veamos las dos cosas, una después de la otra. Primero el pedido y después la entrega. ¿Cuál es más importante para usted?",
+           "hi": "Theek hai. Dono cheezein ek ek karke dekhte hain. Pehle order, phir delivery. Aapke liye kya zyada zaroori hai?",
            "he": "מובן. אפשר לעבור על שני הדברים, אחד אחרי השני. קודם ההזמנה ואחר כך המשלוח. מה חשוב יותר כרגע?"}
+if os.environ.get("LONG") == "1":  # every written answer but the welcome is as long as one can be: more than a small screen has room for. Only its text is a stand-in
+    LONG = {"he": "מובן. אפשר לעבור על הדברים לפי הסדר. " + " ".join(f"{n}: כדאי לבדוק מה הוזמן, מתי זה אושר ומי מקבל את המשלוח של Norvelo Devices ב-12:30." for n in ("הדבר הראשון", "הדבר השני", "הדבר השלישי", "הדבר הרביעי", "הדבר החמישי")) + " מה חשוב יותר כרגע?",
+            "es": "Entiendo. Veamos las cosas por orden. " + " ".join(f"{n}: conviene revisar qué se pidió, cuándo se aprobó y quién recibe la entrega de Norvelo Devices a las 12:30." for n in ("Lo primero", "Lo segundo", "Lo tercero", "Lo cuarto", "Lo quinto")) + " ¿Qué es más importante ahora?"}
+    said_short = Conversation.with_language
+    Conversation.with_language = lambda self, turn, obj: {**o, "text": LONG[o["lang"]]} if (o := said_short(self, turn, obj)).get("written") and turn.fallback != "local_greeting" and o["lang"] in LONG else o
 
 
 class Mind(FixtureLLM):
@@ -136,7 +143,7 @@ class Voice:
 
 class House(App):
     def voice_in(self, avatar: str, tongue: str):
-        return self.tts if tongue == "es" else None
+        return self.tts if tongue == "es" and os.environ.get("MUTE_ES") != "1" else None
 
 
 PICTURES = Path(os.environ.get("FACE", "none"))
@@ -182,10 +189,12 @@ def main() -> None:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
         (Path(d) / "spm").mkdir()
         (Path(d) / "spm" / "cards.json").write_text((Path(__file__).parent / "fixtures" / "brain_cards.json").read_text("utf-8"), "utf-8")
-        app = House(replace(load_settings(Path("none")), port=port, knowledge="spm", knowledge_dir=d, static_dir=dist, media_dir="", trust_proxy=True, public_calls=True, public_call_s=seconds,
+        app = House(replace(load_settings(Path("none")), port=port, knowledge="spm", knowledge_dir=d, static_dir=dist, media_dir="", trust_proxy=True, public_calls=os.environ.get("ROOM") != "1", public_call_s=seconds,  # ROOM: the other call screen, for whoever has the code
+                         
                           visitors_file=str(Path(d) / "visitors.json"), llm_provider="fixture", sales_nancy=False), Ear(), Voice(),
                   llm=Mind(0.3, 0))
-        app.visitors.gap_s = 0
+        if app.visitors:
+            app.visitors.gap_s = 0
         app.live_provider = StaticLiveProvider(face, speech, label="rehearsal")
         srv = serve(app.settings, app, {f"http://127.0.0.1:{port + n}" for n in range(2)})
         visitor(port + 1, port, "203.0.113.1")

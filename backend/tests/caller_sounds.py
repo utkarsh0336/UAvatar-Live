@@ -1,6 +1,6 @@
 """Makes the sounds of the made-up caller (and of a made-up voice of the avatar) for frontend/scripts/verify-interaction.mjs, on the processor of this computer:
 
-    python -m tests.caller_sounds <folder outside the repository> [en] [es] [he]
+    python -m tests.caller_sounds <folder outside the repository> [en] [es] [hi] [he]
 
 -> <name>.wav, index.json (seconds, text) and words.json ([word, second of its end]; here shared out by letters, not measured).
 The voices are those of Kokoro. Nobody here can say Hebrew: the Hebrew sentences are only carriers, the syllables said by a Spanish voice. The made-up ear of listen_server.py knows which sentence it is;
@@ -20,12 +20,13 @@ CALLER = {
            "how": ("How much is the large one?", None), "mmhmm": ("Mm-hmm.", None), "story": ("We got the order, but delivery is a problem.", None),
            "tale": ("We finally won the big order from the hospital. But the delivery is very late, and the customer is angry with us.", None)},
     "es": {"es-order": ("Recibimos el pedido, pero la entrega es un problema.", None), "es-wait": ("Espere, por favor.", None), "es-more": ("¿Qué podemos hacer ahora con la entrega?", None)},
+    "hi": {"hi-order": ("Order toh mil gaya, lekin delivery mein problem hai.", "ऑर्डर तो मिल गया, लेकिन डिलीवरी में प्रॉब्लम है।"), "hi-wait": ("Ek minute rukiye.", "एक मिनट रुकिए।")},
     "he": {"he-order": ("קיבלנו את ההזמנה, אבל המשלוח הוא בעיה.", "Quibalnu et a-hasmaná, aval a-mishlóaj hu beaiá."), "he-more": ("מה אפשר לעשות עכשיו עם המשלוח?", "Ma efshar laasot ajshav im a-mishlóaj?")},
 }
-VOICES = {"en": ("bf_emma", "am_michael"), "es": ("ef_dora",), "he": ("ef_dora",)}
+VOICES = {"en": ("bf_emma", "am_michael"), "es": ("ef_dora",), "hi": ("hf_alpha",), "he": ("ef_dora",)}
 
 
-def make(folder: Path, languages: tuple[str, ...] = ("en", "es", "he")) -> None:
+def make(folder: Path, languages: tuple[str, ...] = tuple(CALLER)) -> None:
     from uav_backend.config import load_settings
     from uav_backend.speech import KokoroTTS
 
@@ -61,4 +62,4 @@ def make(folder: Path, languages: tuple[str, ...] = ("en", "es", "he")) -> None:
 
 
 if __name__ == "__main__":
-    make(Path(sys.argv[1]), tuple(sys.argv[2:]) or ("en", "es", "he"))
+    make(Path(sys.argv[1]), tuple(sys.argv[2:]) or tuple(CALLER))

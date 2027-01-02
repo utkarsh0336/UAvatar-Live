@@ -451,6 +451,7 @@ def make_handler(app: App, extra_origins: set[str]):
                 public, cookie, video = {}, None, app.live_provider is not None
                 if v := getattr(app, "visitors", None):
                     from .live_provider import on_the_card, video_for
+                    from .language import LANGUAGES
                     from .visitors import contact_lines, video_full
                     video = video and not video_full(app.live_provider)
                     browser = v.browser(self.headers.get("Cookie"))
@@ -460,6 +461,7 @@ def make_handler(app: App, extra_origins: set[str]):
                         v.refused(v.address(self._visitor()), no)
                     public = {"public_calls": {"avatars": list(app.profiles), "video": video_for(app.live_provider, list(app.profiles)) if video else [], "call_s": v.call_s, "contact": contact_lines(app.packs.values()),
                                                **({"sees": True} if settings.sees and seeing_models.ready() else {}),  # the page may ask the visitor whether his browser may look (seeing.py)
+                                               **({"languages": list(LANGUAGES)} if "languages" in settings.interaction else {}),  # the sheet asks in which one the call begins
                                                "rented_gpu": video and settings.live_gpu in ("runpod", "modal") and on_the_card()["ear"],  # the sheet says where the voice goes
                                                "refused": no.told() if no else None}}
                 return self._json(200, {"required": app.gate.required, "ok": self._allowed(),

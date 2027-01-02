@@ -182,3 +182,33 @@ test("the end of the call: nothing stays, not even a picture that was still bein
   await settled();
   assert.equal(open, 0);
 });
+
+test("interrupted: the mouth begins to close with the next picture of the screen and is closed within 100 ms, in even steps; to find the way is a part of that time", async (t) => {
+  t.mock.method(performance, "now", () => clock * 1000);
+  for (const own of [true, false]) for (const finds of [0.002, 0.017]) for (const [hz, draws] of [[60, 0], [30, 0], [250, 0.024], [250, 0.029]]) { // the last two: a computer without a card, where one picture takes so long to draw
+    const p = player(), way = () => ((clock += finds), new Float32Array(2)), steps: [number, number][] = [];
+    let at = Infinity;
+    Object.assign(p, { quick: true, cues: { under: null, on: () => () => undefined } });
+    if (own) p.from = MIXED_FRAMES;
+    else Object.assign(p, { rest: new Picture(200), steer: { paint: (b: Picture) => b, prepare() {}, shown: () => [], step() {}, moves: false } });
+    p.match = { dress: (b: Picture) => b, away: (b: Picture) => ({ x: b.k === 200 ? 0 : 0.001, y: 0 }), apart: () => 1, way, wayTo: way, ends() {}, learn() {}, dispose() {}, mayBend() {},
+      between: (b: Picture, _: unknown, much: number) => (clock >= at && (clock += draws) && steps.push([(clock - at) * 1000, much]), b) } as unknown as Match;
+    const turn = async (n: number) => { for (let i = 0; i < n; i++, clock += 1 / hz) { await settled(); const now = waiting; waiting = []; now.forEach((f) => f()); } };
+    Object.assign(p.canvas, { width: 100, height: 100 });
+    p.noteAudioArrival(1, 2);
+    p.release(1, "frame");
+    p.sounds(1, clock, 2, true);
+    for (let k = 0; k < 50; k++) p.onFrame(frame(1, k));
+    await turn(hz);
+    assert.equal(p.canvas.dataset.lips, "on");
+    at = clock;
+    p.stopTurn(1);
+    await turn(hz);
+    const name = `${own ? "own" : "sent"}, ${finds * 1000} ms, ${hz} Hz, ${draws * 1000} ms to draw: ${steps.map(([ms, u]) => `${Math.round(ms)}:${u.toFixed(2)}`).join(" ")}`, closed = steps.find(([, u]) => u === 0);
+    assert.ok(steps.every(([, u]) => u < 1), `no picture is drawn twice. ${name}`);
+    assert.ok(steps.some(([ms, u]) => ms <= 1000 / hz + (finds + draws) * 1000 + 1 && u <= (draws ? 0.98 : 0.9)), `the next picture. ${name}`);
+    const late = 500 * draws; // where a picture takes that long, the last one may come half of it later: one picture less would be a jump
+    assert.ok(own ? closed && closed[0] <= 100 + 1000 / hz + late : steps.at(-1)![0] <= 100 + late, `closed. ${name}`);
+    assert.ok(steps.every(([, u], i) => (i ? steps[i - 1][1] : 1) - u <= Math.max(draws ? 0.65 : 0.29, 1.35 * (1000 / hz + (i ? 0 : 1000 * finds)) / 90)), `no jump. ${name}`);
+  }
+});

@@ -12,6 +12,8 @@ from pathlib import Path
 
 from tests.test_manner import PARTS, brain, faults, talks
 from uav_backend import language, manner
+from uav_backend.brain import Brain
+from uav_backend.profiles import load
 
 ROOT = Path(__file__).resolve().parents[2]
 SAME = [[x.strip() for x in line.split(" = ")] for line in """What is the price? = ¿Cuánto cuesta? = כמה זה עולה?
@@ -349,6 +351,38 @@ class Talks(unittest.TestCase):
             for tongue, lines in zip(("es", "he"), columns[1:]):
                 with self.subTest(lines[0], tongue=tongue):
                     self.assertEqual(english, list(self.rules(talk["who"], lines, tongue)))
+
+
+class Greetings(unittest.TestCase):
+    """A greeting is answered here. The model was asked about "Hola, buenos d\u00edas", and when the guard dropped its words he said that he does not know it."""
+    LINES = {"es": ("Hola, buenos d\u00edas.", "Hola, buenas tardes.", "Muy buenas.", "Hola, buenas.", "Hola Jarvis, buenos d\u00edas.", "Buen d\u00eda.", "Hola a todos."),
+             "he": ("\u05e9\u05dc\u05d5\u05dd, \u05d1\u05d5\u05e7\u05e8 \u05d8\u05d5\u05d1.", "\u05d0\u05d4\u05dc\u05df, \u05d1\u05d5\u05e7\u05e8 \u05d8\u05d5\u05d1.", "\u05e9\u05d1\u05d5\u05e2 \u05d8\u05d5\u05d1."),
+             "hi": ("Namaste, good morning.", "Suprabhat.", "Arre hello ji, namaste.", "Ram ram.", "Pranam.", "\u0928\u092e\u0938\u094d\u0915\u093e\u0930 \u091c\u0940\u0964", "\u0938\u0941\u092a\u094d\u0930\u092d\u093e\u0924\u0964"),
+             "en": ("Hello, good morning.", "Hey there, good evening.", "Hello Jarvis, good morning.")}
+
+    def brain(self, parts, who="eitan"):
+        return Brain(load()[who], [], parts=parts)
+
+    def test_they_have_an_answer_of_their_own(self):
+        for tongue, lines in self.LINES.items():
+            for line in lines:
+                said = self.brain(("languages",)).decide(line)
+                self.assertEqual((said.lane, said.why), ("talk", "hello"), line)
+                self.assertTrue(said.sentences, line)
+
+    def test_what_comes_after_a_greeting_is_answered(self):
+        for line in ("Hola, buenos d\u00edas, \u00bfcu\u00e1nto cuesta?", "Namaste, price batao.", "Hello, good morning, who are you?"):
+            self.assertNotEqual(self.brain(("languages",)).decide(line).why, "hello", line)
+
+    def test_nice_to_meet_you(self):
+        for line in ("Hola, mucho gusto.", "Encantado.", "\u05e0\u05e2\u05d9\u05dd \u05de\u05d0\u05d5\u05d3."):
+            self.assertEqual(self.brain(("languages",)).decide(line).why, "meet", line)
+
+    def test_is_anybody_there(self):
+        self.assertEqual(self.brain(("languages",)).decide("Hello? Hello?").why, "here")
+
+    def test_off_as_before(self):
+        self.assertEqual(self.brain(()).decide("Hello, good morning.").lane, "free")
 
 
 if __name__ == "__main__":

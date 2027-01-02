@@ -189,6 +189,19 @@ class Turn:
     said_text: str = ""  # Sales: the whole fixed reply, for "can you repeat that?"
 
 
+def message(payload: bytes) -> dict | None:
+    """A message of the page. What is no object, or has a list where a number belongs, is left out: it used to end the call."""
+    try:
+        msg = json.loads(payload.decode("utf-8"))
+        if not isinstance(msg, dict):
+            return None
+        for name in ("wait_ms", "output_latency_ms"):
+            float(msg.get(name) or 0)
+    except (ValueError, TypeError, RecursionError):
+        return None
+    return None if isinstance(msg.get("turn_id"), (dict, list)) else msg
+
+
 class Conversation:
     def __init__(self, ws: WebSocket, stt, tts, llm, settings, log=print, barge_in_min_ms: int = 200,
                  endpoint_silence_ms: int = 600, avatar: AvatarRenderer | None = None,
@@ -626,7 +639,7 @@ class Conversation:
         """Starting speech needs more while Nancy is busy."""
         free = self.state == "listening" or self.unheard()
         quick = self.state == "speaking" and self.inter and self.inter.quick  # every sound over the answer is looked at, so it may be a short one
-        self.vad.set_min_speech_ms(self.listen_min_ms if free or quick else self.barge_in_min_ms)
+        self.vad.set_min_speech_ms(self.inter.FAST_MS if quick and not free and self.inter.fast else self.listen_min_ms if free or quick else self.barge_in_min_ms)
         self.vad.set_strict(not free)
 
     def avatar_presence(self, state: str) -> None:
@@ -667,7 +680,8 @@ class Conversation:
                 if op == 0x2:
                     self.on_audio(payload)
                 else:
-                    self.on_message(json.loads(payload.decode("utf-8")))
+                    if (msg := message(payload)) is not None:
+                        self.on_message(msg)
         except (ConnectionClosed, OSError):
             pass
         finally:
@@ -717,6 +731,10 @@ class Conversation:
                 return
             self.hello_seen = True
             self.meet_brain(msg.get("avatar"))
+            if self.talks and msg.get("language"):
+                from .language import LANGUAGES, Tongue
+                if msg["language"] in LANGUAGES:
+                    self.brain.memory.tongue = Tongue(msg["language"], sure=True)  # chosen on the sheet; his first clear line in another language changes it
             self.on_hello_sales(msg)
             if self.local_name_enabled or self.brain:
                 self.caller_name = display_name(msg.get("display_name"))
@@ -753,7 +771,7 @@ class Conversation:
         elif t == "sees":
             self.on_sees(msg)
         elif t == "reactions":
-            if self.reactions_id and self.brain and self.reacts is None and msg.get("v") == 1:
+            if getattr(self.settings, "reactions", False) and self.reactions_id and self.brain and self.reacts is None and msg.get("v") == 1:  # only what the first message offered
                 from .reactions import Reactions
                 self.reacts = Reactions(self.reactions_id)
         elif t == "interaction":
@@ -764,8 +782,9 @@ class Conversation:
             if self.inter:
                 self.inter.softened(msg)
         elif t == "measured":
-            if self.inter and self.settings.interaction_log:
-                from .interaction import numbers_of
+            from .interaction import MOST_MEASURED, numbers_of
+            if self.inter and self.settings.interaction_log and self.inter.measured < MOST_MEASURED:
+                self.inter.measured += 1
                 self.log("measured " + json.dumps(numbers_of(msg)))
         elif t == "bye":
             self.log(f"the page ended the call{': ' + why if (why := re.sub(r'[^A-Za-z ,.]', '', str(msg.get('reason', '')))[:60]) else ''}")
@@ -1457,7 +1476,8 @@ class Conversation:
 
     @property
     def talks(self) -> bool:
-        """He may speak another language than English (the part "languages" of UAV_INTERACTION)."""
+        """He may speak another language than English (the part "languages" of UAV_INTERACTION). This part needs no page that knows it: an old one, which has not answered the offer, shows
+        the answer as text like any other. Without a voice for the language it is silent there and does not say why; that lasts until the page is loaded again, page and server come together."""
         return self.brain is not None and "languages" in self.settings.interaction
 
     def own(self, line: str) -> str:
