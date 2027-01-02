@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 from datetime import UTC, datetime, timedelta
 
 import psycopg
@@ -196,3 +197,17 @@ def test_the_proof_throws_its_place_away(second, monkeypatch, tmp_path):
     print(f"brought back in {said['until_back']} s, checked after {said['seconds']} s")
     shutil.rmtree(second)
     assert backup.proof() is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows takes the rights of an administrator away from PostgreSQL")
+def test_a_database_begins_in_a_folder_that_only_administrators_may_open(tmp_path):
+    """GitHub's Windows works as an administrator, and so may the PC of a school: there every way back of a copy ended with "initdb ... exit status 1" (2 January 2027)."""
+    quiet = {"capture_output": True, "creationflags": subprocess.CREATE_NO_WINDOW}
+    closed = tmp_path / "closed"
+    db.opened(closed / "database")  # as an administrator does it, who may do that in the closed folder too; then PostgreSQL works without those rights, as this test does
+    try:
+        assert subprocess.run(["icacls", str(closed), "/inheritance:r", "/grant", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"], **quiet).returncode == 0
+        with backup._engine(closed / "database") as address, psycopg.connect(address) as c:
+            assert c.execute("select 1").fetchone() == (1,)
+    finally:
+        subprocess.run(["icacls", str(closed), "/reset", "/T", "/C", "/Q"], **quiet)

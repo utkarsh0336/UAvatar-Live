@@ -32,6 +32,7 @@ KINDS: dict[str, re.Pattern[bytes]] = {k: re.compile(v) for k, v in {
     "login in an address": rb"\b[a-z][a-z0-9+]{2,12}://[^\s:/@\"'<>{}$%]{1,40}:([^\s:/@\"'<>{}$%]{8,})@[a-z0-9.-]+",
     "password or key with its name": rb"(?i)(?:pass(?:word|wd)|secret|token|api[_-]?key|private[_-]?key)[\"']?\s*[:=]\s*[\"']([A-Za-z0-9+/=_.~-]{16,})[\"']",
 }.items()}
+BARE = {"login in an address", "password or key with its name"}  # what stands there can be a word. All others have a beginning and a length that no word has
 NAMES = re.compile(r"(^|/)(\.env(\.(?!example$)[\w.]+)?|credentials[\w.-]*\.json|id_(rsa|ed25519|ecdsa)|[\w.-]+\.(pem|p12|pfx|keystore|jks))$")
 
 # What looks like a secret and is none. (place, kind) -> why. The place is a whole path, so that a new file is looked at anew.
@@ -54,11 +55,18 @@ def _random(text: bytes) -> bool:
     return bits >= 3.5 and in_order < n / 3 and any(48 <= b <= 57 for b in text) and any(b > 64 for b in text)
 
 
+def _typed(text: bytes) -> bool:
+    """One sign again and again, or the letters in their order: somebody showed the form of a key. Not "without a digit": one in 28 keys of Amazon has none, and with the rule for
+    words every eighth of them was passed over (until 2 January 2027)."""
+    return len(set(text)) < len(text) / 4 or sum(b - a in (0, 1) for a, b in zip(text, text[1:])) >= len(text) / 2
+
+
 def look(content: bytes, path: str, blob: str = "") -> list[Found]:
     found = [Found("file for secrets", path, 1, blob)] if NAMES.search(path) and content.strip() else []
     for kind, pattern in KINDS.items():
         for m in pattern.finditer(content):
-            if kind != "private key" and not _random(m.group(m.lastindex or 0)) or (path, kind) in NONE:
+            said = m.group(m.lastindex or 0)
+            if kind in BARE and not _random(said) or kind not in BARE and kind != "private key" and _typed(said) or (path, kind) in NONE:
                 continue
             found.append(Found(kind, path, content.count(b"\n", 0, m.start()) + 1, blob))
     return found

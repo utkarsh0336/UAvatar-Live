@@ -46,6 +46,8 @@ Partial words are a guess: they move the face, and nothing else. They never star
 
 The worker for hearing (`speech_worker.py`): answers its greeting with `"partials": true`; then `I <u32 line> <u32 rev>` asks what it has understood of a line that is still going on, and `i` is its answer: JSON `{"line","rev","text","stable","to"}`. Only the newest question counts, and a last hearing (`R`, `S`) always goes first. It runs on a connection of its own.
 
+One more word for the field `reaction`, only from here: `focused` (attentive, brows a little together, no smile, no sadness) for a difficulty with the matter; `soft_concern` stays for illness, death and loss. `warm_smile`, `focused`, `soft_concern` and `firm` are one channel: a new one replaces the one before, without a jump. `nod`, `slow_lids`, `brow_raise` and `head_tilt` come on top. `still` is sent on purpose: the face then adds nothing of its own.
+
 `clauses.py` (meaning) is called by the call, by the teacher and, as JavaScript with the same rules and cases, by Sofia:
 `Line(seed, languages).heard(text, stable, at, tone) -> [reaction or reaction_off]`, `.pause(at)`, `.goes_on(at)`, `.ends(at)`, `.dropped()`. `tone` comes from `prosody.py`: `Tone(loud, pitch, pace, rising)`, each against the same person's own last seconds, 0 is as usual. Tone may strengthen or weaken what the words say. It never makes a feeling out of itself.
 

@@ -41,6 +41,16 @@ def _planted() -> dict[str, str]:
             "key of a language model": "sk-" + some(48), "login in an address": "postgresql://owner:" + some(20) + "@db.example.com/school"}
 
 
+def test_no_key_slips_through_because_of_its_dice():
+    """Until 2 January 2027 a key had to have a digit and many different signs, as a password has: every eighth key of Amazon and every fiftieth of Modal was passed over."""
+    for _ in range(300):
+        for kind, key in _planted().items():
+            if kind not in secrets.BARE:
+                assert kind in {f.kind for f in secrets.look(f'x = "{key}"'.encode(), "a.py")}, kind
+    for shown in ("AKIA" + "X" * 16, "AKIA" + "ABCDEFGHIJKLMNOP", "ghp_" + "x" * 36, "hf_" + "abcdefghijklmnopqrstuvwxyz01234567", "as-" + "0" * 22):
+        assert not secrets.look(f'x = "{shown}"'.encode(), "a.py"), "the form of a key is no key"
+
+
 def _git(folder, *words):
     return subprocess.run(["git", "-C", str(folder), "-c", "user.name=test", "-c", "user.email=test@example.com", *words], check=True, capture_output=True).stdout
 

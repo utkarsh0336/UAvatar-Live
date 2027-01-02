@@ -14,9 +14,11 @@ from __future__ import annotations
 import atexit
 import hashlib
 import os
+import re
+import subprocess
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -38,6 +40,19 @@ SERVICE = "school_service"  # the login of the service. Its roles are those of t
 FIRST_TEXT = {"school/core/migrations/0001_core.sql": "5424fbc36d4515fd7e178fda460bf59dd288a561faa01ddab6945e0a14c0c4e1"}
 
 
+def opened(folder: Path) -> Path:
+    """The folder for a new database, made so that PostgreSQL gets into it. On Windows it gives up the rights of an administrator before it begins; in a folder that only administrators
+    may open (tempfile makes such ones, when an administrator runs this) it then fails with "exit status 1". So this account gets its own line, for this folder and nothing above it."""
+    with suppress(PermissionError):  # it is there, and we may not even look at it yet
+        folder.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        quiet = {"capture_output": True, "text": True, "creationflags": subprocess.CREATE_NO_WINDOW}
+        me = re.search(r"S-1-[\d-]+", subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], **quiet).stdout)
+        if me:
+            subprocess.run(["icacls", str(folder), "/grant", f"*{me[0]}:(OI)(CI)F", "/Q"], **quiet)
+    return folder
+
+
 def owner() -> str:
     """The address with the login that owns the tables: SCHOOL_DATABASE_OWNER (a server), or the PostgreSQL that comes with the packages: it needs no installation and no
     password, and nobody outside this PC reaches it. Only for building, copying and the tests, never for a call."""
@@ -51,7 +66,8 @@ def owner() -> str:
             import pixeltable_pgserver.utils
             pixeltable_pgserver.utils.POSTGRES_VERSIONS[16] = postgres()
             folder = data() / "database"
-            folder.mkdir(parents=True, exist_ok=True)
+            if not (folder / "PG_VERSION").exists():
+                opened(folder)
             _engine = pixeltable_pgserver.get_server(folder, cleanup_mode="stop")
         return _engine.get_uri()
 

@@ -311,7 +311,7 @@ def _engine(folder: Path, stop: bool = True):
     """A database of its own in an empty folder, beside the one that runs."""
     import pixeltable_pgserver.utils
     pixeltable_pgserver.utils.POSTGRES_VERSIONS[16] = postgres()
-    server = pixeltable_pgserver.get_server(folder, cleanup_mode="stop")
+    server = pixeltable_pgserver.get_server(db.opened(folder), cleanup_mode="stop")
     try:
         yield server.get_uri()
     finally:
