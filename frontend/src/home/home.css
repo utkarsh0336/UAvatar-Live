@@ -1045,8 +1045,10 @@ html:has(.hm-mobile[data-open="true"]) {
 .hm-module__edu .hm-btn > span > span {
   display: inline-block;
 }
-.hm-module__edu .hm-edu__note > span {
+.hm-module__edu .hm-edu__note > span { /* above the button: below it the card would cut it off */
+  top: auto;
   right: 0;
+  bottom: calc(100% + 0.625rem);
   left: 0;
   width: auto;
 }

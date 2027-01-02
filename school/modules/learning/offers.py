@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import psycopg
 
+from school.offers import ask
+
 
 def topics(c: psycopg.Connection, subject_id: object, grade: int | None = None, language: str = "en") -> list[dict]:
     """The topics of a subject: [{"code", "name", "grade"}], name in this language (English where it has none). subject_id: the id or the code."""
@@ -55,6 +57,15 @@ def marks(c: psycopg.Connection, people: list[str]) -> list[dict]:
                                coalesce(m.correct, m.points >= m.out_of) as right
                         from learning.answer a join learning.quiz z on z.id = a.quiz_id join learning.mark m on m.answer_id = a.id
                         where z.released_at is not null and a.person_id = any(%s::uuid[]) order by a.id, m.at desc""", (people,)).fetchall()
+
+
+def lesson_over(c: psycopg.Connection, session_id: str) -> int:
+    """The lesson has ended: a quiz that still runs in it is closed, as with "Close the quiz". Else it stands as "running now" for good. How many there were. A quiz at home goes on."""
+    shut = [r["id"] for r in c.execute("update learning.quiz set state = 'closed', closed_at = now() where session_id = %s and place = 'class' and state = 'open' returning id", (session_id,)).fetchall()]
+    c.execute("update learning.attempt set sent_at = now() where quiz_id = any(%s) and sent_at is null", (shut,))
+    for to in ("students", "board") if shut else ():
+        ask("classroom.send", c, session_id, "quiz", {"question": None}, to=to, stand_in=None)  # the question leaves the screens
+    return len(shut)
 
 
 def to_mark(c: psycopg.Connection, person_id: str) -> int:

@@ -62,7 +62,7 @@
 .si-pic .sf-stage { height: 100%; }
 .si-pic .sf-stage img { object-position: 10% 30%; }
 .si-pic .sf-stage__tags { inset-block: auto 20px; inset-inline: 20px; }
-.si-pic .sf-stage__board { white-space: nowrap; }
+.si-pic .sf-stage__board { font-size: 4.7cqw; white-space: nowrap; } /* "Good afternoon." was cut at 1366 pixels */
 .si-pic > .sf-practice { position: absolute; inset-block-start: 22px; inset-inline-start: 22px; }
 .si-main { display: flex; flex-direction: column; min-width: 0; padding: 0 56px 32px; outline: none; }
 .si-main > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; min-height: 84px; }
@@ -93,7 +93,7 @@ html[data-compact] .si { display: flex; flex-direction: column; }
 html[data-compact] .si-pic { position: relative; direction: ltr; flex: 1 1 214px; min-height: 214px; max-height: 360px; height: auto; }
 html[data-compact] .si-pic .sf-stage { position: absolute; inset: 0; }
 html[data-compact] .si-pic .sf-stage img { object-position: 20% 22%; }
-html[data-compact] .si-pic .sf-stage__board { inset-block-start: 30%; font-size: min(1.375rem, 6cqw); }
+html[data-compact] .si-pic .sf-stage__board { inset-block-start: 30%; font-size: min(1.375rem, 5cqw); }
 html[data-compact] .si-other > div { grid-template-columns: 1fr 1fr; gap: 10px; }
 html[data-compact] .si-other .uav-btn, html[data-compact] .si-mod { padding-inline: 12px; font-size: 0.9375rem; }
 html[data-compact] .si-pic > .sf-practice { inset-block-start: 12px; inset-inline: auto 12px; }

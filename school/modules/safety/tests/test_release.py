@@ -34,19 +34,23 @@ def test_a_server_has_more_to_show(monkeypatch, tmp_path):
     assert [good for good, _ in said[-2:]] == [False, False] and "No copy was ever brought back" in said[-1][1]
 
 
+def _password(n: int) -> str:
+    """As a program makes one: many different signs and a digit. Thrown freely, one of forty had no digit and was passed over like a word, which is right (secrets.BARE)."""
+    return "".join(dice.SystemRandom().sample(string.ascii_letters, n - 1)) + dice.choice(string.digits)
+
+
 def _planted() -> dict[str, str]:
     """Keys that open nothing, thrown with dice for this run: none of them ever stands in the repository."""
     some = lambda n, signs=string.ascii_letters + string.digits: "".join(dice.choice(signs) for _ in range(n))
     return {"key of Amazon": "AKIA" + some(16, string.ascii_uppercase + "234567"), "key of GitHub": "ghp_" + some(36), "key of Hugging Face": "hf_" + some(34), "key of Modal": "as-" + some(22),
-            "key of a language model": "sk-" + some(48), "login in an address": "postgresql://owner:" + some(20) + "@db.example.com/school"}
+            "key of a language model": "sk-" + some(48), "login in an address": "postgresql://owner:" + _password(20) + "@db.example.com/school"}
 
 
 def test_no_key_slips_through_because_of_its_dice():
     """Until 2 January 2027 a key had to have a digit and many different signs, as a password has: every eighth key of Amazon and every fiftieth of Modal was passed over."""
     for _ in range(300):
         for kind, key in _planted().items():
-            if kind not in secrets.BARE:
-                assert kind in {f.kind for f in secrets.look(f'x = "{key}"'.encode(), "a.py")}, kind
+            assert kind in {f.kind for f in secrets.look(f'x = "{key}"'.encode(), "a.py")}, kind
     for shown in ("AKIA" + "X" * 16, "AKIA" + "ABCDEFGHIJKLMNOP", "ghp_" + "x" * 36, "hf_" + "abcdefghijklmnopqrstuvwxyz01234567", "as-" + "0" * 22):
         assert not secrets.look(f'x = "{shown}"'.encode(), "a.py"), "the form of a key is no key"
 
@@ -63,7 +67,7 @@ def repository(tmp_path):
 
 def test_a_key_that_was_taken_out_again_is_found_and_never_shown(repository, monkeypatch, capsys):
     planted = _planted()
-    words = planted | {"password or key with its name": "".join(dice.choice(string.ascii_letters + string.digits) for _ in range(30))}
+    words = planted | {"password or key with its name": _password(30)}
     (repository / "settings.py").write_text("import os\n\n" + "\n".join(f'x{i} = "{v}"' for i, v in enumerate(planted.values())) + f'\npassword = "{words["password or key with its name"]}"\n', "utf-8")
     (repository / ".env").write_text("A=1\n", "utf-8")
     _git(repository, "add", "-f", ".")

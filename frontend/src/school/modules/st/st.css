@@ -71,6 +71,7 @@ main:has(> .st-call) + .ac-button--floating { inset-block: 8px auto; inset-inlin
 .st-view .cl-caption:dir(rtl) { inset-inline: 316px 24px; } /* the tiles stand at the right in every language: the picture is never mirrored */
 .st-view .cl-caption:has(> .ac-caption[data-place="top"]) { inset-inline: 200px; top: 14px; bottom: auto; }
 .st-call[data-panel] .st-view { flex: none; aspect-ratio: 16 / 9; }
+html:not([data-compact]) .st-call[data-panel] .st-view { align-self: center; inline-size: min(100%, (100dvh - 290px) * 16 / 9); } /* the head, the two tiles and the bar keep their place: on 1366 x 768 the tiles lay on the buttons */
 .st-call[data-panel] .st-view .cl-caption { inset-inline: 14px; }
 [dir="rtl"] .st-call:not([data-panel]) .st-tiles { inset-inline: 14px auto; } /* the picture is never mirrored: he stands at the left, so both signs stay at the right */
 .st-hear, .st-said { position: absolute; z-index: 2; inset-inline: 14px; inset-block-start: 56px; display: flex; align-items: center; gap: 10px; inline-size: fit-content; max-inline-size: calc(100% - 32px); min-height: 48px; margin: 0; padding: 0 20px; border: 0; border-radius: 24px; background: var(--sf-yellow); color: #17141f; font: inherit; font-size: 1.0625rem; font-weight: 600; line-height: 1.25; }

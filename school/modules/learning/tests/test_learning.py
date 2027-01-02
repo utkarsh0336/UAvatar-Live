@@ -726,6 +726,30 @@ def test_a_quiz_in_class_through_the_channel_of_module_2(client, as_, made, monk
             c.execute("delete from core.session where id = %s", (lesson["id"],))
 
 
+def test_a_lesson_that_ends_closes_its_quiz(client, as_, made, monkeypatch, tmp_path):
+    """Found at a walk through the demo on 2 January 2027: such a quiz stood as "running now" for good, and its question on the big screen."""
+    monkeypatch.setenv("CLASSROOM_TEACHER", "practice")
+    monkeypatch.setenv("UAVATAR_TRAINER_DATA", str(tmp_path))
+    today = client.get("/classroom/today", headers=as_(T)).json()
+    group = next(k for k in today["classes"] if k["name"] == "8A")
+    lesson = client.post("/classroom/sessions", headers=as_(T), json={"class_id": group["id"], "lesson_id": today["lessons"][0]["id"]}).json()
+    try:
+        client.post(f"/classroom/sessions/{lesson['id']}/do", headers=as_(T), json={"what": "start"})
+        quiz, home = made(place="class", session_id=lesson["id"]), made()
+        do(client, as_, quiz, "open"), do(client, as_, home, "open")
+        assert give(client, as_, quiz, quiz["items"][0]).status_code == 201
+        assert client.post(f"/classroom/sessions/{lesson['id']}/do", headers=as_(T), json={"what": "end"}).json()["state"] == "ended"
+        states = {q["id"]: q["state"] for q in client.get("/learning/quizzes", headers=as_(T)).json()}
+        assert (states[quiz["id"]], states[home["id"]]) == ("closed", "open"), "a quiz at home goes on"
+        with db.pool().connection() as c:
+            last = c.execute("select data from classroom.message where session_id = %s and kind = 'quiz' order by n desc limit 2", (lesson["id"],)).fetchall()
+            assert [m["data"]["question"] for m in last] == [None, None]
+            assert c.execute("select count(*) as n from learning.attempt where quiz_id = %s and sent_at is null", (quiz["id"],)).fetchone()["n"] == 0
+    finally:
+        with db.pool().connection() as c:
+            c.execute("delete from core.session where id = %s", (lesson["id"],))
+
+
 def test_nobody_else_makes_or_runs_a_quiz(client, as_, made, topics, haifa):
     quiz = made()
     group = klass(client, as_, T, "8A")

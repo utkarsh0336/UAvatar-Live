@@ -379,6 +379,8 @@ def change(c, me: Person, row: dict, to: str, by: Literal["teacher", "avatar", "
     if was == "planned" and to == "running":
         events.record(c, me, "session.started", session=str(row["id"]), data={"mode": row["mode"]})
     events.record(c, me, "session.state", session=str(row["id"]), data={"from": was, "to": to, "by": by})
+    if to == "ended":
+        ask("learning.lesson_over", c, str(row["id"]), stand_in=0)
     fresh = c.execute(f"{READ} where s.id = %s", (row["id"],)).fetchone()
     live.send(c, row["id"], "state", {"state": to, "by": by, "muted": fresh["muted"], "approval": fresh["approval"], "clock": clock(fresh, now).model_dump()})
     return fresh

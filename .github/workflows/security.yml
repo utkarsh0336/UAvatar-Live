@@ -29,6 +29,24 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
         if: always()
         working-directory: frontend
+  cards:
+    # The lists of the rented cards. They hold packages with known holes (vllm, torch, transformers): a newer version has to run on a card first. So this job names them in the notes of the run and does not say no
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pipx install pip-audit
+      - run: |
+          for list in trainer/requirements-*.txt benchmark/musetalk/pod/requirements-*.txt; do
+            # only "name==version", without the mark of the CUDA build: with it nobody finds the package
+            grep -oE '^[A-Za-z0-9_.-]+(\[[^]]*\])?==[0-9][^ ;+]*' "$list" | tr -d '\r' > only.txt || continue
+            echo "## $list" >> "$GITHUB_STEP_SUMMARY"
+            pip-audit -r only.txt --no-deps --progress-spinner off -f markdown >> "$GITHUB_STEP_SUMMARY" 2> said.txt || true
+            echo "::notice title=$list::$(tail -1 said.txt)"
+          done
   release:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

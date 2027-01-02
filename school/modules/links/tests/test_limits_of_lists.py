@@ -243,8 +243,8 @@ def test_the_answer_is_written_beside_the_other_calls_too(client, as_, monkeypat
 
 
 def test_a_long_list_lets_the_others_have_their_turn(monkeypatch):
-    slept = []
-    monkeypatch.setattr(files.time, "sleep", slept.append)
+    slept, mine, sleep = [], threading.get_ident(), time.sleep
+    monkeypatch.setattr(files.time, "sleep", lambda s: slept.append(s) if threading.get_ident() == mine else sleep(s))  # time is one for all: other threads rest in the background
     clock, end = files.Clock(), time.perf_counter() + 0.2
     while time.perf_counter() < end:
         clock.tick()
